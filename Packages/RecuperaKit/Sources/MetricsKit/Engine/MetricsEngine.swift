@@ -353,11 +353,12 @@ public enum MetricsEngine {
             // Monitor de salud.
             let health = night.flatMap { HealthMonitor.check(date: date, tonight: $0, nights: nights, params: p) }
 
-            // Totales del día (ALG-FUS-04).
+            // Totales del día (ALG-FUS-04). Si no ha llegado nada, ninguno: «0 pasos» parecería un dato.
             let dayTotals = input.dailyFitbitTotals[date]
-            let totals = Fusion.dailyTotals(date: date, fitbitSteps: dayTotals?.steps, fitbitDistanceM: dayTotals?.distanceM,
-                                            fitbitCaloriesKcal: dayTotals?.caloriesKcal, fitbitMinutes: fitbitMinutes,
-                                            fitbitHR: fitbitHR, activities: cycleActivities, params: p)
+            let sums = Fusion.dailyTotals(date: date, fitbitSteps: dayTotals?.steps, fitbitDistanceM: dayTotals?.distanceM,
+                                          fitbitCaloriesKcal: dayTotals?.caloriesKcal, fitbitMinutes: fitbitMinutes,
+                                          fitbitHR: fitbitHR, activities: cycleActivities, params: p)
+            let totals = sums.steps == 0 && strain.validHours == 0 && activityMetrics.isEmpty ? nil : sums
 
             let cycleNaps = naps.filter { range.contains($0.start) }
             results.append(CycleMetrics(cycle: cycle, sleepSession: session, sleep: sleepResult, naps: cycleNaps, vitals: v,

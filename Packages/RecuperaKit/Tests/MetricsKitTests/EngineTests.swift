@@ -187,16 +187,18 @@ import Testing
         let now = utc("2026-09-29T06:10")   // las 08:10 en UTC+2
         var input = SyntheticData.generate(days: 40, endingAt: now)
         let whole = MetricsEngine.run(input)
-        #expect(whole.current?.missingNight == nil && whole.current?.recovery.score != nil)
+        #expect(whole.current?.missingNight == nil && whole.current?.recovery.score != nil && whole.current?.totals != nil)
         let today = LocalDate(year: 2026, month: 9, day: 29)
         input.sleepSessions.removeAll { $0.wakeDate == today }
         input.vitals.removeAll { $0.date == today }
         input.hrFitbit.removeAll { $0.minute > utc("2026-09-28T22:00").minuteEpoch }
         input.fitbitMinutes.removeAll { $0.minute > utc("2026-09-28T22:00").minuteEpoch }
+        input.dailyFitbitTotals[today] = nil
         let out = MetricsEngine.run(input)
         let cur = try #require(out.current)
         #expect(cur.cycle.date == today && cur.cycle.isFallback && cur.isOpen)
         #expect(cur.missingNight == .all && cur.recovery.score == nil && cur.sleep == nil && cur.shownStrain == nil && cur.target == nil)
+        #expect(cur.totals == nil)   // ni «0 pasos»
         #expect(cur.isWaitingForNight(now: now) && !cur.isWaitingForNight(now: utc("2026-09-29T11:00")))   // hasta las 13:00
         let yesterday = try #require(out.cycle(on: today.adding(days: -1)))
         #expect(!yesterday.isOpen && yesterday.recovery.score != nil && yesterday.missingNight == nil)
@@ -217,7 +219,7 @@ import Testing
         #expect(!arrived.isWaitingForNight(now: late.addingTimeInterval(3 * 3600)))
     }
 
-    /// Un día del que no llegó nada no tiene carga cero: no se sabe.
+    /// Un día del que no llegó nada no tiene carga cero ni cero pasos: no se sabe.
     @Test func aDayWithoutDataHasNoStrain() throws {
         let now = utc("2026-09-29T19:00")
         var input = SyntheticData.generate(days: 20, endingAt: now)
@@ -228,8 +230,12 @@ import Testing
         input.hrFitbit.removeAll { $0.minute >= r.start.minuteEpoch && $0.minute <= r.end.minuteEpoch }
         input.hrWatch.removeAll { $0.minute >= r.start.minuteEpoch && $0.minute <= r.end.minuteEpoch }
         input.activities.removeAll { r.contains($0.start) }
+        // Los pasos de ese día sí han llegado: se enseñan.
+        input.dailyFitbitTotals[off.date] = DailySourceTotals(steps: 4200, distanceM: 3000, caloriesKcal: 1900)
+        #expect(MetricsEngine.run(input).cycle(on: off.date)?.totals?.steps == 4200)
+        input.dailyFitbitTotals[off.date] = nil
         let gone = try #require(MetricsEngine.run(input).cycle(on: off.date))
-        #expect(!gone.isOpen && gone.shownStrain == nil && gone.strain.strain == 0)
+        #expect(!gone.isOpen && gone.shownStrain == nil && gone.strain.strain == 0 && gone.totals == nil)
     }
 
     /// Con la app dormida desde anoche: al abrirla, lo calculado se lleva al día de hoy igual que lo haría el motor.
