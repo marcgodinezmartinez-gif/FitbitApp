@@ -21,6 +21,10 @@ on:
         description: "Solo estas pantallas (separadas por espacios; vacío = todas)"
         type: string
         default: ""
+      intel:
+        description: "En un Mac con Intel, si no hay ninguno de Apple libre (mismo Xcode, también gratis)"
+        type: boolean
+        default: false
   push:
     paths:
       - "App/**"
@@ -41,7 +45,7 @@ env:
 jobs:
   build:
     if: (github.event_name == 'workflow_dispatch' && inputs.simulator) || contains(github.event.head_commit.message, '[macos]')
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -122,7 +126,7 @@ jobs:
     needs: build
     # Un trabajo cortado por tiempo no cuenta como fallo ni como cancelación de la ejecución: se mira su resultado.
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && github.event_name == 'workflow_dispatch' && inputs.testflight }}
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 60
     outputs:
       uploaded: ${{ steps.check.outputs.ok }}
