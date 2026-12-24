@@ -30,6 +30,28 @@ import Testing
         #expect(InjuryRisk.assess(dailyLoads: loads({ _ in 100 }, days: 20), runs: [], today: today).ratio == nil)
     }
 
+    /// Lo que llevas hoy solo puede subir: por la mañana manda lo de ayer, y tras un día fuerte ya se nota.
+    @Test func aNewDayDoesNotLookLikeRest() throws {
+        let hard = loads { (1...6).contains($0) ? 180 : 100 }
+        let yesterday = InjuryRisk.assess(dailyLoads: hard, runs: [], today: today)
+        let morning = InjuryRisk.assess(dailyLoads: hard, loadToday: 4, runs: [], today: today)
+        #expect(morning.ratio == yesterday.ratio && !morning.includesToday && morning.points.last?.date == today.adding(days: -1))
+        let evening = InjuryRisk.assess(dailyLoads: hard, loadToday: 320, runs: [], today: today)
+        #expect(evening.includesToday && evening.points.last?.date == today)
+        #expect(try #require(evening.ratio) > #require(yesterday.ratio) + 0.1)
+    }
+
+    /// Un día sin la pulsera no es un día de descanso: no baja el cociente. Y si faltan casi todos los de la semana, no se calcula.
+    @Test func daysWithoutDataAreNotRestDays() throws {
+        var some = loads { _ in 100 }
+        for k in [2, 3, 20] { some[today.adding(days: -k)] = nil }
+        #expect(abs((InjuryRisk.assess(dailyLoads: some, runs: [], today: today).ratio ?? 0) - 1) < 0.01)
+        for k in 4...5 { some[today.adding(days: -k)] = nil }
+        let few = InjuryRisk.assess(dailyLoads: some, loadToday: 300, runs: [], today: today)
+        #expect(few.ratio == nil && few.level == nil && !few.includesToday && few.advice.contains("faltan días de la pulsera"))
+        #expect(InjuryRisk.assess(dailyLoads: [:], loadToday: 50, runs: [], today: today).ratio == nil)
+    }
+
     @Test func distanceSpikesAgainstTheLongestOfTheLast30Days() throws {
         let runs = [run(45, km: 8), run(20, km: 8), run(10, km: 10), run(6, km: 6), run(2, km: 14)]
         let risk = InjuryRisk.assess(dailyLoads: loads { _ in 100 }, runs: runs, today: today)

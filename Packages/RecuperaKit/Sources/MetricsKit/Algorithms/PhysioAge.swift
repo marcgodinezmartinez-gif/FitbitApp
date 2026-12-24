@@ -14,13 +14,16 @@ public struct PhysioAgeInputs: Sendable {
     public var strengthMinPerWeek: Double?
     public var sleepHours: Double?
     public var sri: Double?
+    /// Días válidos del último mes.
     public var validDays: Int
+    /// Días válidos de toda la ventana (180 días).
+    public var validDaysInWindow: Int
     /// El VO₂ máx. es la estimación sin ejercicio (ALG-EDA-02), no una medida del Apple Watch ni de Google.
     public var vo2maxEstimated: Bool
 
     public init(chronologicalAge: Double, sex: Sex, vo2max: Double?, vo2maxSource: DataSourceKind?, stepsPerDay: Double?,
                 restingHR: Double?, moderateMinPerWeek: Double?, vigorousMinPerWeek: Double?, strengthMinPerWeek: Double?,
-                sleepHours: Double?, sri: Double?, validDays: Int, vo2maxEstimated: Bool = false) {
+                sleepHours: Double?, sri: Double?, validDays: Int, validDaysInWindow: Int? = nil, vo2maxEstimated: Bool = false) {
         self.chronologicalAge = chronologicalAge
         self.sex = sex
         self.vo2max = vo2max
@@ -33,6 +36,7 @@ public struct PhysioAgeInputs: Sendable {
         self.sleepHours = sleepHours
         self.sri = sri
         self.validDays = validDays
+        self.validDaysInWindow = validDaysInWindow ?? validDays
         self.vo2maxEstimated = vo2maxEstimated
     }
 }
@@ -150,7 +154,7 @@ public enum PhysioAgeCalculator {
                                bandHigh: ((estimate + spread) * 10).rounded() / 10,
                                factors: factors.map { var f = $0; f.deltaYears = (f.deltaYears * 10).rounded() / 10; return f },
                                fitnessAge: input.vo2max.map { fitnessAge(vo2max: $0, sex: input.sex) },
-                               calibrated: input.validDays >= p.calibratedDays,
+                               calibrated: input.validDaysInWindow >= p.calibratedDays,
                                omittedFitness: input.vo2max == nil,
                                fitnessEstimated: input.vo2max != nil && input.vo2maxEstimated ? true : nil)
     }

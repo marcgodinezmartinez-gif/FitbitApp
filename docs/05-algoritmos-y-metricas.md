@@ -185,6 +185,7 @@ banda  = [centro − 1,5 ; centro + 1,5] ∩ [4 ; 19]
 
 Medias móviles exponenciales de la carga bruta diaria [R13]: `λ = 2/(N+1)` con N = 7 (aguda, λ = 0,25) y N = 28 (crónica, λ ≈ 0,069); `EWMA_t = λ·L_t + (1−λ)·EWMA_{t−1}`.
 
+- Solo cuentan los días terminados y con datos (pulso de buena parte del día o algún entreno): un día sin la pulsera no es un día de descanso, y contarlo como un cero bajaría las medias y, con ellas, la carga objetivo.
 - Se muestran **la carga aguda y la crónica por separado**. El cociente (ACWR) solo aparece como dato secundario («aumento brusco» si > 1,5) y **nunca** como predictor de lesiones: la literatura reciente recomienda abandonarlo por sus artefactos estadísticos [R14][R15][R53].
 - Opcional (F3): curva forma–fatiga con constantes poblacionales de 42 y 7 días; no se ajustan por persona porque ese ajuste es inestable [R54].
 
@@ -323,7 +324,7 @@ Estimación orientativa (F3, «beta») de cuántos años «suma o resta» cada f
 Edad fisiológica = edad cronológica + clip(Σ Δaños_i, −10, +10)
 ```
 
-Medias de **180 días**, recalculada **cada semana**; disponible con ≥ 21 días válidos de los últimos 31 y «calibrada» a los 90 días (RF-EDA-02). La HRV no se usa (depende mucho del dispositivo y no hay razones de riesgo comparables para RMSSD nocturno de muñeca).
+Medias de **180 días**, recalculada **cada semana**; disponible con ≥ 21 días válidos (sueño y pulso de buena parte del día) de los últimos 31 y «calibrada» con 90 válidos en los 180 (RF-EDA-02). La HRV no se usa (depende mucho del dispositivo y no hay razones de riesgo comparables para RMSSD nocturno de muñeca).
 
 | Factor | Dato de la app | Relación de referencia |
 |---|---|---|

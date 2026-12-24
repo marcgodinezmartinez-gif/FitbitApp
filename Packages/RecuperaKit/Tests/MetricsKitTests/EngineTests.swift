@@ -54,6 +54,39 @@ import Testing
         #expect(hrvWith == hrvWithout)
     }
 
+    /// Un día sin la pulsera no cuenta como descanso: ni en la carga aguda y crónica ni en la media con la que se calcula el objetivo.
+    @Test func daysWithoutTheBandDoNotLowerTheAverages() throws {
+        let input = SyntheticData.generate(days: 40, endingAt: now)
+        let full = MetricsEngine.run(input)
+        var gaps = input
+        let off = full.cycles.suffix(8).prefix(3)
+        for c in off {
+            let r = c.cycle.range(now: now)
+            let minutes = Int(r.start.timeIntervalSince1970)...Int(r.end.timeIntervalSince1970)
+            gaps.hrFitbit.removeAll { minutes.contains($0.minute) }
+            gaps.hrWatch.removeAll { minutes.contains($0.minute) }
+            gaps.activities.removeAll { r.contains($0.start) }
+        }
+        let out = MetricsEngine.run(gaps)
+        let empty = out.cycles.filter { c in off.contains { $0.date == c.date } }
+        #expect(empty.count == 3 && empty.allSatisfy { !$0.hasLoadData && $0.strain.strain == 0 })
+        let chronic = try #require(out.chronicLoad), before = try #require(full.chronicLoad)
+        #expect(abs(chronic - before) / before < 0.12)
+        let target = try #require(out.current?.target), usual = try #require(full.current?.target)
+        #expect(abs(target.center - usual.center) < 0.7)
+    }
+
+    /// 21 días válidos en el último mes para dar una edad fisiológica y 90 en los últimos 180 para darla por buena.
+    @Test func physiologicalAgeCalibratesWithTheWholeWindow() throws {
+        func age(month: Int, window: Int) -> PhysioAgeResult? {
+            PhysioAgeCalculator.estimate(PhysioAgeInputs(chronologicalAge: 30, sex: .female, vo2max: 40, vo2maxSource: .appleHealth, stepsPerDay: 9000,
+                                                         restingHR: 55, moderateMinPerWeek: 100, vigorousMinPerWeek: 30, strengthMinPerWeek: nil,
+                                                         sleepHours: 7.5, sri: 80, validDays: month, validDaysInWindow: window), params: .default)
+        }
+        #expect(age(month: 20, window: 150) == nil)
+        #expect(age(month: 25, window: 60)?.calibrated == false && age(month: 25, window: 95)?.calibrated == true)
+    }
+
     @Test func deterministic() {
         let a = MetricsEngine.run(SyntheticData.generate(days: 20, endingAt: now))
         let b = MetricsEngine.run(SyntheticData.generate(days: 20, endingAt: now))

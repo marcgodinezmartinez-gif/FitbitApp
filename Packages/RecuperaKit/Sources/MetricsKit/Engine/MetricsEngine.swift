@@ -108,6 +108,9 @@ public struct CycleMetrics: Hashable, Codable, Sendable, Identifiable {
     /// Carga que se puede enseñar: `nil` si no ha llegado nada de hoy (un 0,0 parecería un dato).
     public var shownStrain: Double? { missingNight == .all && strain.validHours == 0 ? nil : strain.strain }
 
+    /// Si su carga dice algo: hay pulso de buena parte del día o, al menos, algún entreno. Un día sin la pulsera no es un día de descanso.
+    public var hasLoadData: Bool { strain.confidence >= .medium || !activities.isEmpty }
+
     /// Un día sin nada todavía.
     static func empty(_ cycle: Cycle, zones: HRZones) -> CycleMetrics {
         CycleMetrics(cycle: cycle, sleepSession: nil, sleep: nil, naps: [], vitals: nil, night: nil,
@@ -354,7 +357,7 @@ public enum MetricsEngine {
                                         night: night, recovery: recovery, strain: strain, target: target, strainMode: mode,
                                         stress: stress, health: health, activities: activityMetrics, totals: totals,
                                         zones: zones, isOpen: isOpen))
-            if !isOpen {
+            if !isOpen, results[results.count - 1].hasLoadData {
                 closedStrains.append(strain.strain)
                 dailyLoads.append(strain.loadRaw)
             }
@@ -427,9 +430,12 @@ public enum MetricsEngine {
         let p = input.params
         guard let age = input.profile.age(on: today) else { return nil }
         let window = results.filter { today.days(since: $0.date) < p.physioAge.windowDays && !$0.isOpen }
-        let last31 = window.filter { today.days(since: $0.date) <= 31 }
-        let validDays = last31.filter { $0.strain.confidence >= .medium && $0.sleep != nil }.count
+        // Con pulso de buena parte del día y con sueño: 21 en el último mes para dar una cifra, y 90 en toda la ventana para darla por buena.
+        let valid = window.filter { $0.strain.confidence >= .medium && $0.sleep != nil }
+        let validDays = valid.filter { today.days(since: $0.date) <= 31 }.count
         let weeks = max(1, Double(window.count) / 7)
+        // Los minutos en zonas, por semana con la pulsera puesta.
+        let weeksWorn = max(1, Double(window.filter(\.hasLoadData).count) / 7)
         let vo2Source = Fusion.vo2SourceForPhysioAge(input.vo2max, today: today, windowDays: p.physioAge.windowDays)
         let vo2Values = input.vo2max.filter { $0.source == vo2Source && today.days(since: $0.date) < p.physioAge.windowDays }.map(\.value)
         let moderate = window.reduce(0) { $0 + $1.strain.zoneMinutes[1] + $1.strain.zoneMinutes[2] + $1.strain.zoneMinutes[3] }
@@ -440,12 +446,12 @@ public enum MetricsEngine {
             chronologicalAge: age, sex: input.profile.sex, vo2max: Stats.mean(vo2Values) ?? estimatedVO2, vo2maxSource: vo2Source,
             stepsPerDay: Stats.mean(window.compactMap { $0.totals.map { Double($0.steps) } }.filter { $0 > 0 }),
             restingHR: Stats.mean(window.compactMap { $0.vitals?.restingHR }),
-            moderateMinPerWeek: window.isEmpty ? nil : Double(moderate) / weeks,
-            vigorousMinPerWeek: window.isEmpty ? nil : Double(vigorous) / weeks,
+            moderateMinPerWeek: window.isEmpty ? nil : Double(moderate) / weeksWorn,
+            vigorousMinPerWeek: window.isEmpty ? nil : Double(vigorous) / weeksWorn,
             strengthMinPerWeek: strength > 0 ? strength / weeks : nil,
             sleepHours: Stats.mean(window.compactMap { $0.sleep.map { $0.asleepMin / 60 } }),
             sri: Stats.mean(window.compactMap { $0.sleep?.consistency }),
-            validDays: validDays, vo2maxEstimated: vo2Values.isEmpty && estimatedVO2 != nil)
+            validDays: validDays, validDaysInWindow: valid.count, vo2maxEstimated: vo2Values.isEmpty && estimatedVO2 != nil)
         return PhysioAgeCalculator.estimate(inputs, params: p)
     }
 }

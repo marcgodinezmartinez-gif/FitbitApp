@@ -63,9 +63,11 @@ public struct SessionSpike: Sendable, Hashable, Identifiable {
 /// Riesgo de lesión (doc. 18 §6): cociente de carga aguda y crónica con la carga de todo el día (Gabbett, 2016; con medias
 /// exponenciales, Williams et al., 2017) y picos de distancia en una sola carrera.
 public struct InjuryRisk: Sendable {
-    /// Últimas 8 semanas.
+    /// Últimas 8 semanas, solo los días con datos.
     public var points: [LoadRatioPoint]
     public var ratio: Double?
+    /// El cociente ya cuenta lo que llevas hoy; si no, llega hasta ayer.
+    public var includesToday = false
     public var level: LoadRiskLevel?
     /// Picos de las últimas 4 semanas, del más reciente al más antiguo.
     public var spikes: [SessionSpike]
@@ -78,30 +80,35 @@ public struct InjuryRisk: Sendable {
 
     static let acuteDays = 7.0, chronicDays = 28.0
 
-    /// `dailyLoads`: carga de cada día (del motor: TRIMP de todo el día). `runs`: las carreras, para los picos.
-    public static func assess(dailyLoads: [LocalDate: Double], runs: [RunSummary], today: LocalDate) -> InjuryRisk {
-        // EWMA con λ = 2 / (N + 1), desde el primer día con carga; el cociente, con al menos 28 días de historia.
-        let first = dailyLoads.keys.min() ?? today
+    /// `dailyLoads`: carga de cada día ya terminado y con datos (del motor: TRIMP de todo el día). Un día que falta es un día sin la
+    /// pulsera, no de descanso: no cambia las medias. `loadToday`: lo que llevas hoy; como solo puede subir, cuenta en cuanto ya pone el
+    /// cociente por encima del de ayer (si no, cada mañana parecería que has descansado). `runs`: las carreras, para los picos.
+    public static func assess(dailyLoads: [LocalDate: Double], loadToday: Double? = nil, runs: [RunSummary], today: LocalDate) -> InjuryRisk {
+        // EWMA con λ = 2 / (N + 1), desde el primer día con carga; el cociente, con al menos 28 días con datos y cuatro de los siete últimos.
+        let loads = dailyLoads.filter { $0.key < today }.sorted { $0.key < $1.key }
         let la = 2 / (acuteDays + 1), lc = 2 / (chronicDays + 1)
-        var acute = 0.0, chronic = 0.0
+        var acute = loads.first?.value ?? 0, chronic = acute
         var points: [LoadRatioPoint] = []
-        var day = first, n = 0
-        let meanLoad = dailyLoads.isEmpty ? 0 : dailyLoads.values.reduce(0, +) / Double(dailyLoads.count)
-        while day <= today {
-            let load = dailyLoads[day] ?? 0
-            if n == 0 {
-                acute = load
-                chronic = load
-            } else {
-                acute = la * load + (1 - la) * acute
-                chronic = lc * load + (1 - lc) * chronic
+        let minimum = max(1, 0.1 * loads.reduce(0) { $0 + $1.value } / Double(max(1, loads.count)))
+        for (n, day) in loads.enumerated() {
+            if n > 0 {
+                acute = la * day.value + (1 - la) * acute
+                chronic = lc * day.value + (1 - lc) * chronic
             }
-            n += 1
-            let ratio: Double? = n >= 28 && chronic > max(1, 0.1 * meanLoad) ? acute / chronic : nil
-            if today.days(since: day) < 56 { points.append(LoadRatioPoint(date: day, load: load, acute: acute, chronic: chronic, ratio: ratio)) }
-            day = day.adding(days: 1)
+            guard today.days(since: day.key) <= 56 else { continue }
+            points.append(LoadRatioPoint(date: day.key, load: day.value, acute: acute, chronic: chronic,
+                                         ratio: n + 1 >= 28 && chronic > minimum ? acute / chronic : nil))
         }
-        let ratio = points.last?.ratio
+        let thisWeek = loads.filter { today.days(since: $0.key) <= 7 }.count
+        var includesToday = false
+        if let loadToday, let last = points.last?.ratio, thisWeek >= 4 {
+            let a = la * loadToday + (1 - la) * acute, c = lc * loadToday + (1 - lc) * chronic
+            if c > minimum, a / c > last {
+                points.append(LoadRatioPoint(date: today, load: loadToday, acute: a, chronic: c, ratio: a / c))
+                includesToday = true
+            }
+        }
+        let ratio = thisWeek >= 4 ? points.last?.ratio : nil
         let spikes = spikes(runs: runs, since: today.adding(days: -27)).reversed()
         let longest = runs.filter { $0.date > today.adding(days: -30) && $0.date <= today }.map(\.distanceM).max()
 
@@ -113,9 +120,10 @@ public struct InjuryRisk: Sendable {
         let previous = km(today.adding(days: -27), today.adding(days: -7)) / 3
         let weekly: Double? = previous >= 5 ? (last7 - previous) / previous * 100 : nil
 
-        var risk = InjuryRisk(points: points, ratio: ratio, level: ratio.map(LoadRiskLevel.init(ratio:)), spikes: Array(spikes),
-                              weeklyChangePct: weekly, longestLast30M: longest, safeLongRunM: longest.map { $0 * 1.1 }, advice: "")
-        risk.advice = advice(risk, today: today)
+        var risk = InjuryRisk(points: points, ratio: ratio, includesToday: includesToday, level: ratio.map(LoadRiskLevel.init(ratio:)),
+                              spikes: Array(spikes), weeklyChangePct: weekly, longestLast30M: longest,
+                              safeLongRunM: longest.map { $0 * 1.1 }, advice: "")
+        risk.advice = advice(risk, today: today, missingThisWeek: loads.count >= 28 && thisWeek < 4)
         return risk
     }
 
@@ -139,14 +147,16 @@ public struct InjuryRisk: Sendable {
         return out
     }
 
-    static func advice(_ r: InjuryRisk, today: LocalDate) -> String {
+    static func advice(_ r: InjuryRisk, today: LocalDate, missingThisWeek: Bool = false) -> String {
         var parts: [String] = []
         switch r.level {
         case .high?: parts.append("Tu carga de esta semana está muy por encima de la que llevas acostumbrada: baja el volumen o la intensidad unos días.")
         case .caution?: parts.append("Estás subiendo la carga deprisa: mantén esta semana y no añadas más.")
         case .low?: parts.append("Llevas menos carga de la habitual: puedes ir subiendo poco a poco.")
         case .optimal?: parts.append("Carga en la zona óptima: subes sin pasarte.")
-        case nil: parts.append("Hacen falta cuatro semanas de datos para calcular el cociente de carga.")
+        case nil:
+            parts.append(missingThisWeek ? "Esta semana faltan días de la pulsera: con cuatro días de datos ya se puede calcular."
+                : "Hacen falta cuatro semanas de datos para calcular el cociente de carga.")
         }
         if let spike = r.spikes.first(where: { $0.level != .returning && today.days(since: $0.date) <= 7 }), let pct = spike.increasePct {
             parts.append("Tu carrera del \(spike.date.day)/\(spike.date.month) fue un \(Int(pct.rounded())) % más larga que la más larga de los 30 días anteriores: los picos de más del 10 % en una sola carrera se asocian a más lesiones.")

@@ -201,7 +201,9 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 **Cociente de carga aguda y crónica (ACWR):**
 
 - Con la **carga de todo el día** que calcula el motor (TRIMP del día entero: carreras, fuerza, bici, caminar…), no solo la de las carreras.
-- Medias exponenciales de 7 y 28 días (λ = 2 / (N + 1); Williams et al., 2017 [R13]); hacen falta 28 días de datos.
+- Medias exponenciales de 7 y 28 días (λ = 2 / (N + 1); Williams et al., 2017 [R13]); hacen falta 28 días con datos y cuatro de los siete últimos.
+- **Llega hasta ayer.** El día de hoy está a medias: si contara, cada mañana parecería que has descansado y el cociente bajaría casi un 20 % solo por haber dormido. Lo de hoy entra en cuanto ya lo sube por encima del de ayer (tras un entreno fuerte se nota al momento), porque la carga de un día solo puede crecer. La tarjeta dice «hasta ayer» o «con lo de hoy».
+- Un día sin la pulsera **no es un día de descanso**: no cambia las medias (salvo que haya algún entreno, que sí cuenta).
 - Zonas (Gabbett, 2016 [R14]): < 0,8 carga baja, 0,8–1,3 zona óptima, 1,3–1,5 precaución y > 1,5 riesgo alto. Tarjeta con el valor, su gráfica de 8 semanas y un consejo.
 
 **Picos de distancia en una sola carrera** (Frandsen et al., 2025 [R76]):

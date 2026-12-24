@@ -272,13 +272,13 @@ struct RunRiskCard: View {
 
     var body: some View {
         Card {
-            SectionHeader(title: "Riesgo de lesión", trailing: "carga de todo el día")
+            SectionHeader(title: "Riesgo de lesión", trailing: risk.ratio == nil ? nil : risk.includesToday ? "con lo de hoy" : "hasta ayer")
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(risk.ratio.map { Format.decimal($0, digits: 2) } ?? "–").font(.metric(34, weight: .bold)).monospacedDigit()
                     .foregroundStyle(risk.level?.color ?? Palette.textPrimary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(risk.level?.label ?? "Calculando").font(.subheadline.weight(.semibold)).foregroundStyle(risk.level?.color ?? Palette.textSecondary)
-                    Text("carga de 7 días ÷ carga de 28 días").font(.caption).foregroundStyle(Palette.textSecondary)
+                    Text("carga de todo el día: 7 días ÷ 28 días").font(.caption).foregroundStyle(Palette.textSecondary)
                 }
             }
             let points = risk.points.filter { $0.ratio != nil }

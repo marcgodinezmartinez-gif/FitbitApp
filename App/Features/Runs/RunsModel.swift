@@ -105,8 +105,9 @@ final class RunsModel {
             history = RunHistory(summaries: result.0)
             recordIDs = history.recordRunIDs()
             context = history.context(today: today)
-            let loads = Dictionary(output.cycles.map { ($0.date, $0.strain.loadRaw) }, uniquingKeysWith: +)
-            risk = InjuryRisk.assess(dailyLoads: loads, runs: result.0, today: today)
+            let loads = Dictionary(output.cycles.filter { !$0.isOpen && $0.hasLoadData }.map { ($0.date, $0.strain.loadRaw) }, uniquingKeysWith: +)
+            risk = InjuryRisk.assess(dailyLoads: loads, loadToday: output.current.flatMap { $0.isOpen ? $0.strain.loadRaw : nil },
+                                     runs: result.0, today: today)
             if !demo, let db {
                 shoes = (try? db.shoes()) ?? []
                 assignments = (try? db.shoeAssignments()) ?? [:]
