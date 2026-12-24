@@ -175,7 +175,7 @@ struct CoachChatView: View {
                 } label: {
                     Image(systemName: "arrow.up").font(.headline).frame(width: 36, height: 36)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.primaryGlass)
                 .disabled(sending || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityLabel("Enviar")
             }

@@ -83,6 +83,7 @@ struct MiniRing: View {
                 .trim(from: 0, to: CGFloat(Swift.max(0.002, Swift.min(1.0, progress))))
                 .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
+                .opacity(progress > 0 ? 1 : 0)
             Text(label).font(.system(size: 13, weight: .bold, design: .rounded)).monospacedDigit().minimumScaleFactor(0.6)
         }
         .padding(lineWidth / 2)

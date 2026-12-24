@@ -100,7 +100,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 
 - El anillo central (Recuperación) es algo mayor que los laterales.
 - Deslizar lateralmente para días anteriores; «Hoy» vuelve al ciclo actual.
-- Anillo de Carga con la **banda objetivo** superpuesta.
+- Anillo de Carga con el **objetivo** marcado por un arco fino por fuera, que se sigue viendo cuando la carga llega hasta ahí. Un anillo sin dato queda vacío, sin el punto del extremo.
 - Recomendación del día: plantillas deterministas y gratuitas (F1–F2); redactada por el Coach si está activado (F3, RF-COA-05).
 - **Cabecera con el estado de cada fuente** (Fitbit Air y Apple Watch). Al abrir la app o volver a ella se sincronizan las dos sin tocar nada (RF-SYN-09): lo de Apple Health aparece al instante y lo de Google, en cuanto llega, con una animación suave de los anillos y las cifras.
 - Las actividades muestran su fuente: ⌚ Apple Watch, ◉ Fitbit Air o las dos si se han fusionado (RF-FUS-01/03).
@@ -111,7 +111,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 
 | Pantalla | Contenido | Fase |
 |---|---|---|
-| **Sueño** | Rendimiento de sueño y submétricas con banda óptimo/suficiente/bajo (suficiencia con desglose de la necesidad, eficiencia, constancia), hipnograma, tiempo por fase y % reparador, latencia, despertares, FR, deuda y siestas | F1 / F2 |
+| **Sueño** | Rendimiento de sueño y submétricas con banda óptimo/suficiente/bajo (suficiencia con desglose de la necesidad, eficiencia, constancia), hipnograma, tiempo por fase y % reparador, latencia, despertares, FR, deuda y siestas. Debajo de la necesidad, «¿La base no es la tuya? Cámbiala» y, cuando tus noches apuntan a otra, la propuesta de usarla (doc. 05) | F1 / F2 |
 | **Planificador de sueño** | «Alcanzar mi necesidad» (hora de despertar por día y objetivo 100/85/70 %) o «Mejorar mi constancia»; hora recomendada, recordatorio y alarma opcional (AlarmKit) | F2 / F3 |
 | **Recuperación** | Puntuación y zona; contribución de cada componente frente a tu base (barras divergentes); tendencia de 30 días; carga objetivo; confianza y calibración | F1 |
 | **Carga** | Carga y objetivo; minutos por zona; curva de FC del día; actividades con su carga; carga aguda y crónica | F1 / F2 |
@@ -120,11 +120,13 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | **Análisis del día** | Titular; 3–5 claves con su tono (positivo ◆, a vigilar ▲); tus actividades; «Esta noche» y «Mañana»; «Datos usados» con su fuente; hasta qué hora hay datos; «Seguir preguntando» al Coach (F3) | F2 / F3 |
 | **Fuentes de datos** | Fitbit Air (Google Health) y Apple Watch (Apple Health): estado, última sincronización, qué aporta cada una, preferencia de FC en entrenamientos, cuánto se parece el pulso de los dos en tus últimas carreras y «Cómo evitamos duplicados» (RF-FUS-07, RF-FUS-10, RF-CON-09) | F2 |
 | **Salud** | Vitales nocturnos con tu rango habitual y avisos; estrés del día (0–3); edad fisiológica y ritmo de envejecimiento (F3) | F2 / F3 |
-| **Tendencias** | Métrica y periodo (7 d – 1 año), medias móviles, comparación de dos métricas, calendario coloreado por recuperación, informes | F2 |
+| **Tendencias** | Métrica y periodo (7 d – 1 año), medias móviles, comparación de dos métricas, calendario coloreado por recuperación, informes. Hábitos: «Aún es pronto para saberlo» hasta que hay días suficientes; después, solo se da por bueno un efecto muy difícil de explicar por casualidad (doc. 05) | F2 |
 | **Plan semanal** | Objetivos, progreso, revisión del viernes | F3 |
 | **Diario** | Preguntas rápidas de ayer (sí/no, cantidad, 1–5) + autoevaluación | F2 |
 | **Impacto de hábitos** | Efecto de cada hábito en tu recuperación (± puntos, IC, días) | F3 |
 | **Coach** | Chat en *streaming*, preguntas sugeridas, «Datos usados», etiqueta de IA con proveedor y modelo, coste estimado del mes | F3 |
+| **Tus datos** | Fecha de nacimiento, sexo, altura, peso, FC máxima (de dónde sale la que se usa y, si en dos entrenos la has pasado, «Tu pulso ha llegado a 193 lpm · Usar 193 lpm»), «Horas que necesitas» (por tu edad o las tuyas) y hora de despertar | F1 / F2 |
+| **Privacidad** | Exportar todo en un archivo; «Incluir en la copia de iCloud» (desactivada de serie), con lo que vuelve y lo que no al cambiar de iPhone; «Borrar todos los datos», con «Borrando tus datos…» mientras termina | F1 / F2 |
 | **Ajustes del Coach** | Proveedor (Claude o Gemini) y modelo, clave de cada uno (se guarda en el Llavero), «Probar conexión», confirmación de nivel de pago en Gemini, límite diario, modo solo educativo, memoria | F3 |
 
 ## 6. Onboarding (≤ 3 min, RNF-ACC-08)
@@ -188,9 +190,11 @@ Reglas: máximo 3 no críticas al día, horas de silencio (22:30–07:00 salvo N
 | `sleep` | Sueño | `#B38CFF` | `#6B3FC8` |
 | `stress` | Estrés | `#FF9F43` | `#A65A00` |
 | `bg` / `surface` / `surfaceElevated` | Fondos | `#07080A` / `#121418` / `#1B1E24` | `#FFFFFF` / `#F4F5F7` / `#FFFFFF` |
+| `selected` | El elemento elegido de una fila (el día de la semana) | `#1B1E24` | `#E6E9EE` |
 | `textPrimary` / `textSecondary` | Texto | `#F5F6F8` / `#9AA0AA` | `#0B0D10` / `#5B616B` |
+| `onColor` | Texto encima de un color de la paleta | `#07080A` | `#FFFFFF` |
 
-Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas llevan siempre etiqueta e icono (●, ◆, ▲).
+Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas llevan siempre etiqueta e icono (●, ◆, ▲). En el tema oscuro los colores son claros: encima no va texto blanco (sobre el verde se quedaría en 1,8:1), sino `onColor` (de 6,6:1 en el rojo a 13,9:1 en el amarillo). Los botones principales lo llevan de serie con los estilos `.primary` y `.primaryGlass`.
 
 ### 9.2 Tipografía y espaciado
 
@@ -199,7 +203,7 @@ Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas
 
 ### 9.3 Componentes
 
-`RingDial` (anillo con banda objetivo opcional), `MetricCard`, `VitalRow` (valor + flecha vs. base), `RangeBandChart`, `Hypnogram`, `ZoneBar`, `InsightCard`, `EmptyState`, `ConfidenceBadge`. Como no hay Mac (sin vistas previas de Xcode), cada componente tiene **tests de instantánea** en claro/oscuro y varios tamaños de letra cuyas capturas se revisan en el PR (RNF-EST-05), y se valida en el iPhone vía TestFlight.
+`RingDial` (anillo con objetivo opcional), `MetricCard`, `VitalRow` (valor + flecha vs. base), `RangeBandChart`, `Hypnogram`, `ZoneBar`, `InsightCard`, `EmptyState`, `ConfidenceBadge`. Como no hay Mac (sin vistas previas de Xcode), cada componente tiene **tests de instantánea** en claro/oscuro y varios tamaños de letra cuyas capturas se revisan en el PR (RNF-EST-05), y se valida en el iPhone vía TestFlight.
 
 ### 9.4 Checklist de revisión de diseño (antes de dar por terminada una pantalla)
 

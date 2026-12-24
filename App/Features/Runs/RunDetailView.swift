@@ -243,7 +243,7 @@ struct RunAICard: View {
                 Text("Resumen, puntos fuertes, qué mejorar y tu próxima sesión, a partir de todos los datos de la carrera.")
                     .font(.subheadline).foregroundStyle(Palette.textSecondary)
                 Button(working ? "Analizando…" : "Analizar con IA") { Task { await write(force: false) } }
-                    .buttonStyle(.borderedProminent).disabled(working)
+                    .buttonStyle(.primary).disabled(working)
             }
             if let error { Text(error).font(.footnote).foregroundStyle(Palette.recoveryLow) }
         }
@@ -296,7 +296,7 @@ struct RunChartsCard: View {
                         Button { metric = m } label: {
                             Text(m.label).font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10).padding(.vertical, 6)
-                                .foregroundStyle(metric == m ? Color.white : Palette.textPrimary)
+                                .foregroundStyle(metric == m ? Palette.onColor : Palette.textPrimary)
                                 .background(metric == m ? m.color : Palette.surfaceElevated, in: Capsule())
                         }
                         .buttonStyle(.plain)

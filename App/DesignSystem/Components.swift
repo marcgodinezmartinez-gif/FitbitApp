@@ -206,10 +206,35 @@ struct StateCard: View {
             Label(title, systemImage: symbol).font(.headline).foregroundStyle(Palette.textPrimary)
             Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.borderedProminent).padding(.top, 4)
+                Button(actionTitle, action: action).buttonStyle(.primary).padding(.top, 4)
             }
         }
     }
+}
+
+/// El botón principal de una pantalla: el de iOS, con un texto que se lee encima del verde también en el tema oscuro (`Palette.onColor`).
+struct PrimaryButtonStyle: PrimitiveButtonStyle {
+    var glass = false
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        let button = Button(role: configuration.role, action: configuration.trigger) { configuration.label.modifier(OnColorLabel()) }
+        if glass { button.buttonStyle(.glassProminent) } else { button.buttonStyle(.borderedProminent) }
+    }
+}
+
+/// Desactivado, el botón es gris y su texto lo pone iOS.
+struct OnColorLabel: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        if isEnabled { content.foregroundStyle(Palette.onColor) } else { content }
+    }
+}
+
+extension PrimitiveButtonStyle where Self == PrimaryButtonStyle {
+    static var primary: PrimaryButtonStyle { PrimaryButtonStyle() }
+    static var primaryGlass: PrimaryButtonStyle { PrimaryButtonStyle(glass: true) }
 }
 
 extension View {

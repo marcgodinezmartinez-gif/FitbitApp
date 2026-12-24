@@ -292,7 +292,7 @@ struct WeekStrip: View {
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            .background(selected ? Palette.surfaceElevated : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(selected ? Palette.selected : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -406,7 +406,7 @@ struct DayContent: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.primaryGlass)
                 .accessibilityHint("Muestra un resumen de tu día con recomendaciones")
             }
             DashboardSection(date: cycle.date)
@@ -445,7 +445,7 @@ struct MissingNightCard: View {
                             Button("Abrir Google Health") {
                                 if let url = URL(string: "https://www.fitbit.com/in-app/today") { UIApplication.shared.open(url) }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.primary)
                         }
                         Button("Ver ayer") { withAnimation(.snappy) { model.shiftDay(-1) } }
                             .buttonStyle(.bordered)
@@ -465,7 +465,7 @@ struct MissingNightCard: View {
 
     private var sourcesButton: some View {
         NavigationLink(value: DetailRoute.sources) {
-            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
+            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity).foregroundStyle(Palette.onColor)
         }
         .buttonStyle(.glassProminent)
     }
@@ -489,7 +489,7 @@ struct ConnectGoogleCard: View {
             StateCard(symbol: "link", title: "Conecta tu Fitbit Air",
                       message: "Vincula Google Health para ver tu sueño, recuperación y carga. También puedes probar la app con datos de demostración.")
             NavigationLink(value: DetailRoute.sources) {
-                Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
+                Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity).foregroundStyle(Palette.onColor)
             }
             .buttonStyle(.glassProminent)
             Button("Probar con datos de demostración") { Task { await model.setDemoMode(true) } }

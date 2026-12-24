@@ -59,7 +59,7 @@ struct BreathingView: View {
             Button(action: begin) {
                 Label("Empezar", systemImage: "play.fill").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.primaryGlass)
             Text("Si te mareas, vuelve a respirar con normalidad.").font(.caption).foregroundStyle(Palette.textSecondary)
         }
     }
@@ -109,7 +109,7 @@ struct BreathingView: View {
             }
             .buttonStyle(.glass)
             Button("Cerrar") { close() }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.primaryGlass)
         }
     }
 

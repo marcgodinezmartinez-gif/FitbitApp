@@ -30,8 +30,12 @@ enum Palette {
     static let bg = Color(light: 0xFFFFFF, dark: 0x07080A)
     static let surface = Color(light: 0xF4F5F7, dark: 0x121418)
     static let surfaceElevated = Color(light: 0xFFFFFF, dark: 0x1B1E24)
+    /// El elemento elegido de una fila: se distingue del fondo en los dos temas.
+    static let selected = Color(light: 0xE6E9EE, dark: 0x1B1E24)
     static let textPrimary = Color(light: 0x0B0D10, dark: 0xF5F6F8)
     static let textSecondary = Color(light: 0x5B616B, dark: 0x9AA0AA)
+    /// Texto encima de un color de la paleta: en el tema oscuro esos colores son claros y el blanco no se leería.
+    static let onColor = Color(light: 0xFFFFFF, dark: 0x07080A)
     static let separator = Color(light: 0xE3E5E9, dark: 0x262A31)
     static let fitbit = Color(light: 0x00796B, dark: 0x4DD0C8)
     static let watch = Color(light: 0x0B0D10, dark: 0xF5F6F8)

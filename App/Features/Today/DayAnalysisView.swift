@@ -48,6 +48,7 @@ struct DayAnalysisView: View {
                         } label: {
                             Label("Seguir preguntando", systemImage: "bubble.left.and.text.bubble.right")
                                 .frame(maxWidth: .infinity)
+                                .foregroundStyle(Palette.onColor)
                         }
                         .buttonStyle(.glassProminent)
                     }

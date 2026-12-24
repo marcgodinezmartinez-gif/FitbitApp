@@ -19,7 +19,7 @@ struct ProposalView: View {
             .font(.subheadline.weight(.semibold))
             Text(message).font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
-                Button(accept, action: onAccept).buttonStyle(.borderedProminent)
+                Button(accept, action: onAccept).buttonStyle(.primary)
                 Button("Ahora no", action: onDismiss).buttonStyle(.bordered)
             }
             .font(.subheadline.weight(.semibold))

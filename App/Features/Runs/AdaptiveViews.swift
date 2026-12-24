@@ -46,7 +46,7 @@ struct PlanAdjustmentsCard: View {
                     message = nil
                     Haptics.success()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primary)
                 Button("Ahora no") { withAnimation(.snappy) { runs.dismiss(a, model: model) } }
                     .buttonStyle(.bordered)
             }
@@ -123,7 +123,7 @@ struct PlanAdjustmentsCard: View {
                         } label: {
                             Label(sending ? "Mandando…" : "Actualizar en el Watch", systemImage: "applewatch")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.primary)
                         .disabled(sending)
                     }
                     if canUndo {
@@ -261,7 +261,7 @@ struct RaceStrategyView: View {
             } label: {
                 Label(sending ? "Mandando…" : "Mandar al Apple Watch", systemImage: "applewatch").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.primary)
             .disabled(sending || !WatchWorkouts.isSupported || (runs.raceDay ?? runs.today) < runs.today)
             if let message {
                 Text(message).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)

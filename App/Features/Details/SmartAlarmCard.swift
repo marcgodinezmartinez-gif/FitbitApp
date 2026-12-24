@@ -36,7 +36,7 @@ struct SmartAlarmCard: View {
                 } label: {
                     Label("Me voy a dormir", systemImage: "moon.zzz.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.primaryGlass)
                 .disabled(working || model.settings.demoMode)
                 if model.settings.demoMode {
                     Text("En el modo demostración no se programa ninguna alarma.").font(.caption).foregroundStyle(Palette.textSecondary)

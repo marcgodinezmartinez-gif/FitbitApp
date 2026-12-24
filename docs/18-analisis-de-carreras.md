@@ -188,7 +188,7 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 **Configuración:**
 
-- Tus zonas de FC, ritmo y potencia.
+- Tus zonas de FC, ritmo y potencia. Las de FC se mueven con tu pulso en reposo, y la pantalla dice de dónde sale la FC máxima que usan (tu edad, tus entrenos o la que has puesto); se cambia en Perfil › Tus datos.
 - Zapatillas: km por par con barra hasta el límite. Se gestionan en su propia pantalla (añadir, predeterminadas, retirar y borrar).
 
 **Lista de carreras:**

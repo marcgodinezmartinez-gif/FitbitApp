@@ -65,7 +65,7 @@ struct StartWorkoutView: View {
                     Label("Empezar \(kind.displayName.lowercased())", systemImage: "play.fill")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.primaryGlass)
                 .padding(16)
             }
             .toolbar {
@@ -113,7 +113,7 @@ struct LiveWorkoutBanner: View {
             } label: {
                 Label("Terminar", systemImage: "stop.fill").font(.subheadline.weight(.semibold))
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.primaryGlass)
             .tint(Palette.recoveryLow)
         }
         .padding(14)

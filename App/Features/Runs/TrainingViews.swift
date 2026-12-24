@@ -110,7 +110,7 @@ struct GoalRaceCard: View {
                 } label: {
                     Label("Añadir carrera", systemImage: "flag.checkered").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primary)
             }
         }
         .sheet(isPresented: $editing) { GoalRaceEditor(goal: runs.goal) }
@@ -450,7 +450,7 @@ struct TrainingCard: View {
                     } label: {
                         Label("Crear mi plan", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .disabled(runs.context.vdot == nil)
                 } else {
                     Text("Añade una carrera objetivo para tener un plan, o elige un entreno suelto con tus ritmos y mándalo al Apple Watch.")
@@ -726,7 +726,7 @@ struct WorkoutDetailView: View {
                     } label: {
                         Label(sending ? "Mandando…" : "Mandar al Apple Watch", systemImage: "applewatch").frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .disabled(sending || !WatchWorkouts.isSupported)
                     Button {
                         preview = true

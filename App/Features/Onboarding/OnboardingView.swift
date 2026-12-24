@@ -160,7 +160,7 @@ struct OnboardingView: View {
         Button(action: action) {
             Text(title).font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.primaryGlass)
         .padding(.horizontal, 24)
     }
 
@@ -173,7 +173,7 @@ struct OnboardingView: View {
                 Label("Conectado", systemImage: "checkmark.circle.fill").foregroundStyle(Palette.recoveryHigh).font(.subheadline.weight(.semibold))
             } else {
                 Button(action) { Task { await perform() } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.primary)
                     .disabled(busy || !enabled)
             }
         }

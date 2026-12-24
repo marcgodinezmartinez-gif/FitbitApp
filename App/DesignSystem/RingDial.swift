@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Anillo grueso con degradado angular, extremo redondeado y brillo sutil; opcionalmente con la banda objetivo
-/// superpuesta. Se llena con animación de muelle y respeta «Reducir movimiento» (doc. 11 §2).
+/// Anillo grueso con degradado angular, extremo redondeado y brillo sutil; opcionalmente, con un arco fino por fuera que marca el
+/// objetivo. Se llena con animación de muelle y respeta «Reducir movimiento» (doc. 11 §2).
 struct RingDial<Center: View>: View {
     var progress: Double
     var color: Color
@@ -28,9 +28,11 @@ struct RingDial<Center: View>: View {
             Circle()
                 .stroke(color.opacity(0.14), lineWidth: lineWidth)
             if let target {
+                // Por fuera, para que se siga viendo cuando el anillo llega hasta ahí. Cabe en el margen de 4 pt.
                 Circle()
+                    .inset(by: -(lineWidth / 2 + 2.75))
                     .trim(from: Self.clamp(target.lowerBound), to: Self.clamp(target.upperBound))
-                    .stroke(Palette.textPrimary.opacity(0.28), style: StrokeStyle(lineWidth: lineWidth + 8, lineCap: .butt))
+                    .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             Circle()
@@ -38,6 +40,8 @@ struct RingDial<Center: View>: View {
                 .stroke(gradient, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .shadow(color: color.opacity(0.45), radius: 6)
+                // Vacío no se pinta ni el extremo redondeado: parecería que hay algo.
+                .opacity(shown > 0 ? 1 : 0)
             center()
         }
         .padding(lineWidth / 2 + 4)
