@@ -97,7 +97,7 @@ public struct ReportBasis: Codable, Sendable, Hashable {
 
 /// Informe guardado en la tabla `report` (tipo `ai_morning` o `ai_weekly`).
 public struct AIReport: Codable, Sendable, Hashable {
-    public enum Kind: String, Codable, Sendable {
+    public enum Kind: String, Codable, Sendable, CaseIterable {
         case morning = "ai_morning"
         case weekly = "ai_weekly"
         case run = "ai_run"
@@ -117,7 +117,7 @@ public struct AIReport: Codable, Sendable, Hashable {
     public var run: RunNarrative?
     /// Recuperación con la que se redactó el resumen matinal: si cambia (llegan tarde los vitales), se rehace.
     public var recoveryScore: Int?
-    /// Con qué datos tuyos se redactó. `nil` en los de antes de apuntarlo: se dan por buenos.
+    /// Con qué datos tuyos se redactó. `nil` en los de antes de apuntarlo: se dan por buenos hasta que los cambies (`noteReportBasis`).
     public var basis: ReportBasis?
 
     public init(kind: Kind, periodStart: String, createdAt: Date, provider: String, model: String, costUSD: Double,
@@ -152,6 +152,18 @@ extension AppDatabase {
     public func aiReport(_ kind: AIReport.Kind, periodStart: LocalDate) -> AIReport? {
         guard let json = try? report(type: kind.rawValue, periodStart: periodStart.isoString) else { return nil }
         return try? JSONDecoder.reports.decode(AIReport.self, from: Data(json.utf8))
+    }
+
+    /// Los informes de antes de apuntarlo se escribieron con los datos que has tenido hasta ahora: se apunta justo antes de cambiarlos, o
+    /// nunca dirían que sus cifras ya no son las de la app.
+    public func noteReportBasis(_ basis: ReportBasis) throws {
+        for kind in AIReport.Kind.allCases {
+            for (_, json) in try reports(type: kind.rawValue) where !json.contains("\"basis\":") {
+                guard var r = try? JSONDecoder.reports.decode(AIReport.self, from: Data(json.utf8)) else { continue }
+                r.basis = basis
+                try saveAIReport(r)
+            }
+        }
     }
 
     func saveAIReport(_ r: AIReport) throws {

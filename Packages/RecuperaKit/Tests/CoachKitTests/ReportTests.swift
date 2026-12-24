@@ -131,8 +131,14 @@ struct GatedProvider: LLMProvider {
         #expect(report(.run, before).outdated(now: after) == nil)
         #expect(report(.run, before).outdated(now: ReportBasis(hrMax: 193, sleepBaseMin: 480)) != nil)
         #expect(report(.weekly, nil).outdated(now: after) == nil)
-        try db.saveAIReport(report(.weekly, nil))
-        #expect(db.aiReport(.weekly, periodStart: LocalDate(year: 2026, month: 9, day: 21))?.basis == nil)
+        for kind in [AIReport.Kind.weekly, .run] { try db.saveAIReport(report(kind, nil)) }
+        let monday = LocalDate(year: 2026, month: 9, day: 21)
+        #expect(db.aiReport(.weekly, periodStart: monday)?.basis == nil)
+        // Pero justo antes de cambiar tus datos se apunta con cuáles se escribieron, y ya no se dan por buenos. Los que lo tenían no cambian.
+        try db.noteReportBasis(before)
+        #expect(db.aiReport(.weekly, periodStart: monday) == report(.weekly, before))
+        #expect(db.aiReport(.run, periodStart: monday)?.outdated(now: ReportBasis(hrMax: 193, sleepBaseMin: 480)) != nil)
+        #expect(db.aiReport(.morning, periodStart: snapshot.today) == second)
     }
 
     /// El Coach solo recibe cifras de los hábitos que Tendencias enseña con cifras.

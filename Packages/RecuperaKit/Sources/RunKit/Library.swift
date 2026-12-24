@@ -99,12 +99,13 @@ public enum RunLibrary {
                         zones: zones, sex: profile.sex, weightKg: profile.weightKg)
     }
 
-    static func signature(_ run: FusedActivity, hrMax: Double) -> String {
-        (run.members.map { "\($0.id)@\(Int($0.end.timeIntervalSince1970)):\(Int(($0.distanceM ?? 0).rounded()))" } + ["fc\(Int(hrMax.rounded()))"])
-            .joined(separator: "|")
+    /// Si cambia, el resumen se rehace: otra versión de la carrera, u otros datos tuyos de los que sale su carga.
+    static func signature(_ run: FusedActivity, hrMax: Double, sex: Sex) -> String {
+        (run.members.map { "\($0.id)@\(Int($0.end.timeIntervalSince1970)):\(Int(($0.distanceM ?? 0).rounded()))" }
+            + ["fc\(Int(hrMax.rounded()))", sex.rawValue]).joined(separator: "|")
     }
 
-    public static func summary(_ run: FusedActivity, analysis r: RunAnalysis, route: [RoutePoint], hrMax: Double) -> RunSummary {
+    public static func summary(_ run: FusedActivity, analysis r: RunAnalysis, route: [RoutePoint], hrMax: Double, sex: Sex) -> RunSummary {
         var efforts: [String: Double] = [:]
         for e in r.bestEfforts { efforts[e.distance.key] = e.seconds }
         let first = route.first { ($0.horizontalAccuracy ?? 0) <= 50 }
@@ -117,7 +118,7 @@ public enum RunLibrary {
                           bestEfforts: efforts, paceCurve: r.paceCurve, powerCurve: r.powerCurve,
                           startLat: rounded(first?.latitude), startLon: rounded(first?.longitude), temperatureC: r.weather?.temperatureC,
                           sources: run.sources, fitbitVO2max: r.comparison?.fitbitVO2max, intervalLabel: r.intervals?.label,
-                          bounds: Geo.bounds(route), signature: signature(run, hrMax: hrMax))
+                          bounds: Geo.bounds(route), signature: signature(run, hrMax: hrMax, sex: sex))
     }
 
     nonisolated(unsafe) static let encoder: JSONEncoder = {
@@ -150,9 +151,9 @@ public enum RunLibrary {
         var current: [String: RunSummary] = [:]
         for run in runs {
             let zones = zones(for: run, output: output)
-            if let c = cached[run.id], c.signature == signature(run, hrMax: zones.hrMax) { current[run.id] = c; continue }
+            if let c = cached[run.id], c.signature == signature(run, hrMax: zones.hrMax, sex: profile.sex) { current[run.id] = c; continue }
             let input = try input(for: run, db: db, zones: zones, profile: profile)
-            let summary = summary(run, analysis: RunAnalyzer.analyze(input), route: input.route, hrMax: zones.hrMax)
+            let summary = summary(run, analysis: RunAnalyzer.analyze(input), route: input.route, hrMax: zones.hrMax, sex: profile.sex)
             let json = String(decoding: try encoder.encode(summary), as: UTF8.self)
             try db.saveRunSummary(activityID: run.id, version: RunSummary.version, start: run.start, json: json)
             current[run.id] = summary

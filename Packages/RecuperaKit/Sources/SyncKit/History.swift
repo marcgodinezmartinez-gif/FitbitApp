@@ -26,6 +26,8 @@ public struct HistoryImportState: Codable, Sendable, Hashable {
     public var metricsStart: Date?
     public var metricsUntil: Date?
     public var metricsDone = false
+    /// Con qué datos tuyos y con qué reglas se ha recalculado el pasado (`SyncEngine.metricsBasis`). `nil` en lo de antes de apuntarlo.
+    public var metricsBasis: String?
     /// El dato más antiguo encontrado en el historial.
     public var oldestData: Date?
     /// Entrenamientos del historial importados (de las dos fuentes).
@@ -116,6 +118,7 @@ public struct HistoryImportState: Codable, Sendable, Hashable {
         metricsStart = nil
         metricsUntil = nil
         metricsDone = false
+        metricsBasis = nil
         finishedAt = nil
         lastError = nil
         failures = 0
@@ -140,6 +143,8 @@ extension SyncEngine {
     static let googleDailyChunkDays = 90.0
     static let googleMinuteChunkDays = 14.0
     static let metricsChunkDays = 180.0
+    /// Cómo se calcula un día. Al cambiarlo hay que subirlo: así el pasado se rehace solo con las reglas nuevas.
+    static let metricsRules = 2
     /// Tramos seguidos sin nada en la Fitbit (≈ 2 años) para dar por encontrado el principio de tu cuenta.
     static let googleEmptyChunksToStop = 8
 
@@ -157,10 +162,15 @@ extension SyncEngine {
     }
 
     /// Por dónde seguir. Una fuente que no estaba conectada cuando le tocó se dio por terminada sin preguntarle: si ahora sí lo está, le
-    /// toca a ella.
+    /// toca a ella. Y si el pasado se calculó con otros datos tuyos (los cambiaste y la app se cerró antes de rehacerlo) o con otras reglas, se
+    /// rehace: en las gráficas largas quedaría un escalón.
     public func prepareHistory() async -> HistoryImportState {
-        let s = historyState()
+        var s = historyState()
         guard historyRun == nil else { return s }
+        if s.metricsStart != nil, let basis = metricsBasis(), s.metricsBasis != basis {
+            s.restart(google: false, apple: false)
+            try? db.writeState(Self.historyKey, s)
+        }
         var google = false, apple = false
         if s.appleSkipped, let watch = self.apple, watch.isAvailable, (try? db.settings())?.healthKitEnabled == true {
             apple = await watch.earliestSampleDate() != nil
@@ -173,6 +183,23 @@ extension SyncEngine {
         if google { fresh.resumeGoogle() }
         try? db.writeState(Self.historyKey, fresh)
         return fresh
+    }
+
+    /// De qué dependen las cifras de los días pasados (`UserProfile.changesPastDays`).
+    private func metricsBasis() -> String? {
+        guard let p = try? db.profile(), let settings = try? db.settings() else { return nil }
+        let parts: [String?] = ["\(Self.metricsRules)", p.sex.rawValue, p.birthDate?.isoString, p.hrMaxOverride.map { "\($0)" },
+                                p.observedHRMaxConfirmed.map { "\($0)" }, p.sleepBaseOverrideMin.map { "\($0)" }, settings.hrWorkoutPriority]
+        return parts.map { $0 ?? "" }.joined(separator: "|")
+    }
+
+    /// Desde dónde se recalcula el pasado, hacia atrás: lo reciente (200 días) ya lo calcula cada sincronización.
+    private func startMetrics(_ s: inout HistoryImportState) -> Date {
+        if let start = s.metricsStart { return start }
+        let start = now().addingTimeInterval(-195 * 86_400)
+        s.metricsStart = start
+        s.metricsBasis = metricsBasis()
+        return start
     }
 
     func stopHistory() async {
@@ -279,9 +306,7 @@ extension SyncEngine {
             s.googleMinutesStart = start
             s.googleMinutesUntil = (s.googleMinutesUntil ?? start).addingTimeInterval(-Self.googleMinuteChunkDays * day)
         case .metrics:
-            let start = s.metricsStart ?? now().addingTimeInterval(-195 * day)
-            s.metricsStart = start
-            s.metricsUntil = (s.metricsUntil ?? start).addingTimeInterval(-Self.metricsChunkDays * day)
+            s.metricsUntil = (s.metricsUntil ?? startMetrics(&s)).addingTimeInterval(-Self.metricsChunkDays * day)
         case .done:
             break
         }
@@ -365,9 +390,7 @@ extension SyncEngine {
 
         case .metrics:
             // Los ciclos anteriores a la ventana del motor (200 días), por tramos de 180 días con 6 semanas de rodaje.
-            let start = s.metricsStart ?? now().addingTimeInterval(-195 * day)
-            s.metricsStart = start
-            let upper = s.metricsUntil ?? start
+            let start = startMetrics(&s), upper = s.metricsUntil ?? start
             guard let floor = try db.oldestDataDate(), upper > floor.addingTimeInterval(day) else {
                 s.metricsDone = true
                 return false

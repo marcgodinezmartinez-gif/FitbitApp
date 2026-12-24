@@ -119,17 +119,28 @@ struct AIWeeklyReportCard: View {
         } else if model.settings.coachEnabled && model.settings.coachMode == .personal && !model.settings.demoMode {
             Card {
                 SectionHeader(title: "Tu semana, en palabras")
-                Text("El Coach puede redactar el resumen de la semana pasada con 3 logros y 3 cosas que mejorar.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
-                Button {
-                    Task { error = await model.writeWeeklyReport(force: false) }
-                } label: {
-                    Label(model.isWritingReport ? "Redactando…" : "Redactar con IA", systemImage: "sparkles")
-                }
-                .buttonStyle(.glass)
-                .disabled(model.isWritingReport)
-                if let error { Text(error).font(.caption).foregroundStyle(Palette.recoveryLow) }
+                if model.isLastWeekComplete { offer } else { waiting }
             }
         }
+    }
+
+    /// Ahora saldría con el domingo a medias, y se redacta una sola vez.
+    private var waiting: some View {
+        Text(model.settings.aiWeeklyReport ? "El Coach lo redactará en cuanto la pulsera envíe lo que falta del domingo."
+             : "Podrás pedírselo al Coach en cuanto la pulsera envíe lo que falta del domingo.")
+            .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var offer: some View {
+        Text("El Coach puede redactar el resumen de la semana pasada con 3 logros y 3 cosas que mejorar.")
+            .font(.footnote).foregroundStyle(Palette.textSecondary)
+        Button {
+            Task { error = await model.writeWeeklyReport(force: false) }
+        } label: {
+            Label(model.isWritingReport ? "Redactando…" : "Redactar con IA", systemImage: "sparkles")
+        }
+        .buttonStyle(.glass)
+        .disabled(model.isWritingReport)
+        if let error { Text(error).font(.caption).foregroundStyle(Palette.recoveryLow) }
     }
 }

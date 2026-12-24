@@ -605,6 +605,50 @@ actor StepLog {
         #expect(ids(mondayOut, monday, nil, NotificationPlanner.aboutTheNight) == ["NOT-01"])
     }
 
+    /// «Tu informe semanal está listo» no se dice con el domingo a medias: ese lunes la tarjeta aún lo está esperando.
+    @Test func theWeeklyNoticeWaitsForSunday() {
+        let sunday = friday.addingTimeInterval(2 * 86_400 + 3 * 3600), monday = friday.addingTimeInterval(3 * 86_400 - 6.25 * 3600)   // 17:00 y 07:45
+        func keys(_ now: Date, upload: Date?, status: ConnectionState.Status = .active, sent: [String: Date] = [:]) -> [String] {
+            var input = SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200)
+            input.sleepSessions.removeAll { $0.end > sunday }
+            var connection = ConnectionState(), settings = AppSettings()
+            connection.googleStatus = status
+            connection.deviceLastSyncAt = upload
+            settings.quietHoursStart = 0
+            settings.quietHoursEnd = 0
+            return NotificationPlanner.plan(output: MetricsEngine.run(input), newWatchWorkoutIDs: [], connection: connection, settings: settings, sent: sent,
+                                            now: now, utcOffsetSeconds: 7200).map(\.key).filter { $0.hasPrefix("NOT-05") }
+        }
+        let key = "NOT-05:2026-09-28", tuesday = monday.addingTimeInterval(86_400)
+        #expect(keys(monday, upload: sunday).isEmpty && keys(monday, upload: monday.addingTimeInterval(-300)) == [key])
+        // Sin Google no hay nada que esperar; y si la pulsera no envía nada, el martes no se espera más.
+        #expect(keys(monday, upload: nil, status: .disconnected) == [key] && keys(tuesday, upload: sunday) == [key])
+        #expect(keys(tuesday, upload: sunday, sent: [key: monday]).isEmpty && keys(tuesday.addingTimeInterval(86_400), upload: sunday).isEmpty)
+        // El domingo de madrugada aún es sábado, y el lunes, domingo.
+        #expect(keys(monday.addingTimeInterval(-6 * 3600), upload: monday).isEmpty)
+    }
+
+    /// El día llega hasta las 04:00: de madrugada no se repite un aviso de ayer ni se gasta el de hoy.
+    @Test func noticesBelongToTheirDay() throws {
+        let night = friday.addingTimeInterval(11 * 3600)   // la 01:00 del sábado
+        var out = MetricsEngine.run(SyntheticData.generate(days: 30, endingAt: night, utcOffsetSeconds: 7200))
+        let index = out.cycles.count - 1
+        #expect(out.cycles[index].date == LocalDate(friday, utcOffsetSeconds: 7200))
+        out.cycles[index].target = TargetBand(low: 0, high: 4, center: 2)
+        out.cycles[index].stress.sustainedHigh = true
+        var settings = AppSettings()
+        settings.quietHoursStart = 0
+        settings.quietHoursEnd = 0
+        for id in ["NOT-03", "NOT-09"] { settings.notifications[id] = true }
+        func keys(_ sent: [String: Date]) -> [String] {
+            NotificationPlanner.plan(output: out, newWatchWorkoutIDs: [], connection: ConnectionState(), settings: settings, sent: sent, now: night,
+                                     utcOffsetSeconds: 7200).map(\.key).filter { $0.hasPrefix("NOT-03") || $0.hasPrefix("NOT-09") }
+        }
+        #expect(keys([:]) == ["NOT-03:2026-10-02", "NOT-09:2026-10-02"])
+        let evening = friday.addingTimeInterval(-20 * 3600)
+        #expect(keys(["NOT-03:2026-10-02": evening, "NOT-09:2026-10-02": evening]).isEmpty)
+    }
+
     @Test func noPlanNoReview() throws {
         let db = try AppDatabase.inMemory()
         let out = MetricsEngine.run(SyntheticData.generate(days: 20, endingAt: friday, utcOffsetSeconds: 7200))
@@ -779,6 +823,63 @@ struct FakeHistoryWatch: AppleHealthProvider {
         #expect(try db.cycleHistory(before: now, since: current.cycles.first!.cycle.start).count == current.cycles.filter { !$0.isOpen }.count)
         // Las carreras de hace un año están entre las actividades fusionadas guardadas.
         #expect(try db.oldestDataDate()! < now.addingTimeInterval(-350 * 86_400))
+    }
+
+    /// Cambias tus datos y la app se cierra antes de rehacer el pasado, o a medio rehacerlo: al volver se rehace entero.
+    @Test func thePastIsRedoneWithYourDataOfNow() async throws {
+        let db = try AppDatabase.inMemory()
+        let old = SyntheticData.generate(days: 40, endingAt: now.addingTimeInterval(-500 * 86_400), utcOffsetSeconds: 7200)
+        try db.saveProfile(old.profile)
+        try db.upsertSleepSessions(old.sleepSessions)
+        try db.mergeVitals(old.vitals)
+        try db.upsertHRMinutes(old.hrFitbit)
+        let engine = SyncEngine(db: db, google: nil, apple: nil, now: { now }, utcOffset: { 7200 })
+        func maxima() throws -> Set<Double> { Set(try db.cycleHistory(before: now).map(\.zones.hrMax)) }
+        func change(_ hrMax: Double) throws {
+            var p = try db.profile()
+            p.observedHRMaxConfirmed = hrMax
+            try db.saveProfile(p)
+        }
+        try change(185)
+        #expect(await engine.importHistory().isComplete)
+        #expect(try maxima() == [185] && db.cycleHistory(before: now).count >= 35)
+        // Sin cambios no se rehace nada.
+        #expect(await engine.prepareHistory().isComplete)
+        // Cerrada justo después de guardar.
+        try change(193)
+        #expect(await engine.prepareHistory().phase == .metrics)
+        #expect(await engine.importHistory().isComplete)
+        #expect(try maxima() == [193])
+        #expect(await engine.prepareHistory().isComplete)
+        // Con el pasado a medio rehacer (el primer tramo, hecho) vuelves a cambiarlos.
+        try change(199)
+        let half = await engine.prepareHistory()
+        #expect(half.metricsStart == nil)
+        var started = half
+        _ = try await engine.historyStep(&started)
+        try db.writeState(SyncEngine.historyKey, started)
+        #expect(started.phase == .metrics && started.metricsUntil != nil)
+        #expect(await engine.prepareHistory() == started)
+        try change(201)
+        #expect(await engine.prepareHistory().metricsUntil == nil)
+        #expect(await engine.importHistory().isComplete)
+        #expect(try maxima() == [201])
+        // Lo que recalculó la versión anterior, con otras reglas y sin apuntarlo, se rehace una vez. Y qué reloj da el pulso también cuenta.
+        var before = await engine.historyState()
+        before.metricsBasis = nil
+        try db.writeState(SyncEngine.historyKey, before)
+        #expect(await engine.prepareHistory().phase == .metrics)
+        #expect(await engine.importHistory().isComplete)
+        #expect(await engine.prepareHistory().isComplete)
+        var settings = try db.settings()
+        settings.hrWorkoutPriority = "fitbit_air"
+        try db.saveSettings(settings)
+        #expect(await engine.prepareHistory().phase == .metrics)
+        // Un tramo que falla tres veces y se salta no vuelve a empezar desde el principio cada vez.
+        var skipped = await engine.prepareHistory()
+        await engine.skipChunk(&skipped)
+        try db.writeState(SyncEngine.historyKey, skipped)
+        #expect(await engine.prepareHistory() == skipped)
     }
 }
 
@@ -1091,7 +1192,8 @@ struct GatedWatch: AppleHealthProvider {
         let (reached, signal) = AsyncStream<Void>.makeStream()
         let transport = GateTransport(at: "steps/dataPoints:rollUp", reached: signal)
         let (engine, _) = try NightFirstTests().engine(transport)
-        let first = Task { await engine.sync(.open) }
+        let before = StepLog()
+        let first = Task { await engine.sync(.open, step: { await before.add($0, 0) }) }
         for await _ in reached { break }
         transport.answer(NightFirstTests.responses)
         let log = StepLog()
@@ -1103,8 +1205,26 @@ struct GatedWatch: AppleHealthProvider {
         #expect(await first.value.output?.current?.missingNight == .all)
         #expect(await second.value.output?.current?.recovery.score != nil)
         #expect(await log.items.contains { $0.step.nightChecked && $0.step.output?.current?.recovery.score != nil })
+        // Mientras tanto no se ha dicho que no ha llegado: se iba a preguntar otra vez.
+        #expect(await before.items.allSatisfy { !$0.step.nightChecked })
         _ = await workout.value
         #expect(transport.count("sleep/dataPoints:reconcile") == 2)
+    }
+
+    /// Volver antes de que haya preguntado, o un aviso de Salud, no retrasa la respuesta.
+    @Test(arguments: [SyncReason.open, .healthKitDelivery]) func whoeverJoinsDoesNotDelayTheAnswer(reason: SyncReason) async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: reason == .open ? "pairedDevices" : "daily-heart-rate-variability/dataPoints", reached: signal)
+        let (engine, _) = try NightFirstTests().engine(transport)
+        let log = StepLog()
+        let first = Task { await engine.sync(.open, step: { await log.add($0, 0) }) }
+        for await _ in reached { break }
+        let second = Task { await engine.sync(reason) }
+        try await Task.sleep(for: .milliseconds(50))
+        transport.release()
+        _ = await (first.value, second.value)
+        #expect(await log.items.contains { $0.step.nightChecked })
+        #expect(transport.count("sleep/dataPoints:reconcile") == 1)
     }
 
     /// Si aún no había preguntado por ella, o la noche ya está, basta con esperar a la que está en marcha.

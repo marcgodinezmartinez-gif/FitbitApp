@@ -398,10 +398,7 @@ struct SourcesView: View {
                     Button("Conectar Apple Health") { Task { await connectApple() } }.disabled(working || !model.healthKit.isAvailable)
                 }
                 Picker("FC en entrenamientos del Watch", selection: Binding(get: { model.settings.hrWorkoutPriority },
-                                                                           set: { v in
-                                                                               model.updateSettings { $0.hrWorkoutPriority = v }
-                                                                               Task { await model.recompute() }
-                                                                           })) {
+                                                                           set: { model.setWorkoutPulse($0) })) {
                     Text("Apple Watch").tag("apple_watch")
                     Text("Fitbit Air").tag("fitbit_air")
                 }

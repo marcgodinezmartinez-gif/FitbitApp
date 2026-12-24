@@ -50,7 +50,7 @@ enum BlockRun {
         #expect(abs(session.avgRepPace - 240) < 6 && abs(session.fadePct ?? 99) < 3)
         #expect((session.paceSpreadPct ?? 99) < 3)
         // Y en el resumen que usa la lista de carreras.
-        let summary = RunLibrary.summary(BlockRun.input(blocks).activity, analysis: r, route: BlockRun.input(blocks).route, hrMax: 190)
+        let summary = RunLibrary.summary(BlockRun.input(blocks).activity, analysis: r, route: BlockRun.input(blocks).route, hrMax: 190, sex: .unspecified)
         #expect(summary.intervalLabel == session.label && summary.bounds?.count == 4)
     }
 

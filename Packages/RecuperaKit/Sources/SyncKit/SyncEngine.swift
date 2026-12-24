@@ -75,12 +75,16 @@ public actor SyncEngine {
     private var inFlight: (reason: SyncReason, task: Task<SyncReport, Never>)?
     /// La que está en marcha ya ha preguntado por el sueño: lo que llegue a Google desde entonces no lo trae.
     private var nightAsked = false
+    /// Alguien ha vuelto a por la noche después de eso: al acabar se pregunta otra vez, y hasta entonces no se puede decir que no ha llegado.
+    private var asksAgain = false
     /// La importación del historial en marcha: solo una a la vez, porque leen y guardan el mismo estado.
     var historyRun: Task<HistoryImportState, Never>?
     /// Se están borrando los datos: hasta `reopen` no empieza nada.
     private(set) var isClosed = false
     /// Se está desconectando Google: lo que empiece mientras tanto ya no le pregunta.
     private var isLeavingGoogle = false
+    /// Cuántas veces se ha calculado todo.
+    private var computed = 0
     /// Avisos no fatales de la sincronización de Google en curso (datos secundarios que fallaron, puntos ilegibles).
     private var googleWarnings: [String] = []
 
@@ -100,7 +104,9 @@ public actor SyncEngine {
     public func sync(_ reason: SyncReason, backfillDays: Int = 90, progress: ImportProgressHandler? = nil,
                      step: SyncStepHandler? = nil) async -> SyncReport {
         if let running = inFlight {
-            let late = nightAsked
+            // Vuelves de Google Health a por tu noche, y la que está en marcha ya había preguntado por ella antes de que llegara.
+            let late = nightAsked && reason != .healthKitDelivery
+            if late { asksAgain = true }
             let r = await finish(running.task)
             guard !r.google.cut, !r.apple.cut, !Task.isCancelled else { return r }
             // La que estaba en marcha no traía lo que se pide: la primera importación, los siete días que se repasan cada noche, o el reloj si
@@ -109,8 +115,7 @@ public actor SyncEngine {
                 return await sync(reason, backfillDays: backfillDays, progress: progress, step: step)
             }
             if reason == .nightly, running.reason != .nightly, running.reason != .backfill { return await sync(reason, step: step) }
-            // Vuelves de Google Health a por tu noche, y la que estaba en marcha ya había preguntado por ella antes de que llegara.
-            if late, isNightMissing, reason != .healthKitDelivery, r.google.ok, !r.google.skipped {
+            if late, isNightMissing, r.google.ok, !r.google.skipped {
                 lastGoogleRun = nil
                 return await sync(reason == .backfill ? .open : reason, step: step)
             }
@@ -121,6 +126,7 @@ public actor SyncEngine {
             return SyncReport(google: cut, apple: cut, output: nil, newWatchWorkoutIDs: [], notifications: [], snapshot: nil)
         }
         nightAsked = false
+        asksAgain = false
         let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress, step: reason == .backfill ? nil : step) }
         inFlight = (reason, task)
         return await finish(task)
@@ -203,9 +209,10 @@ public actor SyncEngine {
         return NotificationPlanner.minuteOfDay(now(), utcOffsetSeconds: utcOffset()) < profile.usualWakeMinutes - 30
     }
 
-    /// Google ya ha contestado si está la noche. Si ha llegado algo de ella, se enseña y se avisa sin esperar a todo lo demás.
+    /// Google ya ha contestado si está la noche (si se le va a preguntar otra vez, aún no se da por contestado). Si ha llegado algo de ella,
+    /// se enseña y se avisa sin esperar a todo lo demás.
     private func nightChecked(before: String?, settings: AppSettings, reason: SyncReason, step: SyncStepHandler) async {
-        var s = SyncStep(nightChecked: true)
+        var s = SyncStep(nightChecked: !asksAgain)
         if let mark = try? db.nightMark(), mark != before, let out = try? recompute() {
             let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings, reason: reason, justTheNight: true)
             s.output = out
@@ -234,7 +241,9 @@ public actor SyncEngine {
         guard !isClosed else { throw CancellationError() }
         let n = now()
         let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset())
-        let out = MetricsEngine.run(input)
+        var out = MetricsEngine.run(input)
+        computed += 1
+        out.order = computed
         isNightMissing = out.current?.missingNight != nil
         try db.saveMetrics(out, computedAt: n)
         return out

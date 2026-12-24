@@ -166,7 +166,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | NOT-02 | Hora de acostarse (planificador) | «Para dormir 8 h 20 min, acuéstate en 30 min» | Activada si usas el planificador | F2 |
 | NOT-03 | Carga objetivo alcanzada (tras sincronizar) | «Has alcanzado tu carga objetivo de hoy» | Desactivada | F2 |
 | NOT-04 | Vitales fuera de rango | «Tus métricas nocturnas están fuera de tu rango habitual. Tómatelo con calma.» | Activada | F2 |
-| NOT-05 | Informe disponible | «Tu informe semanal está listo» | Activada | F2 |
+| NOT-05 | Informe disponible: el lunes, en cuanto la pulsera ha enviado todo el domingo, o el martes si no lo envía | «Tu informe semanal está listo» | Activada | F2 |
 | NOT-06 | Sin datos 24 h | «No llegan datos desde ayer. ¿Está cargada y sincronizada la pulsera?» | Activada | F1 |
 | NOT-07 | Conexión con Google caducada/revocada | «Vuelve a conectar Google Health» | Siempre | F1 |
 | NOT-08 (sin hacer) | Recordatorio del diario | «¿Cómo fue ayer? 3 preguntas rápidas» | Desactivada | F2 |

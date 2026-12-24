@@ -77,8 +77,6 @@ final class AppModel {
     @ObservationIgnored private var historyCyclesVersion = -1
     /// Cuántas llamadas a `sync` están esperando.
     @ObservationIgnored private var syncsRunning = 0
-    /// Cuántas se han pedido: la última es la que dice si se sigue buscando tu noche.
-    @ObservationIgnored private var syncCalls = 0
     @ObservationIgnored private var lastHistoryRefresh = Date.distantPast
     /// Último intento fallido de cada informe (no se reintenta antes de 3 h) y si hay uno en curso.
     @ObservationIgnored private var reportFailures: [String: Date] = [:]
@@ -245,8 +243,6 @@ final class AppModel {
         let firstImport = reason == .backfill
         isSyncing = true
         syncsRunning += 1
-        syncCalls += 1
-        let call = syncCalls
         if !quietly { isLookingForNight = connection.googleStatus == .active }
         defer {
             // Si has vuelto a la app con la anterior a medias, la de ahora puede seguir buscando tu noche; y si la que acaba no es la primera
@@ -265,7 +261,7 @@ final class AppModel {
         }
         let started = wipes
         let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler) { [weak self] step in
-            await self?.applyStep(step, call: call, started: started)
+            await self?.applyStep(step, started: started)
         }
         // Si mientras tanto has borrado tus datos, no pueden volver.
         guard started == wipes else { return }
@@ -292,26 +288,27 @@ final class AppModel {
     }
 
     /// Lo que se puede enseñar sin esperar a que termine la sincronización: tu noche en cuanto llega, o un entreno del reloj.
-    private func applyStep(_ step: SyncStep, call: Int, started: Int) {
+    private func applyStep(_ step: SyncStep, started: Int) {
         guard started == wipes, !settings.demoMode else { return }
         if step.nightChecked {
             // Con la última vez que la pulsera envió datos, que es lo que cuenta la tarjeta si la noche no está.
             connection = (try? db?.connection()) ?? connection
-            // Si mientras tanto has vuelto a la app, se va a preguntar otra vez: aún no se puede decir que no ha llegado.
-            if call == syncCalls { isLookingForNight = false }
+            isLookingForNight = false
         }
         if let out = step.output { show(out, notifications: step.notifications, snapshot: step.snapshot) }
     }
 
-    /// Enseña lo que acaba de calcular una sincronización, en la app y fuera de ella.
+    /// Enseña lo que acaba de calcular una sincronización, en la app y fuera de ella. Si mientras acababa has cambiado algo (tus datos, el
+    /// diario) y ya se ha recalculado, lo suyo es lo de antes: no lo pisa.
     private func show(_ out: MetricsOutput?, notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
-        if let out, !settings.demoMode {
+        let isLatest = out.map { $0.order >= output?.order ?? 0 } ?? true
+        if let out, isLatest, !settings.demoMode {
             output = out
             dataVersion += 1
         }
         reloadState()
         LocalNotifications.deliver(notifications)
-        if let snapshot { SharedSnapshot.write(snapshot) }
+        if let snapshot, isLatest { SharedSnapshot.write(snapshot) }
         scheduleBedtimeReminder()
         loadReports()
         // En segundo plano no hay pantalla que mande lo nuevo al Watch (RecuperaApp).
@@ -423,8 +420,10 @@ final class AppModel {
         guard let syncEngine, phase != .wiping else { return }
         let started = wipes
         if let out = try? await syncEngine.recompute(), !settings.demoMode, started == wipes {
-            output = out
-            dataVersion += 1
+            if out.order >= output?.order ?? 0 {
+                output = out
+                dataVersion += 1
+            }
             loadReports()
             await refreshOutside()
         }
@@ -520,15 +519,32 @@ final class AppModel {
 
     func saveProfile(_ p: UserProfile) async {
         let pastChanges = p.changesPastDays(from: profile, on: today)
-        // Si cambias las horas, con la propuesta o a mano, ya la has contestado: un cuarto de hora arriba o abajo de una semana a otra no es
-        // para volver a preguntar.
-        if p.sleepBaseOverrideMin != profile.sleepBaseOverrideMin, let asked = sleepBaseProposal { dismiss(asked) }
+        let hoursChange = p.sleepBaseOverrideMin != profile.sleepBaseOverrideMin, asked = sleepBaseProposal
+        if pastChanges { try? db?.noteReportBasis(ReportBasis(profile: profile, on: today)) }
         profile = p
+        // Si cambias las horas, con la propuesta o a mano, ya has contestado, también a la que saldría justo por haberlas cambiado: un cuarto de
+        // hora arriba o abajo de una semana a otra no es para volver a preguntar.
+        if hoursChange, let asked = asked ?? sleepBaseProposal { dismiss(asked) }
         try? db?.saveProfile(p)
         BackgroundSync.schedule(usualWakeMinutes: p.usualWakeMinutes, waitingForNight: isWaitingForNight)
         await recompute()
-        // Lo de hace más de seis meses se calculó con los datos de antes: se rehace por detrás, o en las gráficas largas quedaría un escalón.
-        guard pastChanges, !settings.demoMode else { return }
+        if pastChanges { await redoThePast() }
+    }
+
+    /// Qué reloj da el pulso de tus entrenos, si llevas los dos.
+    func setWorkoutPulse(_ source: String) {
+        guard source != settings.hrWorkoutPriority else { return }
+        updateSettings { $0.hrWorkoutPriority = source }
+        Task {
+            await recompute()
+            await redoThePast()
+        }
+    }
+
+    /// Lo de hace más de seis meses se calculó con los datos de antes: se rehace por detrás, o en las gráficas largas quedaría un escalón. Si la
+    /// app se cierra antes, o estás en la demostración, se rehace la próxima vez (`SyncEngine.prepareHistory`).
+    private func redoThePast() async {
+        guard !settings.demoMode else { return }
         await restartHistory(google: false, apple: false)
         forgetHistoryCycles()
         continueHistoryImport()
@@ -893,20 +909,27 @@ final class AppModel {
     }
 
     /// El informe se redacta una vez por semana: el lunes se espera a que la pulsera envíe lo que faltaba del domingo.
-    private var isLastWeekComplete: Bool {
-        guard connection.googleStatus == .active, let output else { return true }
-        return WeeklyReportBuilder.isLastWeekComplete(output: output, lastUpload: connection.deviceLastSyncAt)
-    }
+    var isLastWeekComplete: Bool { output.map { WeeklyReportBuilder.isLastWeekComplete(output: $0, connection: connection) } ?? true }
 
     private func canRetry(_ key: String) -> Bool {
         reportFailures[key].map { Date().timeIntervalSince($0) >= 3 * 3600 } ?? true
     }
 
+    /// Las cifras de la app ya salen de tus datos de ahora. Al cambiarlos tardan unos segundos, y un informe redactado entretanto se quedaría con
+    /// las de antes.
+    private var isUpToDate: Bool {
+        guard let output else { return true }
+        let now = reportBasis
+        return Int(output.hrMax.rounded()) == now.hrMax && output.tonightNeed.map { Int($0.baseMin.rounded()) == now.sleepBaseMin } ?? true
+    }
+
     /// Redacta (o rehace) el resumen de esta mañana. Devuelve el error para mostrarlo, si lo hay.
     func writeMorningSummary(force: Bool) async -> String? {
-        guard let coach, let snapshot = coachSnapshot() else { return "Todavía no hay datos." }
+        guard let coach else { return "Todavía no hay datos." }
         isWritingReport = true
         defer { isWritingReport = false }
+        if !isUpToDate { await recompute() }
+        guard let snapshot = coachSnapshot() else { return "Todavía no hay datos." }
         do {
             morningReport = try await coach.morningSummary(snapshot: snapshot, force: force)
             refreshCoachSpend()
@@ -918,9 +941,11 @@ final class AppModel {
     }
 
     func writeWeeklyReport(force: Bool) async -> String? {
-        guard let coach, let snapshot = coachSnapshot(), let monday = lastWeekStart else { return "Todavía no hay datos." }
+        guard let coach else { return "Todavía no hay datos." }
         isWritingReport = true
         defer { isWritingReport = false }
+        if !isUpToDate { await recompute() }
+        guard let snapshot = coachSnapshot(), let monday = lastWeekStart else { return "Todavía no hay datos." }
         do {
             weeklyAIReport = try await coach.weeklyNarrative(snapshot: snapshot, weekStart: monday, plan: planProgress(weekStart: monday),
                                                              force: force)

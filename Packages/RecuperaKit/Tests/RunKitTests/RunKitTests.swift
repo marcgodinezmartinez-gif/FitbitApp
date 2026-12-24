@@ -211,18 +211,22 @@ enum SyntheticRun {
         let db = try AppDatabase.inMemory()
         let input = SyntheticRun.input()
         try store(input, in: db)
-        let first = try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: UserProfile(sex: .male, weightKg: 70))
+        let me = UserProfile(sex: .male, weightKg: 70)
+        let first = try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: me)
         let s = try #require(first.first)
         #expect(first.count == 1 && abs((s.best(.k5) ?? 0) - 1500) < 10 && s.sources == [.appleHealth, .googleHealth])
         #expect(s.startLat == 40 && s.fitbitVO2max == 50 && (s.trimp ?? 0) > 0)
         // Sin cambios, sale de la caché (aunque ya no esté la ruta).
         try db.saveRoute([], activityID: input.activity.watchMember!.id)
-        #expect(try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: UserProfile()).first?.best(.k5) == s.best(.k5))
-        // Con otra FC máxima, también se recalcula: la carga y el VO₂ máx. salen de ella.
+        #expect(try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: me).first?.best(.k5) == s.best(.k5))
+        // Al cambiar tu sexo o tu FC máxima, también se recalcula: la carga y el VO₂ máx. salen de ellos.
+        let her = UserProfile(sex: .female, weightKg: 70)
+        let other = try #require(try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: her).first?.trimp)
+        #expect(try abs(other - #require(s.trimp)) > 1)
         var higher = output(runs: [input.activity])
         higher.hrMax = 200
-        let eased = try #require(try RunLibrary.refresh(db: db, output: higher, profile: UserProfile(sex: .male, weightKg: 70)).first?.trimp)
-        #expect(eased < (s.trimp ?? 0))
+        let eased = try #require(try RunLibrary.refresh(db: db, output: higher, profile: her).first?.trimp)
+        #expect(eased < other)
         // Si cambia la fusión (sin la Fitbit), se recalcula.
         var watchOnly = input.activity
         watchOnly.members = [input.activity.watchMember!]

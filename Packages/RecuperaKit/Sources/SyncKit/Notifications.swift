@@ -20,6 +20,13 @@ public struct PlannedNotification: Codable, Sendable, Hashable {
     }
 }
 
+extension WeeklyReportBuilder {
+    /// Con Google conectado, el lunes se espera a que la pulsera envíe lo que faltaba del domingo; sin él, no hay nada que esperar.
+    public static func isLastWeekComplete(output: MetricsOutput, connection: ConnectionState) -> Bool {
+        connection.googleStatus != .active || isLastWeekComplete(output: output, lastUpload: connection.deviceLastSyncAt)
+    }
+}
+
 public enum NotificationPlanner {
     /// Los que salen solo de la noche: se pueden decidir en cuanto llega. Los demás necesitan también los pasos y el ejercicio.
     public static let aboutTheNight: Set<String> = ["NOT-01", "NOT-04"]
@@ -31,11 +38,11 @@ public enum NotificationPlanner {
                             weeklyPlan: WeeklyPlanProgress? = nil, only: Set<String>? = nil, except: Set<String> = []) -> [PlannedNotification] {
         var out: [PlannedNotification] = []
         let todayDate = LocalDate(now, utcOffsetSeconds: utcOffsetSeconds)
-        let today = todayDate.isoString
         let showValues = settings.lockscreenShowsValues
         func allowed(_ id: String) -> Bool { settings.isOn(id) }
         func notSent(_ key: String) -> Bool { sent[key] == nil }
 
+        // Por el día al que pertenecen, que dura hasta las 04:00: de madrugada no se repiten ni gastan los del día siguiente.
         if let cur = output.current {
             if allowed("NOT-01"), let score = cur.recovery.score, cur.sleep != nil, notSent("NOT-01:\(cur.date.isoString)") {
                 out.append(PlannedNotification(id: "NOT-01", key: "NOT-01:\(cur.date.isoString)", title: "Recuperación lista",
@@ -45,12 +52,12 @@ public enum NotificationPlanner {
                 out.append(PlannedNotification(id: "NOT-04", key: "NOT-04:\(cur.date.isoString)", title: "Métricas nocturnas",
                                                body: "Tus métricas nocturnas están fuera de tu rango habitual. Tómatelo con calma."))
             }
-            if allowed("NOT-03"), let t = cur.target, cur.strain.strain >= t.low, notSent("NOT-03:\(today)") {
-                out.append(PlannedNotification(id: "NOT-03", key: "NOT-03:\(today)", title: "Carga objetivo",
+            if allowed("NOT-03"), let t = cur.target, cur.strain.strain >= t.low, notSent("NOT-03:\(cur.date.isoString)") {
+                out.append(PlannedNotification(id: "NOT-03", key: "NOT-03:\(cur.date.isoString)", title: "Carga objetivo",
                                                body: "Has alcanzado tu carga objetivo de hoy."))
             }
-            if allowed("NOT-09"), cur.stress.sustainedHigh, notSent("NOT-09:\(today)") {
-                out.append(PlannedNotification(id: "NOT-09", key: "NOT-09:\(today)", title: "Estrés",
+            if allowed("NOT-09"), cur.stress.sustainedHigh, notSent("NOT-09:\(cur.date.isoString)") {
+                out.append(PlannedNotification(id: "NOT-09", key: "NOT-09:\(cur.date.isoString)", title: "Estrés",
                                                body: "Llevas un rato con estrés alto. ¿Un minuto de respiración?"))
             }
         }
@@ -62,10 +69,11 @@ public enum NotificationPlanner {
                                            body: WeeklyPlanner.fridayReview(p)))
         }
 
-        // NOT-05 · informe de la semana pasada, el lunes (RF-INF-01).
-        if allowed("NOT-05"), todayDate.isoWeekday == 1 {
-            let lastWeek = todayDate.adding(days: -7)
-            let days = output.cycles.filter { $0.date >= lastWeek && $0.date < todayDate && $0.recovery.score != nil }.count
+        // NOT-05 · informe de la semana pasada, el lunes en cuanto está entera o, si la pulsera no envía nada, el martes (RF-INF-01).
+        if allowed("NOT-05"), let day = output.current?.date, day.isoWeekday <= 2,
+           WeeklyReportBuilder.isLastWeekComplete(output: output, connection: connection) {
+            let monday = WeeklyPlanner.weekStart(of: day), lastWeek = monday.adding(days: -7)
+            let days = output.cycles.filter { $0.date >= lastWeek && $0.date < monday && $0.recovery.score != nil }.count
             if days >= 3, notSent("NOT-05:\(lastWeek.isoString)") {
                 out.append(PlannedNotification(id: "NOT-05", key: "NOT-05:\(lastWeek.isoString)", title: "Informe semanal",
                                                body: "Tu informe semanal está listo."))
