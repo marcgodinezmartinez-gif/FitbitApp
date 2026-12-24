@@ -110,10 +110,9 @@ import Testing
         }, id: "x"), to: plan)
         var faster = race
         faster.targetSeconds = 42 * 60
-        let strategy = try #require(RaceStrategist.plan(goal: faster, vdot: 45))
         func closed(todayOnly: Bool, on date: LocalDate) throws -> WatchPlan {
             var watch = try sent(plan, race)
-            watch.settle(plan: edited, goal: faster, strategy: strategy, runs: [], today: date, zone: utc, todayOnly: todayOnly)
+            watch.settle(plan: edited, goal: faster, vdot: 45, runs: [], today: date, zone: utc, todayOnly: todayOnly)
             return watch
         }
         #expect(changes(try sent(plan, race), edited, faster, on: day) == [.plan, .strategy])
@@ -127,7 +126,7 @@ import Testing
         #expect(changes(try closed(todayOnly: false, on: day), plan, faster, on: day) == [.plan])
         // Nada que dar por bueno si no se mandó nada.
         var empty = WatchPlan()
-        empty.settle(plan: edited, goal: faster, strategy: strategy, runs: [], today: day, zone: utc)
+        empty.settle(plan: edited, goal: faster, vdot: 45, runs: [], today: day, zone: utc)
         #expect(empty.isEmpty)
     }
 
@@ -159,8 +158,21 @@ import Testing
         #expect(changes(watch, nil, next, on: raceDay.adding(days: -1)) == [.plan, .strategy])
         #expect(changes(watch, nil, next, on: after).isEmpty)
         var closed = watch
-        closed.settle(plan: nil, goal: next, strategy: RaceStrategist.plan(goal: next, vdot: 45), runs: [], today: after, zone: utc)
+        closed.settle(plan: nil, goal: next, vdot: 45, runs: [], today: after, zone: utc)
         #expect(closed.race == nil && changes(closed, nil, next, vdot: 50, on: after).isEmpty)
+        // Tampoco esa misma tarde, en cuanto la has corrido.
+        let ran = [RunDay(id: "c", date: raceDay, distanceM: 10_050)]
+        #expect(changes(watch, nil, next, runs: ran, on: raceDay).isEmpty)
+        closed = watch
+        closed.settle(plan: nil, goal: next, vdot: 45, runs: ran, today: raceDay, zone: utc)
+        #expect(closed.race == nil)
+        // Un calentamiento de 2 km no es la carrera: si hoy la cambias de hora o la pasas a mañana, el reloj sí se queda atrás.
+        let jog = [RunDay(id: "t", date: raceDay, distanceM: 2000)]
+        for delay: Double in [2 * 3600, 86_400] {
+            var later = race
+            later.date += delay
+            #expect(changes(watch, nil, later, runs: jog, on: raceDay) == [.strategy] && changes(watch, nil, later, runs: ran, on: raceDay).isEmpty)
+        }
     }
 
     /// Lo que mandó una versión que no lo apuntaba, reconocido en el reloj por el día y el nombre.
@@ -168,12 +180,11 @@ import Testing
         let plan = plan(for: race), last = today.adding(days: 13)
         let sent = WatchPlan.sessions(of: plan, today: today, through: last, raceDay: raceDay, runs: [])
         let onWatch = sent.map { (date: $0.date, title: $0.workout.title) }
-        let seconds = try #require(RaceStrategist.plan(goal: race, vdot: 45)).targetSeconds
-        func found(_ items: [(date: LocalDate, title: String)], strategy: LocalDate?) -> WatchPlan {
-            WatchPlan(found: items, strategyOn: strategy, plan: plan, goal: race, seconds: seconds, zone: utc)
+        func found(_ items: [(date: LocalDate, title: String)], strategy: LocalDate?, vdot: Double? = 45) -> WatchPlan {
+            WatchPlan(found: items, strategyOn: strategy, plan: plan, goal: race, vdot: vdot, today: today, zone: utc)
         }
         let watch = found(onWatch, strategy: raceDay)
-        #expect(sent.count >= 5 && watch.days.count == sent.count && changes(watch, plan, race).isEmpty)
+        #expect(sent.count >= 5 && changes(watch, plan, race).isEmpty)
         // Al rehacer el plan o aplazar la carrera, avisa.
         let other = PlanBuilder.build(goal: race, vdot: 45, history: RunHistory(summaries: []), today: today, utcOffsetSeconds: 0, daysPerWeek: 3, longRunWeekday: 6)
         var later = race
@@ -188,6 +199,38 @@ import Testing
         #expect(changes(found([], strategy: raceDay.adding(days: -7)), plan, race) == [.strategy])
         // Una sola sesión en el reloj no obliga a llevar las demás, y sin nada no hay nada que vigilar.
         #expect(changes(found([onWatch[1]], strategy: nil), plan, race).isEmpty && found([], strategy: nil).isEmpty)
+        // Los descansos también se conocen: si después recolocas una sesión en uno, el reloj no la lleva.
+        let first = sent[0]
+        let moved = PlanAdapter.apply(PlanAdjustment(kind: .easierToday, title: "", reason: "", edits: [
+            PlanEdit(date: first.date, workoutID: first.workout.id, replacement: PlannedSession(date: free, workout: first.workout, adaptedOn: today)),
+        ], id: "x"), to: plan)
+        #expect(changes(watch, moved, race) == [.plan] && changes(watch, moved, race, on: free, todayOnly: true) == [.plan])
+        // Reconocida desde Hoy, sin saber aún tu forma, la estrategia no parece otra al calcularla; desde entonces sí se vigila.
+        var early = found(onWatch, strategy: raceDay, vdot: nil)
+        #expect(changes(early, plan, race, vdot: 47).isEmpty && !early.learn(vdot: nil) && early.learn(vdot: 47) && !early.learn(vdot: 50))
+        #expect(changes(early, plan, race, vdot: 47).isEmpty && changes(early, plan, race, vdot: 45) == [.strategy])
+    }
+
+    /// Tras un cambio se ofrece mandarlo si cae en un día del que no se sabe qué lleva el reloj, y no si es de después de lo que se manda.
+    @Test func aChangeOnAnUnknownDayCanBeSent() throws {
+        let plan = plan(for: race), watch = try sent(plan, race)
+        func shorter(_ date: LocalDate) throws -> TrainingPlan {
+            let session = try #require(plan.sessions.first { $0.date == date })
+            return PlanAdapter.apply(PlanAdjustment(kind: .easierToday, title: "", reason: "", edits: [
+                PlanEdit(date: date, workoutID: session.workout.id, replacement: nil),
+            ], id: "x"), to: plan)
+        }
+        let tomorrow = today.adding(days: 1), next = try #require(plan.sessions.first { $0.date > tomorrow }).date
+        let changed = try shorter(tomorrow), changedNext = try shorter(next)
+        #expect(!watch.isUnsure(before: plan, after: plan, today: today) && !watch.isUnsure(before: plan, after: changed, today: today))
+        #expect(WatchPlan().isUnsure(before: plan, after: changed, today: today))
+        // Con una sola sesión mandada, según el día.
+        var one = WatchPlan()
+        one.set(plan.sessions(on: tomorrow), from: tomorrow, through: tomorrow, today: today)
+        #expect(!one.isUnsure(before: plan, after: changed, today: today) && one.isUnsure(before: plan, after: changedNext, today: today))
+        // Ni lo pasado ni lo que queda para más adelante.
+        #expect(!WatchPlan().isUnsure(before: plan, after: changed, today: today.adding(days: 2)))
+        #expect(!WatchPlan().isUnsure(before: plan, after: changed, today: today.adding(days: -13)))
     }
 
     /// Una sola sesión mandada desde su detalle: solo se vigila ese día.

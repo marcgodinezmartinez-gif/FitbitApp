@@ -101,11 +101,12 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
         sessions.filter { $0.workout.kind == .long }.map { $0.workout.estimatedMeters / 1000 }.max()
     }
 
-    /// Si el plan no llega a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia de la carrera): hasta cuánto llega
-    /// y cuánto conviene. `runs`: lo que ya has corrido, que cuenta si es de los 45 días de antes de la carrera (si no, a diez días de una
-    /// media diría que te faltan 17 km que acabas de hacer). No se mira cuando ya no queda ninguna tirada.
+    /// Si no se va a llegar a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia de la carrera): hasta cuánto se
+    /// llega y cuánto conviene. Cuentan las que quedan en el plan y lo que ya has corrido (`runs`) en los 45 días de antes de la carrera: a
+    /// diez días de una media no te faltan los 17 km que acabas de hacer, y sí los que te saltaste. No se mira cuando ya no queda ninguna.
     public func shortfall(today: LocalDate, runs: [RunDay] = []) -> (longestKm: Double, wantedKm: Double)? {
-        guard sessions.contains(where: { $0.date >= today && $0.workout.kind == .long }), let planned = longestLongKm else { return nil }
+        let left = sessions.filter { $0.date >= today && $0.workout.kind == .long }
+        guard let planned = left.map({ $0.workout.estimatedMeters / 1000 }).max() else { return nil }
         let race = PlanAdapter.raceDay(self) ?? today
         let done = runs.filter { $0.date <= today && race.days(since: $0.date) <= 45 }.map(\.distanceM).max() ?? 0
         let longest = max(planned, done / 1000)
@@ -189,7 +190,8 @@ public enum PlanBuilder {
     static func enoughLong(_ goal: GoalRace) -> Double { min(0.9 * wantedLong(goal.standardDistance), goal.distanceM / 1000) }
 
     /// Si el plan se queda corto, qué lo arreglaría: se prueba a rehacerlo cambiando una sola cosa cada vez. Gana lo primero que llegue a la
-    /// tirada que conviene; si nada llega, lo que más la alargue (un 10 % al menos).
+    /// tirada que conviene; si nada llega, lo que más la alargue (un 10 % al menos). Darle más semanas solo se aconseja si con eso se llega:
+    /// si no, aplazarías la carrera y el aviso seguiría ahí.
     public static func shortfall(of plan: TrainingPlan, vdot: Double, history: RunHistory, runs: [RunDay], today: LocalDate,
                                  utcOffsetSeconds: Int) -> PlanShortfall? {
         guard let short = plan.shortfall(today: today, runs: runs) else { return nil }
@@ -212,7 +214,7 @@ public enum PlanBuilder {
         let weeks = RunHistory.weekStart(LocalDate(plan.goal.date, utcOffsetSeconds: utcOffsetSeconds)).days(since: RunHistory.weekStart(today)) / 7 + 1
         if weeks < 24 { options.append((.moreWeeks, longest(days: plan.daysPerWeek, weeksLater: 24 - weeks))) }
         let best = options.first { $0.km >= enoughLong(plan.goal) }
-            ?? options.filter { $0.km >= short.longestKm * 1.1 }.max { $0.km < $1.km }
+            ?? options.filter { $0.remedy != .moreWeeks && $0.km >= short.longestKm * 1.1 }.max { $0.km < $1.km }
         return PlanShortfall(longestKm: short.longestKm, wantedKm: short.wantedKm, remedy: best?.remedy ?? .moreKm)
     }
 

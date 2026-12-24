@@ -327,13 +327,17 @@ final class RunsModel {
     /// rehacer el plan o cambiar la carrera.
     @MainActor
     func adoptWatch(model: AppModel) async {
-        guard onWatch == nil, !model.settings.demoMode, let goal else { return }
-        let started = generation, plan = self.plan, seconds = strategy?.targetSeconds
+        guard !model.settings.demoMode, let goal else { return }
+        if var known = onWatch {
+            if known.learn(vdot: context.vdot) { setOnWatch(known, model: model) }
+            return
+        }
+        let started = generation, plan = self.plan
         let found = await WatchWorkouts.scheduled(from: today, plan: plan?.sessions ?? [])
         guard generation == started, onWatch == nil else { return }
         // Sin plan, lo que quede de él se está quitando del reloj.
-        setOnWatch(WatchPlan(found: plan == nil ? [] : found.sessions, strategyOn: found.strategyDay, plan: plan, goal: goal, seconds: seconds,
-                             zone: .current), model: model)
+        setOnWatch(WatchPlan(found: plan == nil ? [] : found.sessions, strategyOn: found.strategyDay, plan: plan, goal: goal, vdot: context.vdot,
+                             today: today, zone: .current), model: model)
     }
 
     /// Qué ha cambiado en el plan o en la carrera desde que lo mandaste al Watch. En Hoy (`todayOnly`), solo si es lo de hoy.
@@ -347,8 +351,13 @@ final class RunsModel {
     @MainActor
     func ignoreWatchChanges(model: AppModel, todayOnly: Bool = false) {
         guard var state = onWatch else { return }
-        state.settle(plan: plan, goal: goal, strategy: strategy, runs: runDays(model: model), today: today, zone: .current, todayOnly: todayOnly)
+        state.settle(plan: plan, goal: goal, vdot: context.vdot, runs: runDays(model: model), today: today, zone: .current, todayOnly: todayOnly)
         setOnWatch(state, model: model)
+    }
+
+    /// Si el último cambio puede no estar en el Watch, aunque no se sepa que se haya quedado atrás.
+    func isUnsureOnWatch(_ change: PlanChange) -> Bool {
+        (onWatch ?? WatchPlan()).isUnsure(before: change.before, after: plan, today: today)
     }
 
     /// Manda al Watch lo que queda por hacer en las dos próximas semanas: sustituye a lo que hubiera del plan. El día de la
@@ -359,16 +368,16 @@ final class RunsModel {
         // La estrategia sale de tu forma de ahora, que desde Hoy puede no estar calculada todavía.
         if refreshing { await finish() } else { await refresh(model: model) }
         let started = generation, plan = self.plan, today = self.today
-        let last = today.adding(days: 13)
+        let last = today.adding(days: WatchPlan.sentDays - 1)
         let days = runDays(model: model)
         let sessions = WatchPlan.sessions(of: plan, today: today, through: last, raceDay: raceDay, runs: days)
         var race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?
-        // Si has corrido hoy y hoy es la carrera, ya está hecha.
-        if let goal, let day = raceDay, day >= today, let strategy, !days.contains(where: { $0.date == day }) {
+        if let goal, let day = raceDay, let strategy, goal.isAhead(today: today, runs: days, zone: .current) {
             race = (strategy, goal, day)
         }
+        let ran = onWatch?.race.map { !$0.goal.isAhead(today: today, runs: days, zone: .current) } ?? false
         let sent = try await WatchWorkouts.schedule(sessions, replacing: replaced + (lastChange?.before.sessions ?? []), race: race,
-                                                    through: last, today: today)
+                                                    afterRace: ran, through: last, today: today)
         // Si mientras se mandaba has borrado tus datos, no se apunta nada.
         guard generation == started else { return sent.sessions.count }
         // Sin carrera que mandar, la estrategia que llevara sigue allí.

@@ -253,6 +253,20 @@ import Testing
         #expect(plan.shortfall(today: today, runs: [RunDay(id: "r", date: today, distanceM: 29_000)])?.wantedKm == 29)
     }
 
+    /// Las tiradas que te saltaste no cuentan: a veinte días de un maratón, sin las cinco últimas, se dice; habiéndolas hecho, no.
+    @Test func missedLongRunsDoNotCount() throws {
+        let race = GoalRace(name: "", date: today.adding(days: 16 * 7 + 4).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: 42_195)
+        let plan = PlanBuilder.build(goal: race, vdot: 42, history: history(weeklyKm: 55, longestKm: 18), today: today, utcOffsetSeconds: 0,
+                                     daysPerWeek: 5, longRunWeekday: 7)
+        let day = LocalDate(race.date, utcOffsetSeconds: 0).adding(days: -20)
+        let long = plan.sessions.filter { $0.workout.kind == .long }, past = long.filter { $0.date < day }
+        let left = try #require(long.filter { $0.date >= day }.map(\.workout.estimatedMeters).max())
+        #expect(try #require(plan.longestLongKm) >= 26.1 && left < 26_100 && past.count > 8)
+        func runs(_ sessions: [PlannedSession]) -> [RunDay] { sessions.map { RunDay(id: $0.id, date: $0.date, distanceM: $0.workout.estimatedMeters) } }
+        #expect(plan.shortfall(today: day, runs: runs(past)) == nil && plan.shortfall(today: today) == nil)
+        #expect(try #require(plan.shortfall(today: day, runs: runs(past.dropLast(5)))).longestKm == left / 1000)
+    }
+
     /// Lo que se aconseja cuando no se llega es lo que de verdad alarga la tirada.
     @Test func theAdviceIsWhatWouldHelp() throws {
         func advice(_ meters: Double, km: Double, weeks: Int, days: Int, now: Double? = nil) throws -> PlanShortfall? {
@@ -268,6 +282,8 @@ import Testing
         #expect(four.longestKm <= 25 && longest >= 0.9 * 29)
         // Con 40 km no caben ni más días ni sirven más semanas: faltan km.
         #expect(try advice(42_195, km: 40, weeks: 20, days: 6)?.remedy == .moreKm)
+        // Tampoco se aconsejan más semanas si ni con todas se llega: al aplazar la carrera, el consejo es el mismo.
+        for weeks in [7, 9, 11, 16] { #expect(try advice(42_195, km: 40, weeks: weeks, days: 4)?.remedy == .moreKm, "a \(weeks) semanas") }
         // Un 10K a cuatro semanas con 15 km por semana: con más tiempo, sí.
         #expect(try advice(10_000, km: 15, weeks: 4, days: 3)?.remedy == .moreWeeks)
         // Desde que lo hiciste corres el doble: basta con rehacerlo.

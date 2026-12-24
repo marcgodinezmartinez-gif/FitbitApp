@@ -66,7 +66,7 @@ struct PlanAdjustmentsCard: View {
     /// Lo que acabas de cambiar: mandarlo al reloj o volver atrás.
     private func changed(_ change: RunsModel.PlanChange, behind: Set<WatchPlan.Part>) -> some View {
         notice("Hecho · \(change.text)", symbol: "checkmark.circle.fill", color: Palette.recoveryHigh, detail: message,
-               canSend: !behind.isEmpty || runs.onWatch?.covers(runs.today) != true, canUndo: true) {
+               canSend: !behind.isEmpty || runs.isUnsureOnWatch(change), canUndo: true) {
             runs.setLastChange(nil, model: model)
             runs.ignoreWatchChanges(model: model, todayOnly: todayOnly)
         }

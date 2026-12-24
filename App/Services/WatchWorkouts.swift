@@ -144,15 +144,16 @@ enum WatchWorkouts {
     }
 
     /// Programa las sesiones del plan en vez de las que hubiera y, el día de la carrera, la estrategia. La carrera cuenta si cae antes
-    /// de `last` o si el reloj ya llevaba una estrategia: si la has aplazado, no puede quedarse la de antes. El reloj admite un máximo:
-    /// se mandan las más cercanas. `old`: las que tenía el plan antes, que pudo mandar una versión que no las marcaba. Devuelve lo que
-    /// ha entrado.
+    /// de `last` o si el reloj ya llevaba una estrategia (`afterRace`: la de la carrera que has corrido hoy no): si la has aplazado, no puede
+    /// quedarse la de antes. El reloj admite un máximo: se mandan las más cercanas. `old`: las que tenía el plan antes, que pudo mandar una
+    /// versión que no las marcaba. Devuelve lo que ha entrado.
     static func schedule(_ sessions: [PlannedSession], replacing old: [PlannedSession],
-                         race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?, through last: LocalDate,
+                         race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?, afterRace: Bool, through last: LocalDate,
                          today: LocalDate) async throws -> (sessions: [PlannedSession], strategy: Bool) {
         try await authorize()
         let scheduler = WorkoutScheduler.shared
-        let hasStrategy = (await scheduler.scheduledWorkouts).contains { isStrategy($0.plan) && (day($0.date) ?? today) >= today }
+        let pending = afterRace ? today.adding(days: 1) : today
+        let hasStrategy = (await scheduler.scheduledWorkouts).contains { isStrategy($0.plan) && (day($0.date) ?? today) >= pending }
         let race = race.flatMap { $0.day <= last || hasStrategy ? $0 : nil }
         let days = Set(sessions.map(\.date) + (race.map { [$0.day] } ?? []))
         await clear(before: today) { plan, day in
