@@ -68,7 +68,7 @@ struct RunsHubView: View {
                     if screen == "run-intervals" { wanted = runs.summaries.last { $0.intervalLabel != nil && $0.startLat != nil } }
                     if screen == "run-segments" { wanted = runs.summaries.last { !runs.efforts(runID: $0.id, model: model).isEmpty } }
                     openRun = wanted?.id ?? runs.summaries.last { $0.startLat != nil }?.id ?? runs.summaries.last?.id
-                } else if screen == "runs-strategy", !showStrategy, runs.goal != nil {
+                } else if screen == "runs-strategy" || screen == "runs-band", !showStrategy, runs.goal != nil {
                     showStrategy = true
                 } else if screen == "runs-workout", openSession == nil, let plan = runs.plan {
                     // El próximo entreno de calidad del plan, con sus pasos y ritmos.

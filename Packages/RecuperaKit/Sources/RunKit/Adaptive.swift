@@ -46,6 +46,11 @@ public struct PlanAdjustment: Sendable, Hashable, Identifiable {
         self.newVDOT = newVDOT
         self.id = id
     }
+
+    /// Si cambia lo que toca ese día (en Hoy salen solo esas).
+    public func affects(_ day: LocalDate) -> Bool {
+        kind != .repace && edits.contains { ($0.workoutID != nil && $0.date == day) || $0.replacement?.date == day }
+    }
 }
 
 /// El plan que se adapta a ti: a tu recuperación de hoy, a lo que te saltas y a lo que mejoras.
@@ -56,110 +61,188 @@ public enum PlanAdapter {
     static let missedWindow = 3
 
     /// Propuestas para hoy, de la más urgente a la menos.
-    public static func proposals(plan: TrainingPlan, runs: [RunSummary], today: LocalDate, recovery: Int?, zone: RecoveryZone?,
+    public static func proposals(plan: TrainingPlan, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone?,
                                  vdot: Double?, weekdayName: (LocalDate) -> String = defaultWeekday) -> [PlanAdjustment] {
-        var out: [PlanAdjustment] = []
         let p = paces(plan)
-        let raceDay = plan.sessions.first { $0.workout.kind == .race }?.date
-
-        // 1 · Hoy, según la recuperación.
-        let pending = plan.sessions(on: today).filter {
-            switch PlanBuilder.status(of: $0, runs: runs, today: today) {
-            case .done, .partial: return false
-            default: return $0.workout.kind != .race
-            }
-        }
-        if let session = pending.first, let zone {
-            let w = session.workout
-            let score = recovery.map { " (\($0) %)" } ?? ""
-            switch zone {
-            case .low where w.kind.isQuality || w.kind == .long:
-                let km = min(8000, max(4000, (w.estimatedMeters * 0.5 / 500).rounded() * 500))
-                let easy = WorkoutLibrary.easy(meters: km, p)
-                var edits = [PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: easy))]
-                var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
-                if w.kind == .long {
-                    reason += " La tirada larga, mejor la semana que viene."
-                } else if let slot = freeSlot(in: plan, after: today, raceDay: raceDay, freeing: today) {
-                    edits.append(PlanEdit(date: slot, workoutID: nil, replacement: PlannedSession(date: slot, workout: w)))
-                    reason += " «\(w.title)» pasa al \(weekdayName(slot))."
-                } else {
-                    reason += " «\(w.title)» se queda fuera esta semana: mejor que juntarla con otra sesión dura."
-                }
-                out.append(PlanAdjustment(kind: .easierToday, title: "Hoy, \(easy.title.lowercased())", reason: reason,
-                                          edits: edits, id: "easierToday-\(today.isoString)-\(w.id)"))
-            case .low where w.kind == .easy:
-                let trot = WorkoutLibrary.recovery(minutes: 30, p)
-                out.append(PlanAdjustment(kind: .easierToday, title: "Hoy, \(trot.title.lowercased()) muy suave",
-                                          reason: "Tu recuperación está en rojo\(score): si sales, que sea para soltar piernas.",
-                                          edits: [PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: trot))],
-                                          id: "easierToday-\(today.isoString)-\(w.id)"))
-            case .medium where w.kind.isQuality:
-                if let short = WorkoutLibrary.shortened(w, p), short.estimatedMeters < w.estimatedMeters - 1 {
-                    out.append(PlanAdjustment(kind: .shorterToday, title: "Hoy, versión corta: \(short.title)",
-                                              reason: "Tu recuperación está en amarillo\(score): calidad sí, pero menos cantidad.",
-                                              edits: [PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: short))],
-                                              id: "shorterToday-\(today.isoString)-\(w.id)"))
-                }
-            default:
-                break
-            }
-        }
-
-        // 2 · Sesiones de calidad saltadas estos días, a un hueco de la semana sin juntarlas con otra dura.
-        if let week = plan.week(containing: today) {
-            for session in week.sessions where session.date < today && today.days(since: session.date) <= missedWindow
-                && session.workout.kind.isQuality && session.workout.kind != .race {
-                guard case .missed = PlanBuilder.status(of: session, runs: runs, today: today) else { continue }
-                guard let slot = freeSlot(in: plan, after: today.adding(days: -1), raceDay: raceDay, freeing: session.date),
-                      slot < week.start.adding(days: 7) else { continue }
-                let when = slot == today ? "hoy" : "el \(weekdayName(slot))"
-                out.append(PlanAdjustment(kind: .moveMissed, title: "Recolocar «\(session.workout.title)» \(when)",
-                                          reason: "Te la saltaste el \(weekdayName(session.date)); \(when) hay hueco sin juntarla con otra sesión dura.",
-                                          edits: [PlanEdit(date: session.date, workoutID: session.workout.id,
-                                                           replacement: PlannedSession(date: slot, workout: session.workout))],
-                                          id: "moveMissed-\(session.date.isoString)-\(session.workout.id)"))
-            }
-        }
-
-        // 3 · Ritmos al día si tu VDOT ha cambiado.
-        if let v = vdot, abs(v - plan.vdot) >= vdotStep {
-            var newPlan = plan
-            newPlan.vdot = v
-            let np = paces(newPlan)
-            let edits = plan.sessions.filter { $0.date >= today }.compactMap { s -> PlanEdit? in
-                guard let rebuilt = WorkoutLibrary.rebuild(s.workout, np, goal: plan.goal), rebuilt != s.workout else { return nil }
-                return PlanEdit(date: s.date, workoutID: s.workout.id, replacement: PlannedSession(date: s.date, workout: rebuilt))
-            }
-            if !edits.isEmpty {
-                let delta = Int((p.threshold - np.threshold).rounded())
-                let faster = v > plan.vdot
-                let reason = faster
-                    ? "Has mejorado: tus ritmos de umbral y de series serán unos \(abs(delta)) s/km más rápidos."
-                    : "Tus últimas carreras apuntan más abajo: ritmos unos \(abs(delta)) s/km más suaves para no pasarte."
-                out.append(PlanAdjustment(kind: .repace,
-                                          title: "Ritmos al día: VDOT de \(decimal(plan.vdot)) a \(decimal(v))",
-                                          reason: reason, edits: edits, newVDOT: v, id: "repace-\(Int((v * 10).rounded()))"))
-            }
-        }
-        return out
+        return [
+            zone.flatMap { todayProposal(plan: plan, p, runs: runs, today: today, recovery: recovery, zone: $0, weekdayName: weekdayName) },
+            missedProposal(plan: plan, p, runs: runs, today: today, zone: zone, weekdayName: weekdayName),
+            vdot.flatMap { repaceProposal(plan: plan, p, runs: runs, today: today, vdot: $0) },
+        ].compactMap { $0 }
     }
+
+    /// Hoy, según la recuperación. Como mucho un cambio al día para cada sesión: una vez aceptado, no se vuelve a recortar.
+    static func todayProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone,
+                              weekdayName: (LocalDate) -> String) -> PlanAdjustment? {
+        // El día de la carrera no se toca nada.
+        guard let session = plan.mainSession(on: today), session.workout.kind != .race, session.adaptedOn != today,
+              PlanBuilder.status(of: session, runs: runs, today: today) == .today else { return nil }
+        let w = session.workout
+        let score = recovery.map { " (\($0) %)" } ?? ""
+        func swap(_ new: StructuredWorkout) -> PlanEdit {
+            PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: new, adaptedOn: today))
+        }
+        switch zone {
+        case .low where w.kind.isQuality || w.kind == .long:
+            return postponed(session, plan: plan, p, today: today, score: score, weekdayName: weekdayName)
+        case .low where w.kind == .easy || w.kind == .strides:
+            // Un trote más corto que el rodaje que había, y como mucho de media hora.
+            let minutes = min(30, max(15, (w.estimatedSeconds / 60 * 0.75 / 5).rounded(.down) * 5))
+            let trot = WorkoutLibrary.recovery(minutes: minutes, p)
+            return PlanAdjustment(kind: .easierToday, title: "Hoy, \(trot.title.lowercased()) muy suave",
+                                  reason: "Tu recuperación está en rojo\(score): si sales, que sea para soltar piernas.",
+                                  edits: [swap(trot)], id: "easierToday-\(today.isoString)-\(w.id)")
+        case .medium where w.kind.isQuality:
+            guard let short = WorkoutLibrary.shortened(w, p) else { return nil }
+            return PlanAdjustment(kind: .shorterToday, title: "Hoy, versión corta: \(short.title.replacingOccurrences(of: "Fartlek: ", with: "fartlek de "))",
+                                  reason: "Tu recuperación está en amarillo\(score): calidad sí, pero menos cantidad.",
+                                  edits: [swap(short)], id: "shorterToday-\(today.isoString)-\(w.id)")
+        default:
+            return nil
+        }
+    }
+
+    /// En rojo, la sesión dura de hoy pasa a otro día de la semana si cabe (la tirada larga no: quedaría pegada a las demás), sin
+    /// sumar días ni km: hoy se adelanta el rodaje que quedaba y, si no queda ninguno o la sesión ya venía de otro día, descanso.
+    private static func postponed(_ session: PlannedSession, plan: TrainingPlan, _ p: PaceSet, today: LocalDate, score: String,
+                                  weekdayName: (LocalDate) -> String) -> PlanAdjustment {
+        let w = session.workout
+        let slot = w.kind == .long ? nil : freeSlot(in: plan, after: today, raceDay: raceDay(plan), freeing: today)
+        let later = plan.week(containing: today)?.sessions.first {
+            $0.date > today && ($0.workout.kind == .easy || $0.workout.kind == .strides)
+        }
+        var title = "Hoy, descanso"
+        var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
+        var edits: [PlanEdit] = []
+        func easyToday(meters: Double) {
+            let easy = WorkoutLibrary.easy(meters: min(8000, max(4000, (meters / 500).rounded() * 500)), p)
+            edits.append(PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: easy, adaptedOn: today)))
+            title = "Hoy, \(easy.title.lowercased())"
+        }
+        if let slot {
+            reason += " «\(w.title)» pasa al \(weekdayName(slot))"
+            if session.adaptedOn == nil, let later {
+                easyToday(meters: later.workout.estimatedMeters)
+                edits.append(PlanEdit(date: later.date, workoutID: later.workout.id, replacement: nil))
+                reason += " y el rodaje del \(weekdayName(later.date)) se adelanta a hoy"
+            } else {
+                edits.append(PlanEdit(date: today, workoutID: w.id, replacement: nil))
+            }
+            reason += "."
+            edits.append(PlanEdit(date: slot, workoutID: nil, replacement: PlannedSession(date: slot, workout: w, adaptedOn: today)))
+        } else {
+            if session.adaptedOn == nil {
+                easyToday(meters: w.estimatedMeters * 0.5)
+            } else {
+                edits.append(PlanEdit(date: today, workoutID: w.id, replacement: nil))
+            }
+            reason += w.kind == .long ? " La tirada larga se queda fuera esta semana."
+                : " «\(w.title)» se queda fuera esta semana: no cabe sin juntarla con otra sesión dura."
+        }
+        return PlanAdjustment(kind: .easierToday, title: title, reason: reason, edits: edits, id: "easierToday-\(today.isoString)-\(w.id)")
+    }
+
+    /// La última sesión de calidad que te saltaste estos días, a un hueco de la semana sin juntarla con otra dura. Hoy no, si
+    /// estás en rojo o ya has corrido; en amarillo, hoy va en versión corta.
+    static func missedProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, zone: RecoveryZone?,
+                               weekdayName: (LocalDate) -> String) -> PlanAdjustment? {
+        guard let week = plan.week(containing: today) else { return nil }
+        let notToday = zone == .low || runs.contains { $0.date == today }
+        for session in week.sessions.reversed() where session.date < today && today.days(since: session.date) <= missedWindow
+            && session.workout.kind.isQuality && session.workout.kind != .race {
+            // Con los ritmos de ahora: puede que los hayas puesto al día después de saltártela.
+            let w = WorkoutLibrary.rebuild(session.workout, p, goal: plan.goal) ?? session.workout
+            // Si otro día sin sesión corriste algo parecido, seguramente era esta.
+            let doneLater = runs.contains {
+                $0.date > session.date && $0.date <= today && plan.sessions(on: $0.date).isEmpty
+                    && $0.distanceM >= PlanBuilder.doneShare * w.estimatedMeters
+            }
+            guard !doneLater, PlanBuilder.status(of: session, runs: runs, today: today) == .missed,
+                  let slot = freeSlot(in: plan, after: notToday ? today : today.adding(days: -1), raceDay: raceDay(plan), freeing: session.date)
+            else { continue }
+            let when = slot == today ? "hoy" : "el \(weekdayName(slot))"
+            let short = slot == today && zone == .medium ? WorkoutLibrary.shortened(w, p) : nil
+            var reason = "Te la saltaste el \(weekdayName(session.date)); \(when) hay hueco sin juntarla con otra sesión dura."
+            if let short { reason += " Con la recuperación en amarillo, en versión corta: \(short.title)." }
+            return PlanAdjustment(kind: .moveMissed, title: "Recolocar «\(w.title)» \(when)", reason: reason,
+                                  edits: [PlanEdit(date: session.date, workoutID: w.id,
+                                                   replacement: PlannedSession(date: slot, workout: short ?? w, adaptedOn: today))],
+                                  id: "moveMissed-\(session.date.isoString)-\(w.id)")
+        }
+        return nil
+    }
+
+    /// Ritmos al día en todo lo que queda por hacer si tu VDOT ha cambiado.
+    static func repaceProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, vdot v: Double) -> PlanAdjustment? {
+        guard abs(v - plan.vdot) >= vdotStep else { return nil }
+        var newPlan = plan
+        newPlan.vdot = v
+        let np = paces(newPlan)
+        let edits = plan.sessions.compactMap { s -> PlanEdit? in
+            guard s.date >= today, PlanBuilder.status(of: s, runs: runs, today: today).isPending,
+                  let rebuilt = WorkoutLibrary.rebuild(s.workout, np, goal: plan.goal), rebuilt != s.workout else { return nil }
+            return PlanEdit(date: s.date, workoutID: s.workout.id, replacement: PlannedSession(date: s.date, workout: rebuilt, adaptedOn: s.adaptedOn))
+        }
+        guard !edits.isEmpty else { return nil }
+        let delta = abs(Int((p.threshold - np.threshold).rounded()))
+        return PlanAdjustment(kind: .repace, title: "Ritmos al día: VDOT de \(decimal(plan.vdot)) a \(decimal(v))",
+                              reason: v > plan.vdot
+                                  ? "Has mejorado: tus ritmos de umbral y de series serán unos \(delta) s/km más rápidos."
+                                  : "Tus últimas carreras apuntan más abajo: ritmos unos \(delta) s/km más suaves para no pasarte.",
+                              edits: edits, newVDOT: v, id: "\(repacePrefix)\(Int((v * 10).rounded()))")
+    }
+
+    static let repacePrefix = "repace-"
+
+    /// Si el identificador es de una propuesta de ritmos al día.
+    public static func isRepace(id: String) -> Bool { id.hasPrefix(repacePrefix) }
+
+    /// Si ya le dijiste «Ahora no». La de los ritmos no vuelve hasta que tu VDOT cambie otro punto: sube y baja unas décimas de
+    /// una carrera a otra.
+    public static func isDismissed(_ a: PlanAdjustment, ids: Set<String>) -> Bool {
+        guard let v = a.newVDOT else { return ids.contains(a.id) }
+        return ids.contains { id in
+            guard id.hasPrefix(repacePrefix), let old = Double(id.dropFirst(repacePrefix.count)) else { return false }
+            return abs(old / 10 - v) < vdotStep
+        }
+    }
+
+    static func raceDay(_ plan: TrainingPlan) -> LocalDate? { plan.sessions.first { $0.workout.kind == .race }?.date }
 
     /// El plan con la propuesta hecha.
     public static func apply(_ adjustment: PlanAdjustment, to plan: TrainingPlan) -> TrainingPlan {
         var plan = plan
         for edit in adjustment.edits {
             if let id = edit.workoutID {
+                let old = plan.sessions.contains { $0.date == edit.date && $0.workout.id == id }
+                guard old else { continue }   // ya no está: no se añade otra
                 for w in plan.weeks.indices {
                     plan.weeks[w].sessions.removeAll { $0.date == edit.date && $0.workout.id == id }
                 }
             }
-            if let new = edit.replacement, let w = plan.weeks.firstIndex(where: { new.date >= $0.start && new.date < $0.start.adding(days: 7) }) {
+            if let new = edit.replacement, !plan.sessions.contains(where: { $0.id == new.id }), let w = plan.weeks.firstIndex(where: { new.date >= $0.start && new.date < $0.start.adding(days: 7) }) {
                 plan.weeks[w].sessions.append(new)
                 plan.weeks[w].sessions.sort { $0.date < $1.date }
             }
         }
         if let v = adjustment.newVDOT { plan.vdot = v }
+        return plan
+    }
+
+    /// El plan con la carrera editada (nombre, objetivo, recorrido o tiempo previsto; el día y la distancia, los mismos): la carrera y
+    /// las sesiones a ritmo de carrera que quedan, al día.
+    public static func updating(_ plan: TrainingPlan, goal: GoalRace, today: LocalDate) -> TrainingPlan {
+        var plan = plan
+        plan.goal = goal
+        let p = paces(plan)
+        for w in plan.weeks.indices {
+            for i in plan.weeks[w].sessions.indices {
+                let s = plan.weeks[w].sessions[i]
+                guard s.date >= today, s.workout.kind == .race || s.workout.kind == .racePace,
+                      let new = WorkoutLibrary.rebuild(s.workout, p, goal: goal) else { continue }
+                plan.weeks[w].sessions[i].workout = new
+            }
+        }
         return plan
     }
 
@@ -183,7 +266,7 @@ public enum PlanAdapter {
     /// Ritmos del plan (los del VDOT del plan y, para la carrera, tu objetivo o la predicción).
     public static func paces(_ plan: TrainingPlan) -> PaceSet {
         let goal = plan.goal
-        let racePace = goal.targetSeconds.map { $0 / goal.distanceM * 1000 }
+        let racePace = goal.target.map { $0 / goal.distanceM * 1000 }
             ?? RacePredictor.predict(race: goal, vdot: plan.vdot).map { $0.totalSeconds / goal.distanceM * 1000 }
         return PaceSet(vdot: plan.vdot, racePace: racePace)
     }
@@ -235,8 +318,12 @@ extension WorkoutLibrary {
         }
     }
 
-    /// Versión corta de una sesión de calidad (un tercio menos), con los mismos ritmos; `nil` si no se puede acortar.
+    /// Versión corta de una sesión de calidad (un tercio menos), con los mismos ritmos; `nil` si no se puede acortar más.
     public static func shortened(_ w: StructuredWorkout, _ p: PaceSet) -> StructuredWorkout? {
+        smaller(w, p).flatMap { $0.id == w.id ? nil : $0 }
+    }
+
+    private static func smaller(_ w: StructuredWorkout, _ p: PaceSet) -> StructuredWorkout? {
         guard let n = parameters(w) else { return nil }
         func fewer(_ reps: Int) -> Int { max(2, Int((Double(reps) * 0.67).rounded())) }
         func round(_ meters: Double, to step: Double) -> Double { max(step, (meters / step).rounded() * step) }

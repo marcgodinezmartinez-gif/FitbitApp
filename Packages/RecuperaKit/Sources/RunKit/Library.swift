@@ -49,12 +49,21 @@ public struct RunSummary: Codable, Sendable, Hashable, Identifiable {
     public var date: LocalDate { LocalDate(start, utcOffsetSeconds: utcOffsetSeconds) }
     public var avgPace: Double? { avgSpeed.flatMap { $0 > 0.3 ? 1000 / $0 : nil } }
     public func best(_ d: RaceDistance) -> Double? { bestEfforts[d.key] }
+    /// Para saber qué sesiones del plan están hechas.
+    public var day: RunDay { RunDay(id: id, date: date, distanceM: distanceM) }
 }
 
 public enum RunLibrary {
     /// Carreras (ya fusionadas) de la salida del motor.
     public static func runs(in output: MetricsOutput) -> [FusedActivity] {
         output.fusedActivities.filter { $0.kind.isRun && !$0.isLeftover }
+    }
+
+    /// Día y distancia de las carreras recientes, sin analizarlas: el plan sabe qué está hecho aunque no se haya abierto Correr.
+    public static func days(in output: MetricsOutput) -> [RunDay] {
+        runs(in: output).map {
+            RunDay(id: $0.id, date: LocalDate($0.start, utcOffsetSeconds: $0.primary.utcOffsetSeconds), distanceM: $0.distanceM ?? 0)
+        }
     }
 
     /// Todas las carreras guardadas: las de la ventana del motor (con su FC fusionada) y las anteriores, del historial

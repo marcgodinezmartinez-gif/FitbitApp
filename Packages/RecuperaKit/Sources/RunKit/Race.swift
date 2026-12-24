@@ -47,7 +47,7 @@ public struct GoalRace: Codable, Sendable, Hashable {
     /// De dónde salen la temperatura y la humedad: «previsión», «clima de otros años» o las pones tú.
     public var weatherSource: String?
     public var location: RaceLocation?
-    /// Tu objetivo de tiempo (opcional).
+    /// Tu objetivo de tiempo (opcional), tal como está guardado. Para calcular, `target`.
     public var targetSeconds: Double?
 
     public init(name: String, date: Date, distanceM: Double, elevationGainM: Double = 0, elevationLossM: Double = 0,
@@ -66,9 +66,44 @@ public struct GoalRace: Codable, Sendable, Hashable {
         self.targetSeconds = targetSeconds
     }
 
+    /// Tu objetivo, si es un tiempo posible para la distancia.
+    public var target: Double? { targetSeconds.flatMap { RaceTime.plausible($0, meters: distanceM) } }
+
+    /// El nombre o, si no se lo has puesto, «Carrera objetivo».
+    public var title: String { name.isEmpty ? "Carrera objetivo" : name }
+
     /// Distancia estándar más cercana (para el plan de entrenamiento).
     public var standardDistance: RaceDistance {
         [RaceDistance.k5, .k10, .half, .marathon].min { abs($0.rawValue - distanceM) < abs($1.rawValue - distanceM) } ?? .k10
+    }
+}
+
+/// Tiempos de carrera escritos a mano: «1:45:30», «45:30» o «45» (minutos).
+public enum RaceTime {
+    /// Entre 2:10 y 20:00 por km: fuera de ahí no es un tiempo de carrera.
+    public static func isPlausible(_ seconds: Double, meters: Double) -> Bool {
+        meters > 0 && (130...1200).contains(seconds / meters * 1000)
+    }
+
+    /// El tiempo si es posible para esa distancia. Lo que se leyó como minutos y segundos y no puede serlo eran horas y minutos: un
+    /// «1:45» en una media es 1 h 45 min.
+    public static func plausible(_ seconds: Double, meters: Double) -> Double? {
+        [seconds, seconds * 60].first { isPlausible($0, meters: meters) }
+    }
+
+    /// Los segundos, o `nil` si no se entiende. Con dos cifras manda la distancia: «45:30» en un 10K son 45 min 30 s.
+    public static func parse(_ text: String, meters: Double) -> Double? {
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
+        let v = parts.compactMap { $0 }
+        guard v.count == parts.count, v.allSatisfy({ $0 >= 0 }) else { return nil }
+        switch v.count {
+        case 1: return plausible(v[0] * 60, meters: meters)
+        case 2: return plausible(v[0] * 60 + v[1], meters: meters)
+        case 3:
+            let seconds = v[0] * 3600 + v[1] * 60 + v[2]
+            return isPlausible(seconds, meters: meters) ? seconds : nil
+        default: return nil
+        }
     }
 }
 

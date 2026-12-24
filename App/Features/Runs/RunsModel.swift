@@ -32,6 +32,8 @@ final class RunsModel {
     var plan: TrainingPlan?
     /// Propuestas del plan que has dejado para otro momento («Ahora no»).
     var dismissedAdjustments: Set<String> = []
+    /// El último cambio del plan que has aceptado, para deshacerlo o mandarlo al reloj.
+    private(set) var lastChange: PlanChange?
     /// Segmentos propios con tu mejor pasada y cuántas llevas (doc. 18 §8).
     var segments: [Segment] = []
     var segmentBests: [String: SegmentEffort] = [:]
@@ -60,12 +62,16 @@ final class RunsModel {
             return
         }
         refreshing = true
-        defer { refreshing = false }
+        defer {
+            refreshing = false
+            isLoading = false
+        }
         repeat {
             refreshAgain = false
             guard let output = model.output else { return }
             loadedVersion = model.dataVersion
             isLoading = summaries.isEmpty
+            loadPlanIfNeeded(model: model)
             let profile = model.displayProfile
             let demo = model.settings.demoMode
             let db = model.db
@@ -73,6 +79,11 @@ final class RunsModel {
                 guard !demo, let db else { return (RunDemo.summaries(output: output, profile: profile), RunLibrary.runs(in: output)) }
                 return (try? RunLibrary.refreshAll(db: db, output: output, profile: profile)) ?? ([], RunLibrary.runs(in: output))
             }.value
+            // Si mientras tanto has entrado o salido del modo demostración, esto ya no vale.
+            guard model.settings.demoMode == demo else {
+                refreshAgain = true
+                continue
+            }
             summaries = result.0
             runsByID = Dictionary(result.1.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             history = RunHistory(summaries: result.0)
@@ -84,9 +95,7 @@ final class RunsModel {
                 shoes = (try? db.shoes()) ?? []
                 assignments = (try? db.shoeAssignments()) ?? [:]
                 vo2 = (try? db.vo2maxValues()) ?? []
-                goal = (try? db.readState(Self.goalKey, default: GoalState()))?.race
-                plan = (try? db.readState(Self.planKey, default: PlanState()))?.plan
-                dismissedAdjustments = Set((try? db.readState(Self.dismissedKey, default: DismissedState()))?.ids.keys.map { $0 } ?? [])
+                readPlan(db)
             } else {
                 shoes = Self.demoShoes
                 vo2 = model.demoVO2
@@ -97,12 +106,35 @@ final class RunsModel {
                                              daysPerWeek: 4, longRunWeekday: 7)
                 }
             }
-            await refreshSegments(model: model, runs: result.1)
             isLoading = false
+            await refreshSegments(model: model, runs: result.1)
         } while refreshAgain
     }
 
     var offset: Int { TimeZone.current.secondsFromGMT() }
+
+    /// Al entrar o salir del modo demostración se empieza de cero: un plan de ejemplo no puede acabar guardado como tuyo.
+    @MainActor
+    func reset() {
+        summaries = []
+        history = RunHistory(summaries: [])
+        context = RunContext()
+        shoes = []
+        assignments = [:]
+        vo2 = []
+        recordIDs = []
+        risk = nil
+        goal = nil
+        plan = nil
+        dismissedAdjustments = []
+        lastChange = nil
+        segments = []
+        segmentBests = [:]
+        segmentCounts = [:]
+        demoEfforts = []
+        runsByID = [:]
+        loadedVersion = -1
+    }
 
     // MARK: Carrera objetivo y plan
 
@@ -119,75 +151,197 @@ final class RunsModel {
         return RacePredictor.predict(race: goal, vdot: v)
     }
 
+    /// Cómo correrla (ritmo de cada km y tramos del reloj). Sin las carreras cargadas todavía, con el VDOT del plan.
+    var strategy: RaceStrategy? {
+        guard let goal, let v = context.vdot ?? plan?.vdot else { return nil }
+        return RaceStrategist.plan(goal: goal, vdot: v)
+    }
+
+    var raceDay: LocalDate? { goal.map { LocalDate($0.date, utcOffsetSeconds: offset) } }
+
+    /// Has cambiado la carrera desde que hiciste el plan.
+    var isPlanOutdated: Bool {
+        guard let goal, let plan else { return false }
+        return plan.isOutdated(for: goal, utcOffsetSeconds: offset)
+    }
+
+    /// Guarda la carrera. Si no cambia de día ni de distancia, el plan se pone al día con ella (nombre, objetivo, recorrido…); si
+    /// cambia, `isPlanOutdated` lo avisa.
     @MainActor
     func saveGoal(_ race: GoalRace?, model: AppModel) {
         goal = race
-        if race == nil { plan = nil }
-        guard !model.settings.demoMode, let db = model.db else { return }
-        try? db.writeState(Self.goalKey, GoalState(race: race))
-        if race == nil { try? db.writeState(Self.planKey, PlanState()) }
+        if !model.settings.demoMode { try? model.db?.writeState(Self.goalKey, GoalState(race: race)) }
+        guard let race else {
+            deletePlan(model: model)
+            return
+        }
+        setLastChange(nil, model: model)
+        if let plan { save(updated(plan, for: race), model: model) } else { WatchLink.shared.push(model: model) }
+    }
+
+    private func updated(_ plan: TrainingPlan, for race: GoalRace) -> TrainingPlan {
+        guard plan.goal != race, !plan.isOutdated(for: race, utcOffsetSeconds: offset) else { return plan }
+        return PlanAdapter.updating(plan, goal: race, today: today)
     }
 
     @MainActor
     func createPlan(daysPerWeek: Int, longRunWeekday: Int, model: AppModel) {
         guard let goal, let v = context.vdot ?? history.vdot(today: today)?.value else { return }
-        let p = PlanBuilder.build(goal: goal, vdot: v, history: history, today: today, utcOffsetSeconds: offset,
-                                  daysPerWeek: daysPerWeek, longRunWeekday: longRunWeekday)
-        plan = p
-        if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState(plan: p)) }
+        setLastChange(nil, model: model)
+        // Lo que dejaste para otro momento era del plan anterior.
+        dismissedAdjustments = []
+        if !model.settings.demoMode { try? model.db?.writeState(Self.dismissedKey, DismissedState()) }
+        save(PlanBuilder.build(goal: goal, vdot: v, history: history, today: today, utcOffsetSeconds: offset,
+                               daysPerWeek: daysPerWeek, longRunWeekday: longRunWeekday), model: model)
     }
 
+    /// Borra el plan, también lo que quede de él en el Watch (y la estrategia, si ya no hay carrera).
     @MainActor
     func deletePlan(model: AppModel) {
-        plan = nil
-        if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState()) }
+        setLastChange(nil, model: model)
+        save(nil, model: model)
+        guard !model.settings.demoMode else { return }
+        let noRace = goal == nil, today = self.today
+        Task { await WatchWorkouts.removePlan(andStrategy: noRace, today: today) }
     }
 
-    func status(of session: PlannedSession) -> SessionStatus { PlanBuilder.status(of: session, runs: summaries, today: today) }
+    /// Guarda el plan y avisa a las esferas del Watch, que enseñan el entreno de hoy.
+    @MainActor
+    private func save(_ plan: TrainingPlan?, model: AppModel) {
+        self.plan = plan
+        if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState(plan: plan)) }
+        WatchLink.shared.push(model: model)
+    }
+
+    private func readPlan(_ db: AppDatabase) {
+        goal = (try? db.readState(Self.goalKey, default: GoalState()))?.race
+        plan = (try? db.readState(Self.planKey, default: PlanState()))?.plan
+        // Planes de antes de que editar la carrera los pusiera al día.
+        if let goal, let old = plan { plan = updated(old, for: goal) }
+        let dismissed = (try? db.readState(Self.dismissedKey, default: DismissedState())) ?? DismissedState()
+        dismissedAdjustments = Set(dismissed.recent(today: today).ids.keys)
+        let change = (try? db.readState(Self.changeKey, default: ChangeState()))?.change
+        lastChange = change?.day == today ? change : nil
+    }
+
+    /// Las carreras de cada día, para saber qué sesiones están hechas. Las recientes salen de los datos ya fusionados, así que
+    /// están al día aunque no se haya abierto Correr desde la última.
+    @MainActor
+    func runDays(model: AppModel) -> [RunDay] {
+        summaries.map(\.day) + (model.output.map { RunLibrary.days(in: $0) } ?? [])
+    }
+
+    func status(of session: PlannedSession, runs days: [RunDay]) -> SessionStatus {
+        PlanBuilder.status(of: session, runs: days, today: today)
+    }
+
+    /// Manda al Watch lo que queda por hacer en las dos próximas semanas: sustituye a lo que hubiera del plan. El día de la
+    /// carrera va tu estrategia, no un ritmo único.
+    @MainActor
+    func sendPlanToWatch(model: AppModel) async throws -> Int {
+        guard !model.settings.demoMode else { throw WatchWorkouts.Failure.demo }
+        guard let plan else { return 0 }
+        let today = self.today
+        let last = today.adding(days: 13)
+        let days = runDays(model: model)
+        let sessions = plan.sessions.filter { s in
+            guard s.date >= today, s.date <= last, s.date != raceDay, s.workout.kind != .race else { return false }
+            switch status(of: s, runs: days) {
+            case .done, .partial: return false
+            default: return true
+            }
+        }
+        var race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?
+        // Si has corrido hoy y hoy es la carrera, ya está hecha.
+        if let goal, let day = raceDay, day >= today, day <= last, let strategy, !days.contains(where: { $0.date == day }) {
+            race = (strategy, goal, day)
+        }
+        let n = try await WatchWorkouts.schedule(sessions, race: race, today: today)
+        // Si mientras se mandaba has aceptado otro cambio, ese sigue pendiente.
+        if self.plan == plan, var change = lastChange {
+            change.sent = true
+            setLastChange(change, model: model)
+        }
+        return n
+    }
 
     // MARK: Plan que se adapta (doc. 18 §8)
 
     static let dismissedKey = "plan_dismissed"
-    struct DismissedState: Codable { var ids: [String: String] = [:] }
+    static let changeKey = "plan_last_change"
+
+    /// Propuestas a las que dijiste «Ahora no» y qué día.
+    struct DismissedState: Codable {
+        var ids: [String: String] = [:]
+
+        /// Las de las dos últimas semanas: las de antes eran de días que ya han pasado. La de los ritmos no caduca (vuelve si tu VDOT
+        /// cambia otro punto o al rehacer el plan).
+        func recent(today: LocalDate) -> DismissedState {
+            let limit = today.adding(days: -14).isoString
+            return DismissedState(ids: ids.filter { $0.value >= limit || PlanAdapter.isRepace(id: $0.key) })
+        }
+    }
+
+    struct ChangeState: Codable { var change: PlanChange? }
+
+    struct PlanChange: Codable {
+        var text: String
+        /// El plan de antes; `nil` si el cambio ya está deshecho.
+        var before: TrainingPlan?
+        var day: LocalDate
+        var affectsToday: Bool
+        /// Si el Watch ya lo tiene.
+        var sent = false
+    }
+
+    /// También se guarda: el día del cambio se puede deshacer aunque iOS haya cerrado la app.
+    @MainActor
+    func setLastChange(_ change: PlanChange?, model: AppModel) {
+        lastChange = change
+        if !model.settings.demoMode { try? model.db?.writeState(Self.changeKey, ChangeState(change: change)) }
+    }
 
     /// El plan y la carrera sin esperar al análisis de las carreras (para Hoy, si aún no se ha abierto Correr).
     @MainActor
     func loadPlanIfNeeded(model: AppModel) {
         guard plan == nil, !model.settings.demoMode, let db = model.db else { return }
-        goal = (try? db.readState(Self.goalKey, default: GoalState()))?.race
-        plan = (try? db.readState(Self.planKey, default: PlanState()))?.plan
-        dismissedAdjustments = Set((try? db.readState(Self.dismissedKey, default: DismissedState()))?.ids.keys.map { $0 } ?? [])
+        readPlan(db)
     }
 
     /// Lo que propone el plan hoy: según tu recuperación de hoy, lo que te saltaste y tu VDOT de ahora.
     @MainActor
     func adjustments(model: AppModel) -> [PlanAdjustment] {
-        guard let plan else { return [] }
-        let cycle = model.output?.current
-        let fresh = cycle?.date == today
-        return PlanAdapter.proposals(plan: plan, runs: summaries, today: today, recovery: fresh ? cycle?.recovery.score : nil,
-                                     zone: fresh ? cycle?.recovery.zone : nil, vdot: context.vdot,
+        guard let plan, let cycle = model.output?.current else { return [] }
+        // Hasta que no llegan los datos de esta noche no se sabe cómo has recuperado ni si ayer corriste.
+        let fresh = cycle.date == today
+        return PlanAdapter.proposals(plan: plan, runs: runDays(model: model), today: today, recovery: fresh ? cycle.recovery.score : nil,
+                                     zone: fresh ? cycle.recovery.zone : nil, vdot: context.vdot,
                                      weekdayName: { Format.weekdayName($0) })
-            .filter { !dismissedAdjustments.contains($0.id) }
+            .filter { (fresh || $0.kind == .repace) && !PlanAdapter.isDismissed($0, ids: dismissedAdjustments) }
     }
 
     @MainActor
     func accept(_ adjustment: PlanAdjustment, model: AppModel) {
         guard let plan else { return }
-        let changed = PlanAdapter.apply(adjustment, to: plan)
-        self.plan = changed
-        if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState(plan: changed)) }
+        setLastChange(PlanChange(text: adjustment.title, before: plan, day: today, affectsToday: adjustment.affects(today)), model: model)
+        save(PlanAdapter.apply(adjustment, to: plan), model: model)
+    }
+
+    /// Vuelve al plan de antes del último cambio. Si ya lo habías mandado al Watch, queda pendiente de actualizar allí.
+    @MainActor
+    func undoLastChange(model: AppModel) {
+        guard let change = lastChange, let before = change.before else { return }
+        let undone = PlanChange(text: "El plan vuelve a estar como antes", before: nil, day: today, affectsToday: change.affectsToday)
+        setLastChange(change.sent ? undone : nil, model: model)
+        save(before, model: model)
     }
 
     @MainActor
     func dismiss(_ adjustment: PlanAdjustment, model: AppModel) {
         dismissedAdjustments.insert(adjustment.id)
         guard !model.settings.demoMode, let db = model.db else { return }
-        var state = (try? db.readState(Self.dismissedKey, default: DismissedState())) ?? DismissedState()
+        var state = ((try? db.readState(Self.dismissedKey, default: DismissedState())) ?? DismissedState()).recent(today: today)
         state.ids[adjustment.id] = today.isoString
-        // Lo de hace más de dos semanas ya no vuelve a salir: se olvida.
-        let limit = today.adding(days: -14).isoString
-        state.ids = state.ids.filter { $0.value >= limit }
         try? db.writeState(Self.dismissedKey, state)
     }
 

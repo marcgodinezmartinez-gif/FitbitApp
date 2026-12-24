@@ -49,6 +49,8 @@
 	<string>Recupera lee de Salud los entrenamientos, rutas, frecuencia cardiaca, métricas de carrera y VO₂máx de tu Apple Watch para fusionarlos con los datos de tu Fitbit Air. Tus datos se quedan en tu iPhone y la app nunca escribe en Salud.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Recupera no escribe nada en Salud; solo lee los datos de tu Apple Watch.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Recupera guarda en Fotos la tira de ritmos de tu carrera cuando eliges «Guardar imagen». No lee tus fotos.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSAlarmKitUsageDescription</key>

@@ -28,7 +28,28 @@ public enum PlanPhase: String, Codable, Sendable {
 public struct PlannedSession: Codable, Sendable, Hashable, Identifiable {
     public var date: LocalDate
     public var workout: StructuredWorkout
+    /// Día en que la cambiaste con una propuesta del plan (`PlanAdapter`): ese día no se propone nada más para ella.
+    public var adaptedOn: LocalDate?
     public var id: String { "\(date.isoString)-\(workout.id)" }
+
+    public init(date: LocalDate, workout: StructuredWorkout, adaptedOn: LocalDate? = nil) {
+        self.date = date
+        self.workout = workout
+        self.adaptedOn = adaptedOn
+    }
+}
+
+/// Lo justo de una carrera para saber si una sesión del plan está hecha: qué día y cuántos metros.
+public struct RunDay: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var date: LocalDate
+    public var distanceM: Double
+
+    public init(id: String, date: LocalDate, distanceM: Double) {
+        self.id = id
+        self.date = date
+        self.distanceM = distanceM
+    }
 }
 
 public struct PlanWeek: Codable, Sendable, Hashable, Identifiable {
@@ -59,6 +80,19 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
 
     public func sessions(on date: LocalDate) -> [PlannedSession] { sessions.filter { $0.date == date } }
 
+    /// Lo que toca ese día: si es el de la carrera, la carrera.
+    public func mainSession(on date: LocalDate) -> PlannedSession? {
+        let day = sessions(on: date)
+        return day.first { $0.workout.kind == .race } ?? day.first
+    }
+
+    /// Si la carrera ha cambiado de día o de distancia después de hacer el plan: hay que rehacerlo. Lo demás se pone al día solo
+    /// (`PlanAdapter.updating`).
+    public func isOutdated(for goal: GoalRace, utcOffsetSeconds: Int) -> Bool {
+        LocalDate(goal.date, utcOffsetSeconds: utcOffsetSeconds) != LocalDate(self.goal.date, utcOffsetSeconds: utcOffsetSeconds)
+            || abs(goal.distanceM - self.goal.distanceM) > 1
+    }
+
     /// Próxima sesión desde hoy (incluida).
     public func next(from today: LocalDate) -> PlannedSession? { sessions.filter { $0.date >= today }.min { $0.date < $1.date } }
 }
@@ -69,6 +103,9 @@ public enum SessionStatus: Hashable, Sendable {
     case missed
     case today
     case upcoming
+
+    /// Si aún está por hacer.
+    public var isPending: Bool { self == .today || self == .upcoming }
 }
 
 public enum PlanBuilder {
@@ -115,7 +152,7 @@ public enum PlanBuilder {
         let days = min(6, max(3, daysPerWeek))
         let d = goal.standardDistance
         let raceDay = LocalDate(goal.date, utcOffsetSeconds: utcOffsetSeconds)
-        let racePace = goal.targetSeconds.map { $0 / goal.distanceM * 1000 }
+        let racePace = goal.target.map { $0 / goal.distanceM * 1000 }
             ?? RacePredictor.predict(race: goal, vdot: vdot).map { $0.totalSeconds / goal.distanceM * 1000 }
         let p = PaceSet(vdot: vdot, racePace: racePace)
 
@@ -197,7 +234,7 @@ public enum PlanBuilder {
                 let weekday = ((longRunWeekday - 1 + slot.offset) % 7 + 7) % 7
                 let date = start.adding(days: weekday)
                 if date < today { continue }
-                if isRaceWeek && date > raceDay { continue }
+                if isRaceWeek && date >= raceDay { continue }   // ese día, solo la carrera
                 var workout: StructuredWorkout?
                 switch slot.kind {
                 case "long":
@@ -262,19 +299,22 @@ public enum PlanBuilder {
         }
     }
 
+    /// Parte de la distancia prevista a partir de la cual una sesión cuenta como hecha.
+    static let doneShare = 0.7
+
     /// Cómo va una sesión: hecha (≥ 70 % de la distancia prevista), a medias, saltada, hoy o por hacer.
-    public static func status(of session: PlannedSession, runs: [RunSummary], today: LocalDate) -> SessionStatus {
+    public static func status(of session: PlannedSession, runs: [RunDay], today: LocalDate) -> SessionStatus {
         let sameDay = runs.filter { $0.date == session.date }
         if let best = sameDay.max(by: { $0.distanceM < $1.distanceM }) {
             let planned = session.workout.estimatedMeters
-            return planned <= 0 || best.distanceM >= 0.7 * planned ? .done(runID: best.id) : .partial(runID: best.id)
+            return planned <= 0 || best.distanceM >= doneShare * planned ? .done(runID: best.id) : .partial(runID: best.id)
         }
         if session.date < today { return .missed }
         return session.date == today ? .today : .upcoming
     }
 
     /// Sesiones hechas de las que ya han pasado (0–1).
-    public static func adherence(_ plan: TrainingPlan, runs: [RunSummary], today: LocalDate) -> Double? {
+    public static func adherence(_ plan: TrainingPlan, runs: [RunDay], today: LocalDate) -> Double? {
         let past = plan.sessions.filter { $0.date < today }
         guard !past.isEmpty else { return nil }
         let done = past.filter { if case .done = status(of: $0, runs: runs, today: today) { return true } else { return false } }

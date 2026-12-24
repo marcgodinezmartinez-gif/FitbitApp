@@ -378,6 +378,7 @@ final class AppModel {
 
     func setDemoMode(_ on: Bool) async {
         updateSettings { $0.demoMode = on }
+        runs.reset()
         selectedDate = nil
         morningReport = nil
         weeklyAIReport = nil
@@ -762,6 +763,8 @@ final class AppModel {
         SharedSnapshot.clear()
         SleepAlarm.cancel()
         await liveWorkout.discard()
+        await WatchWorkouts.removePlan(andStrategy: true, today: runs.today)
+        runs.reset()
         output = nil
         selectedDate = nil
         morningReport = nil

@@ -328,10 +328,10 @@ public enum WorkoutLibrary {
                           ])
     }
 
+    /// Sin calentamiento: se empieza al cruzar la salida (el reloj no debe pasar solo al km 1).
     public static func race(_ goal: GoalRace, _ p: PaceSet) -> StructuredWorkout {
         StructuredWorkout(id: id(.race, "\(Int(goal.distanceM))"), kind: .race, title: goal.name.isEmpty ? "Carrera" : goal.name,
                           purpose: "El día D: sal a tu ritmo y no te dejes llevar en el primer km.",
-                          warmup: WorkoutStepPlan(.warmup, .time(600), .none, label: "Calentamiento", expectedPace: p.easySlow),
                           blocks: [WorkoutBlockPlan(steps: [WorkoutStepPlan(.work, .distance(goal.distanceM), .pace(p.race, margin: 4),
                                                                             label: "Ritmo de carrera", expectedPace: p.race)])])
     }

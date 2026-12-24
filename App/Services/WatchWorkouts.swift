@@ -47,12 +47,27 @@ enum WatchWorkouts {
 
     static func plan(_ w: StructuredWorkout) -> WorkoutPlan { WorkoutPlan(.custom(custom(w))) }
 
+    /// Así empieza el identificador de las sesiones del plan («RECU» en ASCII): al volver a mandarlo se quitan todas, también las
+    /// de días que se han quedado sin sesión, y no los entrenos sueltos.
+    private static let planMark = "52454355"
+
+    private static func isPlanSession(_ plan: WorkoutPlan) -> Bool { plan.id.uuidString.hasPrefix(planMark) }
+
+    private static func planSession(_ w: StructuredWorkout) -> WorkoutPlan {
+        let id = UUID(uuidString: planMark + String(UUID().uuidString.dropFirst(planMark.count)))
+        return WorkoutPlan(.custom(custom(w)), id: id ?? UUID())
+    }
+
+    private static func isStrategy(_ plan: WorkoutPlan) -> Bool { title(plan)?.hasSuffix(RaceStrategy.titleSuffix) ?? false }
+
     enum Failure: LocalizedError {
-        case notSupported, denied
+        case notSupported, denied, demo, full
 
         var errorDescription: String? {
             switch self {
             case .notSupported: return "Este iPhone no puede enviar entrenos al Apple Watch (hace falta un Watch emparejado con watchOS 10 o posterior)."
+            case .demo: return "En el modo demostración no se manda nada al reloj."
+            case .full: return "El Apple Watch ya tiene el máximo de entrenos programados: quita alguno en el reloj y vuelve a probar."
             case .denied: return "Recupera no tiene permiso para programar entrenos en el Watch. Actívalo en Ajustes › Privacidad y seguridad."
             }
         }
@@ -67,14 +82,22 @@ enum WatchWorkouts {
         guard state == .authorized else { throw Failure.denied }
     }
 
-    static func components(_ date: LocalDate, hour: Int) -> DateComponents {
+    /// Las sesiones del plan salen a las 7 (en el reloj se pueden empezar a cualquier hora del día).
+    static func components(_ date: LocalDate, hour: Int = 7, minute: Int = 0) -> DateComponents {
         var c = DateComponents()
         c.year = date.year
         c.month = date.month
         c.day = date.day
         c.hour = hour
-        c.minute = 0
+        c.minute = minute
         return c
+    }
+
+    /// Una hora antes de la salida, el mismo día.
+    static func raceTime(_ goal: GoalRace, on date: LocalDate) -> DateComponents {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: goal.date)
+        let minutes = max(0, (c.hour ?? 8) * 60 + (c.minute ?? 0) - 60)
+        return components(date, hour: minutes / 60, minute: minutes % 60)
     }
 
     static func title(_ plan: WorkoutPlan) -> String? {
@@ -82,37 +105,57 @@ enum WatchWorkouts {
         return nil
     }
 
-    /// Quita lo que Recupera tenga programado esos días (con ese nombre, si se da) y lo de días ya pasados: volver a mandar
-    /// sustituye en vez de duplicar.
-    static func clear(days: Set<LocalDate>, before today: LocalDate, title name: String?) async {
+    /// Quita lo que Recupera tenga programado y cumpla la condición, y lo de días ya pasados: volver a mandar sustituye en vez de
+    /// duplicar.
+    private static func clear(before today: LocalDate, where replaced: (WorkoutPlan, LocalDate) -> Bool) async {
         let scheduler = WorkoutScheduler.shared
         for item in await scheduler.scheduledWorkouts {
             guard let y = item.date.year, let m = item.date.month, let d = item.date.day else { continue }
             let day = LocalDate(year: y, month: m, day: d)
-            let replaced = days.contains(day) && (name == nil || title(item.plan) == name)
-            if replaced || day < today { await scheduler.remove(item.plan, at: item.date) }
+            if day < today || replaced(item.plan, day) { await scheduler.remove(item.plan, at: item.date) }
         }
     }
 
-    /// Programa el entreno para ese día (a las `hour`): aparece en Entreno › Programados del Watch. Si ya estaba, lo sustituye.
-    static func schedule(_ w: StructuredWorkout, on date: LocalDate, today: LocalDate, hour: Int = 7) async throws {
+    /// Programa el entreno para ese día: aparece en Entreno › Programados del Watch. Si es la sesión del plan de ese día (`planned`),
+    /// sustituye a la que hubiera, que puede ser la de antes de un cambio; si es uno suelto, solo a él mismo.
+    static func schedule(_ w: StructuredWorkout, on date: LocalDate, today: LocalDate, planned: Bool = false) async throws {
         try await authorize()
-        await clear(days: [date], before: today, title: w.title)
-        await WorkoutScheduler.shared.schedule(plan(w), at: components(date, hour: hour))
+        await clear(before: today) { plan, day in
+            day == date && (title(plan) == w.title || (planned && !isStrategy(plan)))
+        }
+        await WorkoutScheduler.shared.schedule(planned ? planSession(w) : plan(w), at: components(date))
     }
 
-    /// Programa las sesiones del plan; lo que hubiera esos días se sustituye. El reloj admite un máximo: se mandan las más
-    /// cercanas.
-    static func schedule(_ sessions: [PlannedSession], today: LocalDate, hour: Int = 7) async throws -> Int {
+    /// Programa la estrategia para el día de la carrera, en vez de lo que hubiera ese día (la carrera del plan) y de cualquier otra
+    /// estrategia, por si has cambiado la carrera de fecha o de nombre.
+    static func schedule(_ strategy: RaceStrategy, for goal: GoalRace, on date: LocalDate, today: LocalDate) async throws {
+        try await authorize()
+        await clear(before: today) { plan, day in day == date || isStrategy(plan) }
+        await WorkoutScheduler.shared.schedule(plan(strategy.workout(for: goal)), at: raceTime(goal, on: date))
+    }
+
+    /// Programa las sesiones del plan en vez de las que hubiera y, si se da, la estrategia el día de la carrera. El reloj admite un
+    /// máximo: se mandan las más cercanas.
+    static func schedule(_ sessions: [PlannedSession], race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?,
+                         today: LocalDate) async throws -> Int {
         try await authorize()
         let scheduler = WorkoutScheduler.shared
-        await clear(days: Set(sessions.map(\.date)), before: today, title: nil)
-        let free = WorkoutScheduler.maxAllowedScheduledWorkoutCount - (await scheduler.scheduledWorkouts).count
-        var sent = 0
-        for s in sessions.sorted(by: { $0.date < $1.date }).prefix(max(0, free)) {
-            await scheduler.schedule(plan(s.workout), at: components(s.date, hour: hour))
-            sent += 1
+        let days = Set(sessions.map(\.date) + (race.map { [$0.day] } ?? []))
+        await clear(before: today) { plan, day in
+            isStrategy(plan) ? race != nil : days.contains(day) || isPlanSession(plan)
         }
-        return sent
+        var items = sessions.sorted { $0.date < $1.date }.map { (planSession($0.workout), components($0.date)) }
+        if let race { items.append((plan(race.strategy.workout(for: race.goal)), raceTime(race.goal, on: race.day))) }
+        let free = WorkoutScheduler.maxAllowedScheduledWorkoutCount - (await scheduler.scheduledWorkouts).count
+        guard items.isEmpty || free > 0 else { throw Failure.full }
+        let sent = items.prefix(max(0, free))
+        for (plan, date) in sent { await scheduler.schedule(plan, at: date) }
+        return sent.count
+    }
+
+    /// Quita del Watch lo que quede del plan y, si ya no hay carrera, su estrategia. Sin permiso no hay nada que quitar.
+    static func removePlan(andStrategy: Bool, today: LocalDate) async {
+        guard isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return }
+        await clear(before: today) { plan, _ in isPlanSession(plan) || (andStrategy && isStrategy(plan)) }
     }
 }

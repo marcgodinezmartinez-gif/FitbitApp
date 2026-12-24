@@ -24,17 +24,10 @@ extension RunFormat {
 
     static func weekday(_ d: LocalDate) -> String { Format.weekdayName(d).capitalized }
 
-    /// «1:45:00», «45:30» o «45» (minutos) → segundos.
-    static func parseTime(_ text: String) -> Double? {
-        let parts = text.split(separator: ":").map { Double($0.trimmingCharacters(in: .whitespaces)) }
-        guard !parts.isEmpty, parts.allSatisfy({ $0 != nil }) else { return nil }
-        let v = parts.compactMap { $0 }
-        switch v.count {
-        case 1: return v[0] * 60
-        case 2: return v[0] * 60 + v[1]
-        case 3: return v[0] * 3600 + v[1] * 60 + v[2]
-        default: return nil
-        }
+    /// Lo que se ha mandado del plan al Watch.
+    static func sentToWatch(_ n: Int) -> String {
+        n == 0 ? "No queda ninguna sesión en las dos próximas semanas."
+            : "\(count(n, "sesión mandada", "sesiones mandadas")) al Watch: están en Entreno › Programados."
     }
 }
 
@@ -72,7 +65,7 @@ struct GoalRaceCard: View {
             if let goal = runs.goal {
                 let days = LocalDate(goal.date, utcOffsetSeconds: runs.offset).days(since: runs.today)
                 HStack(alignment: .firstTextBaseline) {
-                    Text(goal.name.isEmpty ? "Carrera objetivo" : goal.name).font(.headline).lineLimit(1)
+                    Text(goal.title).font(.headline).lineLimit(1)
                     Spacer()
                     Button("Editar") { editing = true }.font(.subheadline)
                 }
@@ -87,7 +80,7 @@ struct GoalRaceCard: View {
                     if p.heatSeconds >= 1 {
                         RunRow(name: "Calor (\(Format.decimal(p.heatSlowdownPct)) %)", value: "+" + RunFormat.time(p.heatSeconds))
                     }
-                    if let target = goal.targetSeconds {
+                    if let target = goal.target {
                         let gap = target - p.totalSeconds
                         Text(gap >= 0 ? "Tu objetivo (\(RunFormat.time(target))) está a tu alcance: \(RunFormat.time(gap)) de margen."
                                       : "Tu objetivo (\(RunFormat.time(target))) pide \(RunFormat.time(-gap)) más de lo que marca tu forma de hoy.")
@@ -103,13 +96,6 @@ struct GoalRaceCard: View {
                         RaceStrategyView(runs: runs)
                     } label: {
                         Label("Estrategia de carrera y tira de ritmos", systemImage: "flag.pattern.checkered").font(.subheadline.weight(.semibold))
-                    }
-                    if !p.splits.isEmpty {
-                        NavigationLink {
-                            RaceSplitsView(goal: goal, prediction: p)
-                        } label: {
-                            Label("Ritmo por km a esfuerzo constante", systemImage: "chart.bar.xaxis").font(.subheadline.weight(.semibold))
-                        }
                     }
                 } else {
                     Text("Con alguna carrera más con FC o una marca de 3 km o más calcularemos tu predicción.")
@@ -144,31 +130,6 @@ struct GoalRaceCard: View {
         if let dew = p.dewPointC { text += " (rocío \(Int(dew.rounded())) °C)" }
         if let source = goal.weatherSource { text += " · " + source }
         return text + "."
-    }
-}
-
-struct RaceSplitsView: View {
-    let goal: GoalRace
-    let prediction: RacePrediction
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(prediction.splits) { s in
-                    HStack {
-                        Text("\(s.km)").font(.caption.weight(.bold)).frame(width: 26, alignment: .leading)
-                        Text("\(RunFormat.pace(s.paceSeconds)) /km").monospacedDigit().fontWeight(.semibold)
-                        Spacer()
-                        Text(Format.signed(s.gradePct, digits: 1) + " %").monospacedDigit().foregroundStyle(Palette.textSecondary)
-                        Text(RunFormat.time(s.cumulativeSeconds)).monospacedDigit().frame(width: 70, alignment: .trailing)
-                    }
-                    .font(.subheadline)
-                }
-            } footer: {
-                Text("A esfuerzo constante: más despacio en las subidas y algo más rápido en las bajadas, para llegar en \(RunFormat.time(prediction.totalSeconds)) sin cebarte.")
-            }
-        }
-        .navigationTitle("Ritmo por km")
     }
 }
 
@@ -220,6 +181,7 @@ struct GoalRaceEditor: View {
     @State private var importing = false
     @State private var working = false
     @State private var message: String?
+    @State private var saveError: String?
     @State private var confirmDelete = false
 
     private var distanceM: Double? {
@@ -317,6 +279,11 @@ struct GoalRaceEditor: View {
             } message: {
                 Text("También se borra el plan de entrenamiento.")
             }
+            .alert("Revisa la carrera", isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+                Button("Vale", role: .cancel) {}
+            } message: {
+                Text(saveError ?? "")
+            }
             .onAppear(perform: load)
         }
     }
@@ -339,18 +306,23 @@ struct GoalRaceEditor: View {
         weatherSource = g.weatherSource
         location = g.location
         query = g.location?.name ?? ""
-        target = g.targetSeconds.map { RunFormat.time($0) } ?? ""
+        target = g.target.map { RunFormat.time($0) } ?? ""
     }
 
     private func save() {
         guard let meters = distanceM, meters >= 1000 else {
-            message = "Pon una distancia de al menos 1 km."
+            saveError = "Pon una distancia de al menos 1 km."
+            return
+        }
+        let goalTime = RaceTime.parse(target, meters: meters)
+        guard goalTime != nil || target.allSatisfy(\.isWhitespace) else {
+            saveError = "No se entiende tu objetivo para \(RunFormat.distance(meters)). Escríbelo como 45:30 o 1:45:00, o déjalo vacío."
             return
         }
         let race = GoalRace(name: name.trimmingCharacters(in: .whitespaces), date: date, distanceM: meters, elevationGainM: gain,
                             elevationLossM: loss, profile: profile, temperatureC: hasWeather ? temperature : nil,
                             humidityPct: hasWeather ? humidity : nil, weatherSource: hasWeather ? (weatherSource ?? "lo pones tú") : nil,
-                            location: location, targetSeconds: RunFormat.parseTime(target))
+                            location: location, targetSeconds: goalTime)
         model.runs.saveGoal(race, model: model)
         Haptics.success()
         dismiss()
@@ -427,17 +399,21 @@ struct TrainingCard: View {
             if let plan = runs.plan {
                 let week = plan.week(containing: runs.today)
                 SectionHeader(title: "Tu plan", trailing: week.map { "semana \($0.index) de \(plan.weeks.count) · \($0.phase.label)" })
-                if let adherence = PlanBuilder.adherence(plan, runs: runs.summaries, today: runs.today) {
+                let days = runs.runDays(model: model)
+                if let adherence = PlanBuilder.adherence(plan, runs: days, today: runs.today) {
                     Text("Has hecho el \(Int((adherence * 100).rounded())) % de las sesiones hasta hoy.").font(.caption).foregroundStyle(Palette.textSecondary)
                 }
                 let upcoming = week?.sessions ?? plan.next(from: runs.today).map { [$0] } ?? []
                 ForEach(upcoming) { s in
                     NavigationLink {
-                        WorkoutDetailView(workout: s.workout, date: s.date)
+                        PlannedSessionView(session: s, runs: runs)
                     } label: {
-                        SessionRow(session: s, status: runs.status(of: s), today: runs.today)
+                        SessionRow(session: s, status: runs.status(of: s, runs: days), today: runs.today)
                     }
                     .buttonStyle(.plain)
+                }
+                if runs.isPlanOutdated {
+                    OutdatedPlanNotice { settingUp = true }
                 }
                 NavigationLink {
                     PlanView()
@@ -470,6 +446,23 @@ struct TrainingCard: View {
             }
         }
         .sheet(isPresented: $settingUp) { PlanSetupSheet() }
+    }
+}
+
+/// La carrera ha cambiado de día o de distancia: el plan sigue apuntando a la de antes.
+struct OutdatedPlanNotice: View {
+    let rebuild: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("Has cambiado la carrera desde que hiciste el plan: rehazlo para que apunte a la nueva.")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.arrow.circlepath").foregroundStyle(Palette.recoveryMedium)
+            }
+            Button("Rehacer el plan", action: rebuild).buttonStyle(.bordered).font(.subheadline.weight(.semibold))
+        }
     }
 }
 
@@ -563,19 +556,21 @@ struct PlanView: View {
         let runs = model.runs
         List {
             if let plan = runs.plan {
+                let days = runs.runDays(model: model)
                 Section {
                     LabeledContent("Carrera", value: plan.goal.name.isEmpty ? RunFormat.distance(plan.goal.distanceM) : plan.goal.name)
                     LabeledContent("Fecha", value: plan.goal.date.formatted(.dateTime.day().month(.wide).year()))
                     LabeledContent("Sesiones por semana", value: "\(plan.daysPerWeek)")
+                    if runs.isPlanOutdated { OutdatedPlanNotice { settingUp = true } }
                     if let message { Text(message).font(.footnote) }
                 }
                 ForEach(plan.weeks) { week in
                     Section {
                         ForEach(week.sessions) { s in
                             NavigationLink {
-                                WorkoutDetailView(workout: s.workout, date: s.date)
+                                PlannedSessionView(session: s, runs: runs)
                             } label: {
-                                SessionRow(session: s, status: runs.status(of: s), today: runs.today)
+                                SessionRow(session: s, status: runs.status(of: s, runs: days), today: runs.today)
                             }
                         }
                     } header: {
@@ -606,18 +601,16 @@ struct PlanView: View {
         .sheet(isPresented: $settingUp) { PlanSetupSheet() }
         .confirmationDialog("¿Borrar el plan?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Borrar", role: .destructive) { model.runs.deletePlan(model: model) }
+        } message: {
+            Text("También se quitan del Apple Watch las sesiones que le hayas mandado.")
         }
     }
 
     private func sendUpcoming() async {
-        guard let plan = model.runs.plan else { return }
         sending = true
         defer { sending = false }
-        let today = model.runs.today
-        let upcoming = plan.sessions.filter { $0.date >= today && $0.date <= today.adding(days: 13) }
         do {
-            let n = try await WatchWorkouts.schedule(upcoming, today: today)
-            message = "\(RunFormat.count(n, "sesión mandada", "sesiones mandadas")) al Watch: están en Entreno › Programados."
+            message = RunFormat.sentToWatch(try await model.runs.sendPlanToWatch(model: model))
             Haptics.success()
         } catch {
             message = error.localizedDescription
@@ -723,7 +716,8 @@ struct WorkoutDetailView: View {
         defer { sending = false }
         let day = date.map { max($0, model.runs.today) } ?? model.runs.today
         do {
-            try await WatchWorkouts.schedule(workout, on: day, today: model.runs.today)
+            guard !model.settings.demoMode else { throw WatchWorkouts.Failure.demo }
+            try await WatchWorkouts.schedule(workout, on: day, today: model.runs.today, planned: date == day)
             message = "Listo: en el Watch, en Entreno › Programados (\(day == model.runs.today ? "hoy" : "\(RunFormat.weekday(day)) \(day.day)"))."
             Haptics.success()
         } catch {

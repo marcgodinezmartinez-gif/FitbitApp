@@ -72,6 +72,27 @@ import Testing
         #expect(plan.week(containing: LocalDate(year: 2026, month: 12, day: 17))?.phase == .race)
     }
 
+    /// Con la carrera en sábado y la tirada larga en domingo, ese día solo hay carrera (y no el rodaje de los sábados).
+    @Test(arguments: 3...6) func raceDayHasOnlyTheRace(days: Int) throws {
+        let race = GoalRace(name: "Nocturna", date: ISO8601DateFormatter().date(from: "2026-12-19T19:00:00Z")!, distanceM: 10_000)
+        let plan = PlanBuilder.build(goal: race, vdot: 45, history: history(weeklyKm: 28, longestKm: 10), today: today,
+                                     utcOffsetSeconds: 0, daysPerWeek: days, longRunWeekday: 7)
+        #expect(plan.sessions(on: LocalDate(year: 2026, month: 12, day: 19)).map(\.workout.kind) == [.race])
+        #expect(plan.sessions.last?.workout.kind == .race)
+        // Solo cambiar el día o la distancia obliga a rehacer el plan.
+        var changed = race
+        changed.name = "Otra"
+        changed.temperatureC = 20
+        changed.targetSeconds = 2700
+        changed.date += 3600
+        #expect(!plan.isOutdated(for: changed, utcOffsetSeconds: 0))
+        for edit in [{ $0.date += 86_400 }, { $0.distanceM = 5000 }] as [(inout GoalRace) -> Void] {
+            var other = race
+            edit(&other)
+            #expect(plan.isOutdated(for: other, utcOffsetSeconds: 0))
+        }
+    }
+
     @Test func longPlansStartLaterAndSessionsAreTracked() throws {
         let marathon = GoalRace(name: "Maratón", date: ISO8601DateFormatter().date(from: "2027-05-02T07:00:00Z")!, distanceM: 42_195)
         let plan = PlanBuilder.build(goal: marathon, vdot: 45, history: history(weeklyKm: 40, longestKm: 16), today: today,
@@ -85,10 +106,10 @@ import Testing
         let run = RunSummary(id: "x", start: today.adding(days: -2).startDate(utcOffsetSeconds: 0).addingTimeInterval(3600 * 8),
                              utcOffsetSeconds: 0, kind: .running, name: "Carrera", distanceM: 7500, movingS: 2700, elapsedS: 2700,
                              bestEfforts: [:], paceCurve: [], powerCurve: [], sources: [.appleHealth], signature: "")
-        #expect(PlanBuilder.status(of: easy, runs: [run], today: today) == .done(runID: "x"))
+        #expect(PlanBuilder.status(of: easy, runs: [run.day], today: today) == .done(runID: "x"))
         var short = run
         short.distanceM = 3000
-        #expect(PlanBuilder.status(of: easy, runs: [short], today: today) == .partial(runID: "x"))
+        #expect(PlanBuilder.status(of: easy, runs: [short.day], today: today) == .partial(runID: "x"))
         #expect(PlanBuilder.status(of: easy, runs: [], today: today) == .missed)
         var todays = easy
         todays.date = today

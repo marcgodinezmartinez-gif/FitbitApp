@@ -93,9 +93,9 @@ final class WatchLink: NSObject, WCSessionDelegate {
         let runs = model.runs
         let plan = runs.plan ?? model.db.flatMap { try? $0.readState(RunsModel.planKey, default: RunsModel.PlanState()) }?.plan
         let goal = runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race
-        if let plan, let session = plan.sessions(on: runs.today).first {
+        if let plan, let session = plan.mainSession(on: runs.today) {
             var done = false
-            if case .done = runs.status(of: session) { done = true }
+            if case .done = runs.status(of: session, runs: runs.runDays(model: model)) { done = true }
             let w = session.workout
             d.workout = FaceWorkout(title: w.title,
                                     detail: RunFormat.distance(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60),

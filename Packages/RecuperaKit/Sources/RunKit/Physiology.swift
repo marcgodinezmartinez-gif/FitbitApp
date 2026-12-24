@@ -51,20 +51,23 @@ public enum RunPhysiology {
     /// VDOT de un esfuerzo máximo: `meters` en `seconds`.
     public static func vdot(meters: Double, seconds: Double) -> Double? {
         guard meters >= 1000, seconds > 0 else { return nil }
-        let minutes = seconds / 60
-        let value = vo2(metersPerMinute: meters / minutes) / sustainableFraction(minutes: minutes)
+        let value = rawVDOT(meters: meters, seconds: seconds)
         return value.isFinite && value > 10 && value < 100 ? value : nil
+    }
+
+    private static func rawVDOT(meters: Double, seconds: Double) -> Double {
+        let minutes = seconds / 60
+        return vo2(metersPerMinute: meters / minutes) / sustainableFraction(minutes: minutes)
     }
 
     /// Tiempo previsto (s) para `meters` con un VDOT dado (bisección: el VDOT baja al subir el tiempo).
     public static func predictedSeconds(meters: Double, vdot: Double) -> Double? {
-        guard vdot > 10, meters > 0 else { return nil }
+        guard vdot > 10, vdot < 100, meters >= 500 else { return nil }
         var lo = meters / 700 * 60      // 700 m/min
         var hi = meters / 40 * 60       // 40 m/min
         for _ in 0..<80 {
             let mid = (lo + hi) / 2
-            guard let v = self.vdot(meters: meters, seconds: mid) else { return nil }
-            if v > vdot { lo = mid } else { hi = mid }
+            if rawVDOT(meters: meters, seconds: mid) > vdot { lo = mid } else { hi = mid }
         }
         return (lo + hi) / 2
     }
