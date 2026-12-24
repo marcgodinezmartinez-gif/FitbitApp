@@ -13,6 +13,7 @@ struct RunsHubView: View {
     @State private var trendMetric: RunTrendMetric = .efficiency
     @State private var openRun: String?
     @State private var openSession: PlannedSession?
+    @State private var showStrategy = false
 
     var body: some View {
         let runs = model.runs
@@ -31,7 +32,11 @@ struct RunsHubView: View {
                             HistoryBanner(state: h)
                         }
                         RunWeekHeader(runs: runs)
-                        TrainingCard(runs: runs).id("training")
+                        VStack(alignment: .leading, spacing: 16) {
+                            PlanAdjustmentsCard(runs: runs)
+                            TrainingCard(runs: runs)
+                        }
+                        .id("training")
                         GoalRaceCard(runs: runs).id("goal")
                         RunVolumeCard(runs: runs, scale: $volumeScale)
                         RunFitnessCard(runs: runs)
@@ -53,6 +58,7 @@ struct RunsHubView: View {
             .detailDestinations()
             .navigationDestination(item: $openRun) { id in RunDetailView(runID: id) }
             .navigationDestination(item: $openSession) { s in WorkoutDetailView(workout: s.workout, date: s.date) }
+            .navigationDestination(isPresented: $showStrategy) { RaceStrategyView(runs: runs) }
             .task(id: model.dataVersion) {
                 await runs.refresh(model: model)
                 guard let screen = AppModel.screenshotScreen else { return }
@@ -62,6 +68,8 @@ struct RunsHubView: View {
                     if screen == "run-intervals" { wanted = runs.summaries.last { $0.intervalLabel != nil && $0.startLat != nil } }
                     if screen == "run-segments" { wanted = runs.summaries.last { !runs.efforts(runID: $0.id, model: model).isEmpty } }
                     openRun = wanted?.id ?? runs.summaries.last { $0.startLat != nil }?.id ?? runs.summaries.last?.id
+                } else if screen == "runs-strategy", !showStrategy, runs.goal != nil {
+                    showStrategy = true
                 } else if screen == "runs-workout", openSession == nil, let plan = runs.plan {
                     // El próximo entreno de calidad del plan, con sus pasos y ritmos.
                     let upcoming = plan.sessions.filter { $0.date >= runs.today }

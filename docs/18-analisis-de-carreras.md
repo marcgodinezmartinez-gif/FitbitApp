@@ -223,6 +223,18 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 **El tiempo del día de la carrera:** buscas la ciudad y la app usa Open-Meteo: la previsión si faltan 16 días o menos; si no, la media de ese día y hora en los tres años anteriores. Solo se envía la ciudad, nunca tu ubicación.
 
+**Estrategia de carrera** (`RaceStrategist`):
+
+- **El tiempo que persigue:** tu objetivo si lo has puesto; si no, la predicción. Si tu objetivo es más de un 2 % más rápido que lo que da tu forma, lo avisa.
+- **Ritmo de cada km a esfuerzo constante:**
+  - con el GPX, cada km pesa lo que cuesta su pendiente (la misma curva que el GAP);
+  - sin GPX, todos igual.
+  - **Salida prudente:** el primer km un 1,5 % más lento; en media maratón y maratón, los dos primeros (2,5 % y 1,2 %).
+  - El tiempo objetivo se reparte en proporción, así que los pasos cuadran con el total.
+- **Notas por km:** salida, subida («mantén el esfuerzo, no el ritmo»), bajada y final. Consejos de calor (bebida) y de las subidas.
+- **En el Apple Watch:** un entreno con 10 min de calentamiento y un paso por tramo, con aviso de ritmo de ± 5 s/km. Los km seguidos con ritmos a menos de 4 s/km se juntan en un tramo, como mucho 20, y la salida va siempre aparte. Se programa el día de la carrera, una hora antes de la salida.
+- **Tira de ritmos:** imagen con el ritmo y el tiempo de paso de cada km, para compartirla o imprimirla. En dos columnas a partir de 21 km.
+
 ## 8. Plan de entrenamiento y entrenos en el Watch (`PlanBuilder`, `WorkoutLibrary`)
 
 **Cómo se construye el plan:**
@@ -234,6 +246,17 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 - Calidad según fase y distancia: cuestas, fartlek y tempo en la base; series a ritmo I y umbral en desarrollo; repeticiones, ritmo de carrera y ritmo M en la específica; tramos cortos a ritmo en el afinamiento. Se alargan semana a semana.
 - La semana de la carrera: un trote corto la víspera, nada el día antes y la carrera.
 - Cada sesión se marca como hecha (una carrera ese día con al menos el 70 % de la distancia prevista), a medias, saltada, hoy o pendiente.
+
+**El plan se adapta** (`PlanAdapter`): propone cambios y nunca los aplica solo. Con «Cambiar» se hacen; con «Ahora no» no vuelven a salir. En Correr salen todos; en Hoy, los del día.
+
+- **Recuperación en rojo, con una sesión de calidad o la tirada larga hoy:**
+  - hoy, rodaje suave de la mitad de la distancia (entre 4 y 8 km);
+  - la sesión de calidad va al primer día libre de la semana sin otra sesión dura ni el día antes ni el después, y nunca a menos de dos días de la carrera. Si no cabe, se queda fuera.
+- **Recuperación en rojo, con un rodaje hoy:** trote de 30 min muy suave.
+- **Recuperación en amarillo, con una sesión de calidad:** versión corta, con un tercio menos de series o de tiempo y los mismos ritmos.
+- **Sesión de calidad saltada** en los últimos tres días: a un hueco de la misma semana con las mismas reglas.
+- **VDOT nuevo** (1 punto o más de diferencia con el del plan): ritmos al día en todo lo que queda. Se rehace cada entreno con sus mismos números (series, distancias, tiempos), que van en su identificador. Lo pasado no cambia.
+- Tras un cambio, «Actualizar en el Apple Watch» vuelve a mandar las dos próximas semanas.
 
 **Entrenos estructurados:**
 
@@ -317,7 +340,7 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 **Entrenamiento:**
 
-- Ajustar el plan solo según cómo vas (sesiones saltadas, recuperación baja, riesgo alto).
+- Que el riesgo de lesión alto también recorte el plan (ahora lo hacen la recuperación, lo que te saltas y tu VDOT).
 - Entrenos de fuerza y movilidad para corredores dentro del plan.
 
 **Comparar y predecir:**

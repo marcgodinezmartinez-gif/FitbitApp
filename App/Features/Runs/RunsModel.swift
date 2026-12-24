@@ -30,6 +30,8 @@ final class RunsModel {
     /// Carrera objetivo y plan de entrenamiento hacia ella (doc. 18 §7).
     var goal: GoalRace?
     var plan: TrainingPlan?
+    /// Propuestas del plan que has dejado para otro momento («Ahora no»).
+    var dismissedAdjustments: Set<String> = []
     /// Segmentos propios con tu mejor pasada y cuántas llevas (doc. 18 §8).
     var segments: [Segment] = []
     var segmentBests: [String: SegmentEffort] = [:]
@@ -84,12 +86,14 @@ final class RunsModel {
                 vo2 = (try? db.vo2maxValues()) ?? []
                 goal = (try? db.readState(Self.goalKey, default: GoalState()))?.race
                 plan = (try? db.readState(Self.planKey, default: PlanState()))?.plan
+                dismissedAdjustments = Set((try? db.readState(Self.dismissedKey, default: DismissedState()))?.ids.keys.map { $0 } ?? [])
             } else {
                 shoes = Self.demoShoes
                 vo2 = model.demoVO2
                 if goal == nil { goal = Self.demoGoal(today: today) }
                 if plan == nil, let goal, let v = context.vdot {
-                    plan = PlanBuilder.build(goal: goal, vdot: v, history: history, today: today, utcOffsetSeconds: offset,
+                    // El de ejemplo se hizo con un VDOT algo más bajo: así se ve cómo el plan pone sus ritmos al día.
+                    plan = PlanBuilder.build(goal: goal, vdot: v - 1.5, history: history, today: today, utcOffsetSeconds: offset,
                                              daysPerWeek: 4, longRunWeekday: 7)
                 }
             }
@@ -140,6 +144,52 @@ final class RunsModel {
     }
 
     func status(of session: PlannedSession) -> SessionStatus { PlanBuilder.status(of: session, runs: summaries, today: today) }
+
+    // MARK: Plan que se adapta (doc. 18 §8)
+
+    static let dismissedKey = "plan_dismissed"
+    struct DismissedState: Codable { var ids: [String: String] = [:] }
+
+    /// El plan y la carrera sin esperar al análisis de las carreras (para Hoy, si aún no se ha abierto Correr).
+    @MainActor
+    func loadPlanIfNeeded(model: AppModel) {
+        guard plan == nil, !model.settings.demoMode, let db = model.db else { return }
+        goal = (try? db.readState(Self.goalKey, default: GoalState()))?.race
+        plan = (try? db.readState(Self.planKey, default: PlanState()))?.plan
+        dismissedAdjustments = Set((try? db.readState(Self.dismissedKey, default: DismissedState()))?.ids.keys.map { $0 } ?? [])
+    }
+
+    /// Lo que propone el plan hoy: según tu recuperación de hoy, lo que te saltaste y tu VDOT de ahora.
+    @MainActor
+    func adjustments(model: AppModel) -> [PlanAdjustment] {
+        guard let plan else { return [] }
+        let cycle = model.output?.current
+        let fresh = cycle?.date == today
+        return PlanAdapter.proposals(plan: plan, runs: summaries, today: today, recovery: fresh ? cycle?.recovery.score : nil,
+                                     zone: fresh ? cycle?.recovery.zone : nil, vdot: context.vdot,
+                                     weekdayName: { Format.weekdayName($0) })
+            .filter { !dismissedAdjustments.contains($0.id) }
+    }
+
+    @MainActor
+    func accept(_ adjustment: PlanAdjustment, model: AppModel) {
+        guard let plan else { return }
+        let changed = PlanAdapter.apply(adjustment, to: plan)
+        self.plan = changed
+        if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState(plan: changed)) }
+    }
+
+    @MainActor
+    func dismiss(_ adjustment: PlanAdjustment, model: AppModel) {
+        dismissedAdjustments.insert(adjustment.id)
+        guard !model.settings.demoMode, let db = model.db else { return }
+        var state = (try? db.readState(Self.dismissedKey, default: DismissedState())) ?? DismissedState()
+        state.ids[adjustment.id] = today.isoString
+        // Lo de hace más de dos semanas ya no vuelve a salir: se olvida.
+        let limit = today.adding(days: -14).isoString
+        state.ids = state.ids.filter { $0.value >= limit }
+        try? db.writeState(Self.dismissedKey, state)
+    }
 
     static func demoGoal(today: LocalDate) -> GoalRace {
         // Un 10K dentro de 10 semanas, con algo de desnivel y un día templado.

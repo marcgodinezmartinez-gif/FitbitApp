@@ -33,6 +33,9 @@ struct TodayView: View {
                 DaySwitcher()
                 WeekStrip()
                 SourceHeader()
+                if model.selectedDate == nil {
+                    PlanAdjustmentsCard(runs: model.runs, todayOnly: true)
+                }
                 if let p = model.importProgress, model.output != nil {
                     ImportProgressCard(progress: p)
                 }
@@ -119,7 +122,11 @@ struct TodayView: View {
         .modifier(ProfileButton(opensAtStart: AppModel.opensProfile))
         .detailDestinations()
         .navigationDestination(item: $menuRoute) { route in DetailDestination(route: route) }
-        .task(id: model.dataVersion) { openScreenshotScreen() }
+        .task(id: model.dataVersion) {
+            // El plan, para la propuesta de hoy, aunque aún no se haya abierto Correr.
+            model.runs.loadPlanIfNeeded(model: model)
+            openScreenshotScreen()
+        }
         .sheet(isPresented: $showAnalysis) {
             if let date = model.displayedCycle?.date {
                 DayAnalysisView(date: date)

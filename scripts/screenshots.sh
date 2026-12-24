@@ -46,7 +46,7 @@ shoot() {
 shoot 00-onboarding
 n=1
 # Con SCREENS="today hub vitals" solo se capturan esas pantallas (y no las del reloj): revisar un cambio cuesta minutos, no media hora.
-ALL_SCREENS="today hub vitals day-activity analysis recovery sleep strain activity health trends runs runs-training runs-workout runs-goal runs-risk runs-performance runs-records runs-segments run run-ai run-charts run-splits run-intervals run-segments run-form coach profile faces face-editor panel plan strength workout breathing alarm vo2 report"
+ALL_SCREENS="today hub vitals day-activity analysis recovery sleep strain activity health trends runs runs-training runs-workout runs-goal runs-strategy runs-risk runs-performance runs-records runs-segments run run-ai run-charts run-splits run-intervals run-segments run-form coach profile faces face-editor panel plan strength workout breathing alarm vo2 report"
 for screen in ${SCREENS:-$ALL_SCREENS}; do
   shoot "$(printf '%02d' $n)-$screen" -RecuperaScreenshots -RecuperaScreen "$screen"
   n=$((n + 1))

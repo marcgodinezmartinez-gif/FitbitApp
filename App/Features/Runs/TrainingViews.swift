@@ -99,6 +99,11 @@ struct GoalRaceCard: View {
                     if p.tooHot {
                         Text("Demasiado calor para ir a tope: sal más despacio y bebe.").font(.caption.weight(.semibold)).foregroundStyle(Palette.recoveryLow)
                     }
+                    NavigationLink {
+                        RaceStrategyView(runs: runs)
+                    } label: {
+                        Label("Estrategia de carrera y tira de ritmos", systemImage: "flag.pattern.checkered").font(.subheadline.weight(.semibold))
+                    }
                     if !p.splits.isEmpty {
                         NavigationLink {
                             RaceSplitsView(goal: goal, prediction: p)
