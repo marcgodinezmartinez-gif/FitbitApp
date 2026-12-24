@@ -181,7 +181,7 @@ La Fitbit Air se lleva 24/7; el Apple Watch, solo para correr. Reglas completas 
 | RF-ANA-02 | **Sin Coach**, el análisis es determinista (plantillas de `Insights`), gratis y sin conexión. **Con el Coach activado**, lo redacta la IA con los mismos datos y el mismo formato (RF-COA-18) y se puede seguir preguntando en el chat. | M | F2 (determinista) / F3 (IA) | ANA-01 |
 | RF-ANA-03 | Se puede pedir en cualquier momento: antes sincroniza las dos fuentes (RF-SYN-09) y, si el día está en curso, indica hasta qué hora hay datos; se puede actualizar más tarde. | M | F2 | — |
 | RF-ANA-04 | Cada análisis se guarda con su fecha, las fuentes y los huecos de datos que tuvo en cuenta, para volver a verlo. | S | F2 | — |
-| RF-ANA-05 | Análisis automático opcional por la tarde-noche, con la franja recomendada para acostarse (NOT-10). | C | F2 | ANA-01 |
+| RF-ANA-05 | Análisis automático opcional por la tarde-noche, con la franja recomendada para acostarse (NOT-10). **Sin hacer**, y por eso sin opción en Ajustes. | C | F2 | ANA-01 |
 
 ## 11. Edad fisiológica (EDA)
 
@@ -202,7 +202,7 @@ La Fitbit Air se lleva 24/7; el Apple Watch, solo para correr. Reglas completas 
 
 | ID | Requisito | Prio. | Fase |
 |---|---|---|---|
-| RF-PER-01 | Unidades (métrico/imperial), idioma (es/en), tema (oscuro/claro/sistema), formato horario. | M | F1 |
+| RF-PER-01 | Tema (oscuro, claro o como el sistema). La app va en español, en kilómetros y en 24 horas: no hay opciones de unidades, idioma ni formato horario. | M | F1 |
 | RF-PER-05 | Bloqueo opcional de la app con Face ID / código y ocultación del contenido en el selector de apps. | S | F2 |
 | RF-PER-02 | Zonas de FC y FC máx. manuales. | S | F2 |
 | RF-PER-03 | Objetivos del usuario (horas de sueño, días de entrenamiento, objetivo principal) usados por el planificador y el Coach. | S | F2 |

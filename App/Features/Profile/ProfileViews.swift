@@ -42,6 +42,9 @@ struct ProfileView: View {
             }
             Section {
                 LabeledContent("Versión", value: version)
+                if let expiry = BuildExpiry.current {
+                    LabeledContent("Se abre hasta", value: Format.dayMonth(expiry.lastDay))
+                }
                 LabeledContent("Algoritmos", value: model.output?.algorithmVersion ?? AlgorithmParams.currentVersion)
             } footer: {
                 Text("Recupera es una app personal de bienestar. No es un producto sanitario ni sustituye el consejo de un profesional.")
@@ -459,7 +462,7 @@ struct SourcesView: View {
     }
 }
 
-/// Ajustes generales: unidades, tema, avisos y horas de silencio.
+/// Ajustes generales: tema, avisos y horas de silencio.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -477,10 +480,6 @@ struct SettingsView: View {
                     Text("Oscuro").tag(AppSettings.Theme.dark)
                     Text("Claro").tag(AppSettings.Theme.light)
                     Text("Como el sistema").tag(AppSettings.Theme.system)
-                }
-                Picker("Unidades", selection: Binding(get: { model.settings.units }, set: { v in model.updateSettings { $0.units = v } })) {
-                    Text("Métricas").tag(AppSettings.Units.metric)
-                    Text("Imperiales").tag(AppSettings.Units.imperial)
                 }
             }
             Section {

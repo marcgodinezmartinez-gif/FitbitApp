@@ -90,3 +90,18 @@ import MetricsKit
         #expect(late.minutes > early.minutes)
     }
 }
+
+/// TestFlight deja de abrir una versión a los 90 días: se avisa las dos últimas semanas.
+@Suite struct BuildExpiryTests {
+    @Test func warnsTheLastTwoWeeks() throws {
+        // Fuera de TestFlight no hay fecha, y no caduca.
+        #expect(BuildExpiry(builtOn: nil) == nil && BuildExpiry(builtOn: "") == nil && BuildExpiry(builtOn: "$(RECUPERA_BUILT_ON)") == nil)
+        #expect(BuildExpiry.current == nil)
+        let e = try #require(BuildExpiry(builtOn: "2026-12-24"))
+        #expect(e.lastDay == LocalDate(year: 2027, month: 3, day: 23))
+        #expect(e.notice(today: LocalDate(year: 2027, month: 3, day: 8)) == nil)
+        let first = try #require(e.notice(today: LocalDate(year: 2027, month: 3, day: 9)))
+        #expect(first.title == "Esta versión se abre hasta el 23 de marzo" && first.message.contains("No borres la app"))
+        #expect(e.notice(today: e.lastDay)?.title == "Esta versión deja de abrirse hoy")
+    }
+}

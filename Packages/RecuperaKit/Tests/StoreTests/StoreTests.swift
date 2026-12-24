@@ -13,10 +13,10 @@ import Testing
         s.coachEnabled = true
         try db.saveSettings(s)
         #expect(try db.settings().coachEnabled)
-        // Un JSON antiguo sin claves nuevas sigue decodificando con los valores por defecto.
-        try db.writer.write { try $0.execute(sql: "UPDATE app_state SET json = '{\"coachEnabled\":true}' WHERE key = 'settings'") }
+        // Un JSON antiguo, sin las claves nuevas y con otras que ya no existen, sigue decodificando con los valores por defecto.
+        try db.writer.write { try $0.execute(sql: "UPDATE app_state SET json = '{\"coachEnabled\":true,\"units\":\"imperial\",\"eveningAnalysis\":true}' WHERE key = 'settings'") }
         let merged = try db.settings()
-        #expect(merged.coachEnabled && merged.units == .metric && merged.coachDailyLimit == 20)
+        #expect(merged.coachEnabled && merged.theme == .dark && merged.coachDailyLimit == 20)
     }
 
     @Test func journalRangesAndExport() throws {

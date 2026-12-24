@@ -185,7 +185,7 @@ jobs:
             -project Recupera.xcodeproj -scheme Recupera -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Recupera.xcarchive \
             CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} RECUPERA_BUILT_ON="$(date -u +%F)" 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
 
       - name: Exportar y comprobar los permisos

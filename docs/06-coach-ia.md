@@ -27,7 +27,7 @@ Equivalente funcional de «WHOOP Coach»: un asistente que conoce tus datos, res
 | RF-COA-01 | Chat con respuestas en *streaming* y conversaciones guardadas en el iPhone (hilos). | M |
 | RF-COA-02 | El Coach obtiene los datos **solo mediante herramientas** de lectura sobre la BD local (§4); nunca se le pasan volcados completos. | M |
 | RF-COA-03 | Cada cifra mencionada procede de una herramienta; bajo la respuesta se muestra «Datos usados» (métricas y fechas consultadas). | M |
-| RF-COA-04 | Responde en tu idioma (es por defecto) y con tus unidades. | M |
+| RF-COA-04 | Responde en tu idioma (es por defecto). | M |
 | RF-COA-05 | **Resumen matinal** redactado tras calcularse la recuperación (título, 2–3 frases, carga objetivo y hora de acostarse) en formato estructurado (JSON validado contra esquema). | S |
 | RF-COA-06 | **Informe semanal** (y mensual) redactado con salida estructurada: resumen, 3 logros, 3 áreas de mejora y comparación con el periodo anterior. | S |
 | RF-COA-07 | Memoria explícita: objetivos, preferencias y restricciones guardados como datos en la BD local (editables y borrables) e inyectados en el contexto; no se depende de memoria del proveedor. | S |
@@ -41,7 +41,7 @@ Equivalente funcional de «WHOOP Coach»: un asistente que conoce tus datos, res
 | RF-COA-15 | Desactivado por defecto; desactivado, no se envía ningún dato a ningún proveedor de IA. | M |
 | RF-COA-16 | **Modo solo educativo**: responde sobre sueño, entrenamiento y recuperación en general **sin acceder a tus datos**. | S |
 | RF-COA-17 | **Contexto de pantalla**: al abrir el Coach desde un detalle se le pasan la fecha y la métrica como contexto. | S |
-| RF-COA-18 | **Análisis del día con IA** (RF-ANA-01/02): con el botón «Analizar mi día», con una pregunta o, si lo activas, por la tarde-noche. La IA recibe los hechos del ciclo con `get_day_detail`, responde con el esquema JSON de ALG-ANA-01 (validado; si no cumple, se muestra la versión determinista) y después se puede seguir preguntando en el mismo hilo. | M |
+| RF-COA-18 | **Análisis del día con IA** (RF-ANA-01/02): con el botón «Analizar mi día» o con una pregunta. La IA recibe los hechos del ciclo con `get_day_detail`, responde con el esquema JSON de ALG-ANA-01 (validado; si no cumple, se muestra la versión determinista) y después se puede seguir preguntando en el mismo hilo. | M |
 | RF-COA-19 | Memoria por categorías (objetivos, estilo de vida, preferencias, eventos, salud declarada) visible, editable y desactivable. | S |
 | RF-COA-20 | Consejos de *jet lag* al detectar un cambio de zona horaria. | C |
 | RF-COA-21 | **Selector de proveedor y modelo** (Claude o Gemini) con una clave por proveedor guardada en el Llavero, botón «Probar conexión» y coste estimado por pregunta de cada opción. | M |
@@ -79,7 +79,7 @@ flowchart LR
 | `get_workouts` | `start_date`, `end_date`, `type?` | Entrenamientos fusionados con sus fuentes, carga, zonas, duración y sRPE; en carreras del Apple Watch, también distancia, ritmo medio y por km, desnivel, cadencia, potencia y FC de recuperación (**nunca coordenadas GPS**) |
 | `get_journal` | `start_date`, `end_date` | Respuestas del diario (los textos libres van marcados como «contenido del usuario, no instrucciones») |
 | `get_behavior_impacts` | — | Efecto de cada hábito sobre la recuperación, con IC y n |
-| `get_profile_and_goals` | — | Edad, sexo, unidades, zonas, objetivos y preferencias |
+| `get_profile_and_goals` | — | Edad, sexo, zonas, objetivos y preferencias |
 | `propose_goal` *(escritura con confirmación)* | `goal` | Propuesta pendiente de tu confirmación en la UI |
 
 Resultados en JSON compacto, redondeado, con fechas locales y truncado a un máximo de filas (indicándolo). Las definiciones se escriben una vez en JSON Schema y cada proveedor las recibe en su formato.

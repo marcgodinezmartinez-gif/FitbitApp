@@ -97,6 +97,8 @@ En modo *Prueba*, Google pide volver a conectar cada 7 días (un toque en la app
 
 Con el repositorio público, los minutos de GitHub Actions no tienen límite (doc. 08 §6).
 
+**Cada 90 días:** TestFlight deja de abrir una versión a los 90 días de subirla. Hoy avisa las dos últimas semanas, y la fecha está siempre en *Perfil › Se abre hasta*. Repite esta parte E e instala la nueva **encima**: no borres la app, porque se borrarían también tus datos. Si ya había caducado, los datos siguen ahí y vuelven al instalar la nueva.
+
 ## Parte F · En tu iPhone (≈ 5 min)
 
 1. Abre **TestFlight** → acepta la invitación → *Instalar* Recupera.

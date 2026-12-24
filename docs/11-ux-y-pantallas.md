@@ -56,7 +56,7 @@ flowchart TB
     MAS --> RES["Respiración guiada (F3)"]
     DIA --> IMP["Impacto de hábitos (F3)"]
     PER --> CON["Fuentes de datos: Fitbit Air (Google Health) · Apple Watch (Apple Health) · última sincronización · Desconectar"]
-    PER --> AJU["Ajustes: unidades, avisos, zonas de FC, Face ID"]
+    PER --> AJU["Ajustes: tema y avisos"]
     PER --> CIA["Coach IA: proveedor (Claude/Gemini), clave, modelo, límite de gasto"]
     PER --> PRI["Privacidad: exportar, borrar todo"]
     PER --> MET["Cómo calculamos"]
@@ -167,9 +167,9 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | NOT-05 | Informe disponible | «Tu informe semanal está listo» | Activada | F2 |
 | NOT-06 | Sin datos 24 h | «No llegan datos desde ayer. ¿Está cargada y sincronizada la pulsera?» | Activada | F1 |
 | NOT-07 | Conexión con Google caducada/revocada | «Vuelve a conectar Google Health» | Siempre | F1 |
-| NOT-08 | Recordatorio del diario | «¿Cómo fue ayer? 3 preguntas rápidas» | Desactivada | F2 |
+| NOT-08 (sin hacer) | Recordatorio del diario | «¿Cómo fue ayer? 3 preguntas rápidas» | Desactivada | F2 |
 | NOT-09 | Estrés alto sostenido | «Llevas un rato con estrés alto. ¿Un minuto de respiración?» | Desactivada | F2 |
-| NOT-10 | Resumen de estrés / análisis del día (RF-ANA-05) | «Tu análisis de hoy está listo: buen día de carga. Acuéstate entre 23:00 y 23:20» | Desactivada | F2/F3 |
+| NOT-10 (sin hacer) | Resumen de estrés / análisis del día (RF-ANA-05) | «Tu análisis de hoy está listo: buen día de carga. Acuéstate entre 23:00 y 23:20» | Desactivada | F2/F3 |
 | NOT-11 | Plan semanal | «Vas al 60 % de tu plan semanal» (viernes) | Activada si hay plan | F3 |
 | NOT-12 | Carrera nueva del Apple Watch importada (en segundo plano o al abrir, RF-SYN-11) | «Carrera de 8,2 km importada · carga 13,4» | Activada | F2 |
 

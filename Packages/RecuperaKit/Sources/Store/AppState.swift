@@ -4,14 +4,12 @@ import MetricsKit
 /// Ajustes de la app (tabla `app_state`, clave `settings`). Las claves de IA NO están aquí (Llavero).
 public struct AppSettings: Codable, Sendable, Hashable {
     public enum Theme: String, Codable, Sendable, CaseIterable { case system, dark, light }
-    public enum Units: String, Codable, Sendable, CaseIterable { case metric, imperial }
     public enum CoachProvider: String, Codable, Sendable, CaseIterable { case anthropic, gemini }
     public enum CoachMode: String, Codable, Sendable, CaseIterable { case personal, educational }
 
     public var onboardingCompleted: Bool = false
     public var disclaimerVersionAccepted: Int = 0
     public var demoMode: Bool = false
-    public var units: Units = .metric
     public var theme: Theme = .dark
     public var appLock: Bool = false
     public var lockscreenShowsValues: Bool = false
@@ -36,7 +34,6 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var coachMonthlyBudgetUSD: Double = 5
     public var geminiPaidTierConfirmed: Bool = false
     public var coachConsentVersion: Int = 0
-    public var eveningAnalysis: Bool = false
     /// Resumen matinal redactado por la IA (RF-COA-05) e informe semanal redactado (RF-COA-06).
     public var aiMorningSummary: Bool = false
     public var aiWeeklyReport: Bool = false

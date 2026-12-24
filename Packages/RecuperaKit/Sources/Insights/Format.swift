@@ -74,11 +74,14 @@ public enum Format {
         case 0: return "de hoy"
         case 1: return "de ayer"
         case 2...6: return "del \(weekdayName(d))"
-        default: return "del \(d.day) de \(monthName(d.month))"
+        default: return "del \(dayMonth(d))"
         }
     }
 
+    /// «3 de diciembre».
+    public static func dayMonth(_ d: LocalDate) -> String { "\(d.day) de \(monthName(d.month))" }
+
     public static func longDate(_ d: LocalDate) -> String {
-        "\(weekdayName(d).capitalized) \(d.day) de \(monthName(d.month))"
+        "\(weekdayName(d).capitalized) \(dayMonth(d))"
     }
 }

@@ -17,6 +17,8 @@ settings:
   base:
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    # Día en que se compila para TestFlight (lo pone el workflow): la app avisa antes de que caduque, a los 90 días.
+    RECUPERA_BUILT_ON: ""
     # La interfaz se escribe en modo Swift 5 (concurrencia mínima); los paquetes, en Swift 6 estricto.
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal

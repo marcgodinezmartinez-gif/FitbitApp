@@ -7,6 +7,7 @@ la app del Watch y sus complicaciones. Los registros son públicos: no imprime i
 
 Uso (en macOS): scripts/check_ipa.py <carpeta de la exportación> <número de build>
 """
+import datetime
 import glob
 import os
 import plistlib
@@ -54,6 +55,14 @@ def problems(entitlements, wanted, info, build, is_app):
         out.append("lleva la firma de desarrollo (get-task-allow)")
     if is_app and not entitlements.get("beta-reports-active"):
         out.append("no vale para TestFlight (beta-reports-active)")
+    if is_app:
+        # Sin el día de la compilación, la app no podría avisar de que TestFlight deja de abrirla a los 90.
+        try:
+            age = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.date.fromisoformat(info.get("RecuperaBuiltOn", ""))).days
+        except ValueError:
+            age = None
+        if age not in (0, 1):
+            out.append("no lleva el día en que se compiló (RecuperaBuiltOn)")
     if info.get("CFBundleVersion") != build:
         out.append(f"la build es la {info.get('CFBundleVersion')} y tenía que ser la {build}")
     return out

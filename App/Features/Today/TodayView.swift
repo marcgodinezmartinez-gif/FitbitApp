@@ -9,6 +9,7 @@ import SyncKit
 /// «Hoy»: tres anillos y una recomendación que explican el día en diez segundos (doc. 11 §4).
 struct TodayView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var showAnalysis = false
     @State private var menuRoute: DetailRoute?
     @State private var showStartWorkout = false
@@ -34,6 +35,11 @@ struct TodayView: View {
                 WeekStrip()
                 SourceHeader()
                 if model.selectedDate == nil {
+                    if let notice = BuildExpiry.current?.notice(today: today) {
+                        StateCard(symbol: "hourglass", title: notice.title, message: notice.message, actionTitle: "Abrir TestFlight") {
+                            if let url = URL(string: "itms-beta://") { openURL(url) }
+                        }
+                    }
                     PlanAdjustmentsCard(runs: model.runs, todayOnly: true)
                 }
                 if let p = model.importProgress, model.output != nil {

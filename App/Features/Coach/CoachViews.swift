@@ -456,8 +456,6 @@ struct CoachSettingsView: View {
                 Stepper("Gasto máximo al mes: \(Int(model.settings.coachMonthlyBudgetUSD)) $", value: Binding(get: { model.settings.coachMonthlyBudgetUSD },
                                                                                                              set: { v in model.updateSettings { $0.coachMonthlyBudgetUSD = v } }),
                         in: 1...100, step: 1)
-                Toggle("Análisis del día por la tarde (aviso)", isOn: Binding(get: { model.settings.eveningAnalysis },
-                                                                              set: { v in model.updateSettings { $0.eveningAnalysis = v } }))
             }
 
             Section {
