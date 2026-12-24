@@ -193,6 +193,16 @@ final class RunsModel {
         return plan.isOutdated(for: goal, utcOffsetSeconds: offset)
     }
 
+    /// Por qué conviene rehacer el plan, si conviene.
+    var rebuildReason: String? {
+        if isPlanOutdated { return "Has cambiado la carrera desde que hiciste el plan: rehazlo para que apunte a la nueva." }
+        guard plan?.isLopsided(today: today) == true else { return nil }
+        return "Este plan pone algunas series más largas que la tirada larga: es demasiado para tus km. Si lo rehaces, saldrán a tu medida."
+    }
+
+    /// Días por semana que caben en el plan con los km que corres ahora.
+    var maxPlanDays: Int { PlanBuilder.maxDays(history: history, today: today) }
+
     /// Guarda la carrera. Si no cambia de día ni de distancia, el plan se pone al día con ella (nombre, objetivo, recorrido…); si
     /// cambia, `isPlanOutdated` lo avisa.
     @MainActor

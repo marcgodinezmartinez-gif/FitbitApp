@@ -344,4 +344,40 @@ extension WorkoutLibrary {
         default: return nil
         }
     }
+
+    /// La sesión de calidad con el mayor trabajo posible que no pase de `limit` metros, contando el calentamiento: menos series y, si ni así,
+    /// más cortas (a igual trabajo, las más largas). Si no cabe ni la más pequeña, un rodaje con progresiones.
+    static func fitted(_ w: StructuredWorkout, meters limit: Double, _ p: PaceSet) -> StructuredWorkout {
+        guard w.estimatedMeters > limit, let n = parameters(w) else { return w }
+        /// Las combinaciones de series que caben en el trabajo de la original, de más a menos.
+        func options(_ sizes: [Int], from fewest: Int, make: (Int, Double) -> StructuredWorkout) -> [StructuredWorkout] {
+            guard n.count >= 2 else { return [] }
+            let work = n[0] * n[1]
+            var all: [(reps: Int, size: Int)] = []
+            for size in [n[1]] + sizes.filter({ $0 < n[1] }) where fewest * size <= work {
+                for reps in fewest...(work / size) { all.append((reps, size)) }
+            }
+            all.sort { ($0.reps * $0.size, $0.size) > ($1.reps * $1.size, $1.size) }
+            return all.map { make($0.reps, Double($0.size)) }
+        }
+        let list: [StructuredWorkout]
+        switch w.kind {
+        case .intervals: list = options([800, 600, 400], from: 3) { intervals(reps: $0, meters: $1, p) }
+        case .threshold: list = options([2000, 1600, 1200, 1000], from: 2) { threshold(reps: $0, meters: $1, p) }
+        case .racePace: list = options([3000, 2000, 1000], from: 2) { racePace(reps: $0, meters: $1, p) }
+        case .repetitions: list = options([200], from: 4) { repetitions(reps: $0, meters: $1, p) }
+        case .hills: list = options([], from: 4) { hills(reps: $0, seconds: $1, p) }
+        case .fartlek: list = n.count < 3 ? [] : stride(from: n[0], through: 4, by: -1).map { fartlek(reps: $0, on: Double(n[1]), off: Double(n[2]), p) }
+        case .tempo: list = [20, 15, 10].filter { $0 < n[0] }.map { tempo(minutes: Double($0), p) }
+        case .marathonPace: list = stride(from: n[0] / 1000 * 1000, through: 4000, by: -1000).map { marathonPace(meters: Double($0), p) }
+        default: return w
+        }
+        return list.first { $0.estimatedMeters <= limit } ?? strides(totalMeters: limit, p)
+    }
+
+    /// Un rodaje con seis progresiones que, con ellas, sume unos `total` metros.
+    static func strides(totalMeters total: Double, _ p: PaceSet) -> StructuredWorkout {
+        let extra = strides(meters: 0, reps: 6, p).estimatedMeters
+        return strides(meters: max(2000, ((total - extra) / 500).rounded() * 500), reps: 6, p)
+    }
 }

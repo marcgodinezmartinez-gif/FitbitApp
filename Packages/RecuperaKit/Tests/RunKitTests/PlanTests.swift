@@ -154,4 +154,85 @@ import Testing
         todays.date = today
         #expect(PlanBuilder.status(of: todays, runs: [], today: today) == .today)
     }
+
+    /// Con cualquier carrera, volumen y número de días: la tirada larga es siempre la sesión más larga y no sube más de un 10 %, las series
+    /// no se comen la semana y las de descarga y afinamiento bajan de verdad.
+    @Test(arguments: [5000.0, 10_000, 21_097.5, 42_195]) func weeksFitYourKm(meters: Double) {
+        for km in [15.0, 20, 30, 45, 70] {
+            let h = history(weeklyKm: km, longestKm: max(6, km / 3))
+            for days in 3...PlanBuilder.maxDays(history: h, today: today) {
+                for weeks in [4, 10, 18] {
+                    let race = GoalRace(name: "", date: today.adding(days: weeks * 7 + 4).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: meters)
+                    let plan = PlanBuilder.build(goal: race, vdot: 42, history: h, today: today, utcOffsetSeconds: 0, daysPerWeek: days, longRunWeekday: 7)
+                    var longest = h.summaries.map(\.distanceM).max() ?? 0, full = 0.0, top = 0.0
+                    for week in plan.weeks where week.phase != .race {
+                        let text: Comment = "\(Int(meters)) m, \(Int(km)) km, \(days) días, \(weeks) semanas, semana \(week.index)"
+                        guard let long = week.sessions.first(where: { $0.workout.kind == .long })?.workout.estimatedMeters else { continue }
+                        #expect(week.sessions.allSatisfy { $0.workout.kind == .long || $0.workout.estimatedMeters < long }, text)
+                        #expect(long <= longest * 1.1 + 1, text)
+                        longest = max(longest, long)
+                        // La primera va a medias: lo de antes de hoy no sale.
+                        if week.index == 1, week.start < today { continue }
+                        let hard = week.sessions.filter { $0.workout.kind.isQuality }.reduce(0) { $0 + $1.workout.estimatedMeters } / 1000
+                        #expect(hard <= week.plannedKm * 0.55, text)
+                        #expect(week.plannedKm <= week.targetKm * 1.15 + 1, text)
+                        if week.phase == .taper {
+                            #expect(top == 0 || week.plannedKm <= top * 0.85, text)
+                        } else if week.isCutback {
+                            #expect(week.plannedKm <= full * 0.9, text)
+                        } else {
+                            full = week.plannedKm
+                            top = max(top, full)
+                        }
+                    }
+                    #expect(!plan.isLopsided(today: today))
+                }
+            }
+        }
+    }
+
+    /// Con 30 km por semana, una media llega a tiradas de 17 km; con 40, un maratón se queda corto y se dice.
+    @Test func longRunsReachWhatTheRaceNeedsOrItSaysSo() throws {
+        func plan(_ meters: Double, km: Double, weeks: Int, days: Int) -> TrainingPlan {
+            let race = GoalRace(name: "", date: today.adding(days: weeks * 7 + 4).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: meters)
+            return PlanBuilder.build(goal: race, vdot: 42, history: history(weeklyKm: km, longestKm: km / 3), today: today,
+                                     utcOffsetSeconds: 0, daysPerWeek: days, longRunWeekday: 7)
+        }
+        let half = plan(21_097.5, km: 30, weeks: 12, days: 4)
+        #expect(try #require(half.longestLongKm) >= 16 && half.shortfall(today: today) == nil)
+        let marathon = plan(42_195, km: 40, weeks: 16, days: 5), short = try #require(marathon.shortfall(today: today))
+        #expect(short.longestKm < 26 && short.wantedKm == 29)
+        #expect(plan(42_195, km: 70, weeks: 20, days: 6).shortfall(today: today) == nil)
+        // En un 5K o un 10K basta con cubrir la distancia.
+        #expect(plan(5000, km: 12, weeks: 4, days: 3).shortfall(today: today) == nil && plan(10_000, km: 30, weeks: 6, days: 4).shortfall(today: today) == nil)
+        #expect(plan(10_000, km: 15, weeks: 4, days: 3).shortfall(today: today)?.wantedKm == 12)
+        // Pasada la última tirada larga, ya no hay nada que avisar.
+        #expect(marathon.shortfall(today: LocalDate(marathon.goal.date, utcOffsetSeconds: 0).adding(days: -3)) == nil)
+    }
+
+    /// Un plan de la versión anterior, con unas series de 13 km y una tirada de 11: se propone rehacerlo.
+    @Test func oldPlansWithHugeIntervalsAreFlagged() {
+        let p = PaceSet(vdot: 42), monday = LocalDate(year: 2026, month: 9, day: 28)
+        let sessions = [PlannedSession(date: monday.adding(days: 1), workout: WorkoutLibrary.intervals(reps: 6, meters: 1000, p)),
+                        PlannedSession(date: monday.adding(days: 6), workout: WorkoutLibrary.long(meters: 11_000, p))]
+        let race = GoalRace(name: "", date: monday.adding(days: 20).startDate(utcOffsetSeconds: 0), distanceM: 10_000)
+        let plan = TrainingPlan(goal: race, createdAt: Date(), daysPerWeek: 4, longRunWeekday: 7, vdot: 42,
+                                weeks: [PlanWeek(index: 1, start: monday, phase: .build, targetKm: 30, isCutback: false, sessions: sessions)])
+        #expect(plan.isLopsided(today: today) && !plan.isLopsided(today: monday.adding(days: 7)))
+    }
+
+    @Test func workoutsShrinkToFit() {
+        let p = PaceSet(vdot: 42)
+        let whole = WorkoutLibrary.intervals(reps: 6, meters: 1000, p)
+        #expect(WorkoutLibrary.fitted(whole, meters: 20_000, p) == whole)
+        #expect(WorkoutLibrary.fitted(whole, meters: 9000, p).title == "4 × 800 m a ritmo I")
+        #expect(WorkoutLibrary.fitted(WorkoutLibrary.racePace(reps: 3, meters: 4000, p), meters: 10_000, p).title == "2 × 3 km a ritmo de carrera")
+        #expect(WorkoutLibrary.fitted(WorkoutLibrary.marathonPace(meters: 16_000, p), meters: 11_500, p).title == "8 km a ritmo de maratón")
+        // Si no cabe nada con calentamiento, un rodaje con progresiones, que tampoco se pasa.
+        let easy = WorkoutLibrary.fitted(whole, meters: 5000, p)
+        #expect(easy.kind == .strides && easy.estimatedMeters <= 5300)
+        // Los días que caben: ni 6 con 15 km ni solo 3 con 45.
+        #expect(PlanBuilder.maxDays(history: history(weeklyKm: 15, longestKm: 6), today: today) == 3)
+        #expect(PlanBuilder.maxDays(history: history(weeklyKm: 45, longestKm: 15), today: today) == 6)
+    }
 }

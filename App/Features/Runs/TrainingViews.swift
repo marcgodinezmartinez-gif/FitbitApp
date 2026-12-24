@@ -430,8 +430,10 @@ struct TrainingCard: View {
                     }
                     .buttonStyle(.plain)
                 }
-                if runs.isPlanOutdated {
-                    OutdatedPlanNotice { settingUp = true }
+                if let reason = runs.rebuildReason {
+                    RebuildPlanNotice(reason: reason) { settingUp = true }
+                } else {
+                    PlanShortfallNotice(plan: plan, today: runs.today)
                 }
                 NavigationLink {
                     PlanView()
@@ -467,14 +469,32 @@ struct TrainingCard: View {
     }
 }
 
-/// La carrera ha cambiado de día o de distancia: el plan sigue apuntando a la de antes.
-struct OutdatedPlanNotice: View {
+/// Con tus km y las semanas que quedan, el plan no llega a la tirada larga que pide la carrera.
+struct PlanShortfallNotice: View {
+    let plan: TrainingPlan
+    let today: LocalDate
+
+    var body: some View {
+        if let s = plan.shortfall(today: today) {
+            Label {
+                Text("Con los km que corres ahora y las semanas que quedan, tu tirada más larga será de \(RunFormat.distance(s.longestKm * 1000)), y para esta carrera conviene llegar a unos \(Int(s.wantedKm)) km. Subir más deprisa sería arriesgado: si puedes, date más semanas o prepara antes una más corta.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.recoveryMedium)
+            }
+        }
+    }
+}
+
+/// La carrera ha cambiado o las semanas del plan son demasiado para tus km.
+struct RebuildPlanNotice: View {
+    let reason: String
     let rebuild: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label {
-                Text("Has cambiado la carrera desde que hiciste el plan: rehazlo para que apunte a la nueva.")
+                Text(reason)
                     .font(.subheadline).fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.arrow.circlepath").foregroundStyle(Palette.recoveryMedium)
@@ -527,6 +547,7 @@ struct PlanSetupSheet: View {
 
     var body: some View {
         let ready = model.runs.canBuildPlan
+        let most = model.runs.maxPlanDays
         NavigationStack {
             Form {
                 if !ready {
@@ -537,7 +558,11 @@ struct PlanSetupSheet: View {
                     }
                 }
                 Section {
-                    Stepper("Días de carrera a la semana: \(days)", value: $days, in: 3...6)
+                    if most > 3 {
+                        Stepper("Días de carrera a la semana: \(days)", value: $days, in: 3...most)
+                    } else {
+                        LabeledContent("Días de carrera a la semana", value: "3")
+                    }
                     Picker("Tirada larga", selection: $longDay) {
                         // 28/9/2026 fue lunes: de ahí, los siete días.
                         ForEach(1...7, id: \.self) { d in
@@ -545,7 +570,8 @@ struct PlanSetupSheet: View {
                         }
                     }
                 } footer: {
-                    Text("El plan parte de lo que has corrido las últimas 4 semanas: sube el volumen poco a poco, con una semana de descarga cada cuatro, y la tirada larga nunca crece más de un 10 % sobre la más larga reciente. Las sesiones de calidad usan tus ritmos del VDOT.")
+                    Text("El plan parte de lo que has corrido las últimas 4 semanas: sube el volumen poco a poco, con una semana de descarga cada cuatro, y la tirada larga nunca crece más de un 10 % sobre la más larga reciente. Las sesiones de calidad usan tus ritmos del VDOT y nunca son más largas que la tirada."
+                        + (most < 6 ? " Con los km que corres ahora caben hasta \(most) días: con más, los rodajes serían demasiado cortos." : ""))
                 }
             }
             .navigationTitle("Tu plan")
@@ -566,6 +592,7 @@ struct PlanSetupSheet: View {
                     days = plan.daysPerWeek
                     longDay = plan.longRunWeekday
                 }
+                days = min(days, most)
             }
         }
         .presentationDetents([.medium])
@@ -588,7 +615,11 @@ struct PlanView: View {
                     LabeledContent("Carrera", value: plan.goal.name.isEmpty ? RunFormat.distance(plan.goal.distanceM) : plan.goal.name)
                     LabeledContent("Fecha", value: plan.goal.date.formatted(.dateTime.day().month(.wide).year()))
                     LabeledContent("Sesiones por semana", value: "\(plan.daysPerWeek)")
-                    if runs.isPlanOutdated { OutdatedPlanNotice { settingUp = true } }
+                    if let reason = runs.rebuildReason {
+                        RebuildPlanNotice(reason: reason) { settingUp = true }
+                    } else {
+                        PlanShortfallNotice(plan: plan, today: runs.today)
+                    }
                     if let message { Text(message).font(.footnote) }
                 }
                 ForEach(plan.weeks) { week in

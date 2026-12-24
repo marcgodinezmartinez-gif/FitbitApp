@@ -247,10 +247,13 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 **Cómo se construye el plan:**
 
-- Hasta 24 semanas, de la actual a la de la carrera (si falta más, empieza más tarde), con 3 a 6 días por semana y el día de la tirada larga que elijas.
+- Hasta 24 semanas, de la actual a la de la carrera (si falta más, empieza más tarde), con 3 a 6 días por semana y el día de la tirada larga que elijas. Con menos de 28 km por semana caben menos de 6 (unos 5 km por salida: con 20 km, 4 días): con más, los rodajes serían demasiado cortos o el volumen subiría de golpe.
 - Parte de tu volumen de las últimas 4 semanas: +5 % la primera, +8 % por semana después, una semana de descarga (−20 %) cada cuatro y un techo según la distancia (p. ej. 10K: ×1,25 y al menos 32 km).
 - Fases: base (40 %), desarrollo (40 %), específica (20 %), afinamiento (una semana; dos para el maratón) y semana de la carrera.
-- Tirada larga: un 28–35 % del volumen, con techo por distancia (14, 18, 21 y 32 km) y **sin subir nunca más de un 10 %** sobre la más larga reciente (§6).
+- **Tirada larga, siempre la sesión más larga de la semana:** un 28–35 % del volumen o, si la carrera pide más, lo que toque para llegar a 8 km (5K), 12 (10K), 17 (media) o 29 (maratón) al acabar la fase específica, hasta el 45 % de la semana. Con techo por distancia (14, 18, 21 y 32 km) y **sin subir nunca más de un 10 %** sobre la más larga reciente (§6).
+- **Si no se llega, se dice** (`shortfall`): cuando la más larga del plan no llega ni al 90 % de esos km ni a la distancia de la carrera, el plan avisa de hasta dónde llega y de cuánto convendría. Pasa, por ejemplo, con un maratón partiendo de 40 km por semana (25 km de 29).
+- **Series a la medida de tus km** (`WorkoutLibrary.fitted`): cada sesión de calidad, con su calentamiento, ocupa como mucho un cuarto de la semana (el 30 % si solo hay una) y menos que la tirada larga. Se quitan series y, si ni así, se acortan: con 37 km por semana, los 6 × 1 km se quedan en 4 × 800 m. Con muy pocos km hay una sola sesión de calidad o un rodaje con progresiones.
+- **La descarga descarga:** un 20 % menos que lo que sumó de verdad la semana anterior, también en las series (un tercio menos). El afinamiento baja igual, desde lo que suma la semana mayor.
 - Calidad según fase y distancia: cuestas, fartlek y tempo en la base; series a ritmo I y umbral en desarrollo; repeticiones, ritmo de carrera y ritmo M en la específica; tramos cortos a ritmo en el afinamiento. Se alargan semana a semana.
 - **Los días antes de la carrera**, caiga en el día de la semana que caiga: sin tirada larga en los cinco últimos (un rodaje de 8 km como mucho), nada dos días antes, un trote de 20 min la víspera y, ese día, solo la carrera.
 - Hace falta saber tu VDOT (alguna carrera reciente con FC o una marca de 3 km o más). Si no se sabe, lo dice y no crea nada.

@@ -96,6 +96,30 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
             || abs(goal.distanceM - self.goal.distanceM) > 1
     }
 
+    /// Tirada larga más larga del plan (km), si la hay.
+    public var longestLongKm: Double? {
+        sessions.filter { $0.workout.kind == .long }.map { $0.workout.estimatedMeters / 1000 }.max()
+    }
+
+    /// Si con tus km y las semanas que quedan el plan no llega a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia
+    /// de la carrera): hasta cuánto llega y cuánto conviene. No se mira cuando ya no queda ninguna.
+    public func shortfall(today: LocalDate) -> (longestKm: Double, wantedKm: Double)? {
+        let wanted = PlanBuilder.wantedLong(goal.standardDistance)
+        guard sessions.contains(where: { $0.date >= today && $0.workout.kind == .long }), let longest = longestLongKm,
+              longest < min(0.9 * wanted, goal.distanceM / 1000)
+        else { return nil }
+        return (longest, wanted)
+    }
+
+    /// Si a alguna semana que queda le tocan unas series más largas que su tirada larga. Pasaba en los planes con pocos km hechos con la
+    /// versión anterior: hay que rehacerlos.
+    public func isLopsided(today: LocalDate) -> Bool {
+        weeks.contains { week in
+            guard week.start.adding(days: 7) > today, let long = week.sessions.first(where: { $0.workout.kind == .long }) else { return false }
+            return week.sessions.contains { $0.workout.kind.isQuality && $0.workout.kind != .race && $0.workout.estimatedMeters > long.workout.estimatedMeters }
+        }
+    }
+
     /// Próxima sesión desde hoy (incluida).
     public func next(from today: LocalDate) -> PlannedSession? { sessions.filter { $0.date >= today }.min { $0.date < $1.date } }
 }
@@ -131,6 +155,16 @@ public enum PlanBuilder {
         }
     }
 
+    /// La tirada larga a la que conviene llegar para esa carrera (km).
+    static func wantedLong(_ d: RaceDistance) -> Double {
+        switch d {
+        case .k5: return 8
+        case .k10: return 12
+        case .half: return 17
+        default: return 29
+        }
+    }
+
     static func growth(_ d: RaceDistance) -> Double {
         switch d {
         case .k5: return 1.2
@@ -150,9 +184,20 @@ public enum PlanBuilder {
         }
     }
 
+    /// Lo que corres por semana: la media de las 4 últimas semanas completas (la de hoy va a medias), y 10 km como poco.
+    static func currentKm(_ history: RunHistory, today: LocalDate) -> Double {
+        let recent = history.weeks(count: 5, today: today).dropLast().map { $0.distanceM / 1000 }
+        return max(10, recent.reduce(0, +) / Double(max(1, recent.count)))
+    }
+
+    /// Los días por semana que dan de sí tus km (unos 5 por salida): con más, los rodajes serían de 3 km o el volumen subiría de golpe.
+    public static func maxDays(history: RunHistory, today: LocalDate) -> Int {
+        min(6, max(3, Int((currentKm(history, today: today) / 5).rounded())))
+    }
+
     public static func build(goal: GoalRace, vdot: Double, history: RunHistory, today: LocalDate, utcOffsetSeconds: Int,
                              daysPerWeek: Int, longRunWeekday: Int, createdAt: Date = Date()) -> TrainingPlan {
-        let days = min(6, max(3, daysPerWeek))
+        let days = min(maxDays(history: history, today: today), max(3, daysPerWeek))
         let d = goal.standardDistance
         let raceDay = LocalDate(goal.date, utcOffsetSeconds: utcOffsetSeconds)
         let racePace = goal.target.map { $0 / goal.distanceM * 1000 }
@@ -171,9 +216,8 @@ public enum PlanBuilder {
         let taper = min(max(0, count - 1), d == .marathon ? 2 : 1)
         let buildWeeks = max(0, count - 1 - taper)
 
-        // Punto de partida: tu volumen de las 4 últimas semanas completas (la de hoy va a medias) y tu tirada más larga del mes.
-        let recent = history.weeks(count: 5, today: today).dropLast().map { $0.distanceM / 1000 }
-        let current = max(10, recent.reduce(0, +) / Double(max(1, recent.count)))
+        // Punto de partida: tu volumen y tu tirada más larga del mes.
+        let current = currentKm(history, today: today)
         let longest30 = max(5, (history.summaries.filter { today.days(since: $0.date) <= 30 }.map(\.distanceM).max() ?? 5000) / 1000)
         let peak = min(max(current * growth(d), minPeak(d)), current * 1.8, Double(days) * 14)
 
@@ -203,6 +247,9 @@ public enum PlanBuilder {
 
         var weeks: [PlanWeek] = []
         var longSoFar = longest30
+        // Lo que suman de verdad la última semana entera y la mayor: con pocos días y muchos km, no todo el volumen cabe, y la descarga y el
+        // afinamiento tienen que bajar de ahí.
+        var lastPlanned = Double.infinity, topPlanned = 0.0
         for w in 0..<count {
             let start = firstMonday.adding(days: 7 * w)
             let isRaceWeek = w == count - 1
@@ -211,29 +258,66 @@ public enum PlanBuilder {
                 let f = Double(w) / Double(max(1, buildWeeks))
                 phase = f < 0.4 ? .base : (f < 0.8 ? .build : .peak)
             }
-            let target = volumes[w]
+            var target = volumes[w]
+            if cutbacks[w] { target = min(target, lastPlanned * 0.8) } else if w >= buildWeeks, topPlanned > 0 { target *= min(1, topPlanned / top) }
             let k = weeks.filter { $0.phase == phase }.count   // semana dentro de la fase
-            let (q1, q2) = quality(d, phase: phase, k: k, p: p, goal: goal)
             var sessions: [PlannedSession] = []
             let slots = offsets(days: days)
-            let qualityKm = [q1, days >= 4 ? q2 : nil].compactMap { $0?.estimatedMeters }.reduce(0, +) / 1000
-            let easyCount = slots.filter { $0.kind == "easy" }.count
+            let minEasy = target < 20 ? 3.0 : 4
 
-            // Tirada larga: una parte del volumen, con techo por distancia y sin subir más de un 10 % sobre la más larga reciente.
+            // Tirada larga, la sesión más larga de la semana: una parte del volumen o, si la carrera pide más, lo que toque para llegar a
+            // `wantedLong` al acabar la fase específica (hasta el 45 % de la semana). Con techo por distancia y sin subir más de un 10 %
+            // sobre la más larga reciente.
             let share = days == 3 ? 0.35 : (days == 4 ? 0.3 : 0.28)
+            let ramp = longest30 + (wantedLong(d) - longest30) * Double(w + 1) / Double(max(1, buildWeeks))
             var longCap = min(maxLong(d), longSoFar * 1.1)
             if cutbacks[w] || phase == .taper { longCap = min(longCap, longSoFar * 0.8) }
-            var longKm = min(longCap, max(6, target * share))
+            var longKm = min(longCap, max(6, target * share, min(ramp, target * 0.45)))
+
+            // Series que quepan en tus km: cada sesión, como mucho un cuarto de la semana (el 30 % si solo hay una) y siempre más corta que
+            // la tirada larga. Con pocos km solo hay una; en las semanas de descarga, además, un tercio menos.
+            var (q1, q2) = quality(d, phase: phase, k: k, p: p, goal: goal)
+            var easyCount = slots.filter { $0.kind == "easy" }.count
+            if days < 4 || isRaceWeek {
+                q2 = nil
+            } else if (target - longKm - minEasy * Double(easyCount)) / 2 < 4.5 {
+                q2 = nil
+                easyCount += 1
+            }
+            let qualityCount = q2 == nil ? 1.0 : 2
+            let room = (target - longKm - minEasy * Double(easyCount)) / qualityCount
+            let limit = isRaceWeek ? target * 0.35
+                : min(max(room, min(6, target * 0.22)), target * (qualityCount == 1 ? 0.3 : 0.25), longKm * 0.9)
+            func fit(_ w: StructuredWorkout?, cut: Bool) -> StructuredWorkout? {
+                w.map { WorkoutLibrary.fitted(cut ? WorkoutLibrary.shortened($0, p) ?? $0 : $0, meters: limit * 1000, p) }
+            }
+            q1 = fit(q1, cut: cutbacks[w])
+            q2 = fit(q2, cut: cutbacks[w])
+            let qualityKm = [q1, q2].compactMap { $0?.estimatedMeters }.reduce(0, +) / 1000
+
+            // En descarga y afinamiento, si no quedan km para todos los rodajes, sobra alguno: mejor un día de descanso que trotar 3 km.
+            let spare = cutbacks[w] || w >= buildWeeks ? max(0, easyCount - max(1, Int((target - longKm - qualityKm) / minEasy + 0.25))) : 0
+            easyCount -= spare
+            var toSkip = spare
+
             // Los rodajes, como mucho el 80 % de la tirada larga: si el resto del volumen no cabe, la tirada crece hasta su techo
             // (y si aun así no cabe, la semana se queda algo por debajo).
             let easyShare = 0.8
             if easyCount > 0, (target - longKm - qualityKm) / Double(easyCount) > easyShare * longKm {
                 longKm = min(longCap, max(longKm, (target - qualityKm) / (1 + easyShare * Double(easyCount))))
             }
-            longKm = (longKm * 2).rounded() / 2
+            longKm = min((longKm * 2).rounded(), (longCap * 2).rounded(.down)) / 2
             if !cutbacks[w] && phase != .taper && !isRaceWeek { longSoFar = max(longSoFar, longKm) }
-            let easyKm = max(4, (min((target - longKm - qualityKm) / Double(max(1, easyCount)), easyShare * longKm) * 2).rounded() / 2)
+            let easyKm = max(minEasy, (min((target - longKm - qualityKm) / Double(max(1, easyCount)), easyShare * longKm) * 2).rounded() / 2)
+            if w < buildWeeks, !cutbacks[w] {
+                lastPlanned = longKm + qualityKm + easyKm * Double(easyCount)
+                topPlanned = max(topPlanned, lastPlanned)
+            }
             for slot in slots {
+                if slot.kind == "easy", toSkip > 0 {
+                    toSkip -= 1
+                    continue
+                }
                 let weekday = ((longRunWeekday - 1 + slot.offset) % 7 + 7) % 7
                 let date = start.adding(days: weekday)
                 if date < today { continue }
@@ -242,13 +326,13 @@ public enum PlanBuilder {
                 switch slot.kind {
                 case "long":
                     workout = isRaceWeek ? nil : (phase == .peak && d == .marathon && k >= 1
-                        ? WorkoutLibrary.long(meters: longKm * 1000, finishAtMarathonPace: min(10, 4 + 2 * Double(k)) * 1000, p)
+                        ? WorkoutLibrary.long(meters: longKm * 1000, finishAtMarathonPace: min(10, 4 + 2 * Double(k), (longKm * 0.4).rounded(.down)) * 1000, p)
                         : WorkoutLibrary.long(meters: longKm * 1000, p))
                 case "q1": workout = q1
-                case "q2": workout = days >= 4 ? q2 : nil
+                case "q2" where q2 != nil || days < 4 || isRaceWeek: workout = q2
                 default:
                     workout = phase == .base && slot.offset == -1 && days >= 5
-                        ? WorkoutLibrary.strides(meters: easyKm * 1000, reps: 6, p)
+                        ? WorkoutLibrary.strides(totalMeters: easyKm * 1000, p)
                         : WorkoutLibrary.easy(meters: (isRaceWeek ? min(easyKm, 6) : easyKm) * 1000, p)
                 }
                 // Los días antes de la carrera, que si es en lunes o martes caen en la semana anterior: la víspera, un trote corto; dos

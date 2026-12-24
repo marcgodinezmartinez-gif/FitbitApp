@@ -12,9 +12,16 @@ import Testing
         GoalRace(name: "10K", date: raceDay.startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: 10_000, utcOffsetSeconds: 0)
     }
 
+    /// Con unos 40 km por semana: con muy pocos, el plan no lleva sesiones a ritmo de carrera.
     func plan(for race: GoalRace) -> TrainingPlan {
-        PlanBuilder.build(goal: race, vdot: 45, history: RunHistory(summaries: []), today: today.adding(days: -30), utcOffsetSeconds: 0,
-                          daysPerWeek: 4, longRunWeekday: 7)
+        let start = today.adding(days: -30)
+        let runs = (1...35).filter { $0 % 7 < 4 }.map { k in
+            RunSummary(id: "r\(k)", start: start.adding(days: -k).startDate(utcOffsetSeconds: 0).addingTimeInterval(8 * 3600), utcOffsetSeconds: 0,
+                       kind: .running, name: "Carrera", distanceM: 10_000, movingS: 3300, elapsedS: 3300, bestEfforts: [:], paceCurve: [],
+                       powerCurve: [], sources: [.appleHealth], signature: "")
+        }
+        return PlanBuilder.build(goal: race, vdot: 45, history: RunHistory(summaries: runs), today: start, utcOffsetSeconds: 0,
+                                 daysPerWeek: 4, longRunWeekday: 7)
     }
 
     /// Como queda al mandar las dos próximas semanas y la estrategia.
