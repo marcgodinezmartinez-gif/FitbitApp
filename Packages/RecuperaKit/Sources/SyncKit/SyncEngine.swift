@@ -73,6 +73,8 @@ public actor SyncEngine {
     /// Tras el último cálculo faltaba la noche de hoy (o sus vitales), se siga esperando o no.
     private var isNightMissing = false
     private var inFlight: (reason: SyncReason, task: Task<SyncReport, Never>)?
+    /// La que está en marcha ya ha preguntado por el sueño: lo que llegue a Google desde entonces no lo trae.
+    private var nightAsked = false
     /// La importación del historial en marcha: solo una a la vez, porque leen y guardan el mismo estado.
     var historyRun: Task<HistoryImportState, Never>?
     /// Se están borrando los datos: hasta `reopen` no empieza nada.
@@ -98,11 +100,19 @@ public actor SyncEngine {
     public func sync(_ reason: SyncReason, backfillDays: Int = 90, progress: ImportProgressHandler? = nil,
                      step: SyncStepHandler? = nil) async -> SyncReport {
         if let running = inFlight {
+            let late = nightAsked
             let r = await finish(running.task)
             guard !r.google.cut, !r.apple.cut, !Task.isCancelled else { return r }
-            // La que estaba en marcha no traía lo que se pide: la primera importación, o el reloj si has conectado Salud después.
+            // La que estaba en marcha no traía lo que se pide: la primera importación, los siete días que se repasan cada noche, o el reloj si
+            // has conectado Salud después.
             if reason == .backfill, running.reason != .backfill {
                 return await sync(reason, backfillDays: backfillDays, progress: progress, step: step)
+            }
+            if reason == .nightly, running.reason != .nightly, running.reason != .backfill { return await sync(reason, step: step) }
+            // Vuelves de Google Health a por tu noche, y la que estaba en marcha ya había preguntado por ella antes de que llegara.
+            if late, isNightMissing, reason != .healthKitDelivery, r.google.ok, !r.google.skipped {
+                lastGoogleRun = nil
+                return await sync(reason == .backfill ? .open : reason, step: step)
             }
             return r.apple.skipped && readsAppleHealth ? await sync(.healthKitDelivery, step: step) : r
         }
@@ -110,6 +120,7 @@ public actor SyncEngine {
             let cut = SourceResult(ok: false, records: 0, error: nil, skipped: true, cut: true)
             return SyncReport(google: cut, apple: cut, output: nil, newWatchWorkoutIDs: [], notifications: [], snapshot: nil)
         }
+        nightAsked = false
         let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress, step: reason == .backfill ? nil : step) }
         inFlight = (reason, task)
         return await finish(task)
@@ -153,7 +164,8 @@ public actor SyncEngine {
         async let googleResult: SourceResult = googleDue
             ? runGoogle(settings: settings, reason: reason, backfillDays: backfillDays, progress: progress, step: step) : .skippedResult
         let (a, g) = await (appleResult, googleResult)
-        if googleDue { lastGoogleRun = start }
+        // Si la han cortado a medias, la siguiente vuelve a preguntar sin esperar.
+        if googleDue, !g.cut { lastGoogleRun = start }
 
         var output: MetricsOutput?
         var outside: (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) = ([], nil)
@@ -316,13 +328,14 @@ public actor SyncEngine {
         let night = try? db.nightMark()
         let off = utcOffset()
         let lastSynced = try? db.syncedUntil("google")
+        let oldest = start.addingTimeInterval(-Double(backfillDays) * 86_400)
+        // Siempre se llega hasta la última que fue bien, con margen: lo de en medio no se volvería a pedir nunca.
+        let since = lastSynced.map { max($0.addingTimeInterval(-48 * 3600), oldest) } ?? oldest
         let from: Date
         switch reason {
-        case .backfill: from = start.addingTimeInterval(-Double(backfillDays) * 86_400)
-        case .nightly: from = start.addingTimeInterval(-7 * 86_400)
-        default:
-            let recent = start.addingTimeInterval(-48 * 3600)
-            from = min(recent, lastSynced.map { max($0.addingTimeInterval(-48 * 3600), start.addingTimeInterval(-Double(backfillDays) * 86_400)) } ?? start.addingTimeInterval(-Double(backfillDays) * 86_400))
+        case .backfill: from = oldest
+        case .nightly: from = min(start.addingTimeInterval(-7 * 86_400), since)
+        default: from = min(start.addingTimeInterval(-48 * 3600), since)
         }
         googleWarnings = []
         let skippedBefore = await google.skippedPoints
@@ -450,18 +463,27 @@ public actor SyncEngine {
 
     /// Lo que hace falta para tu recuperación: cuándo envió datos la pulsera, el sueño y los vitales de la noche.
     func importGoogleNight(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, devices readDevices: Bool = true) async throws -> NightImport {
-        if readDevices, let devices = try? await g.pairedDevices() {
-            let tracker = devices.first { $0.deviceType == "TRACKER" } ?? devices.first
-            try db.updateConnection {
-                $0.deviceLastSyncAt = GoogleTime.date(tracker?.lastSyncTime) ?? $0.deviceLastSyncAt
-                $0.deviceBattery = tracker?.batteryLevel ?? $0.deviceBattery
-                $0.deviceName = tracker?.deviceVersion ?? $0.deviceName
+        if readDevices {
+            // Si falla solo esto, se sigue. Sin conexión no: lo demás tampoco llegaría, y se tardaría el triple en decirlo.
+            let devices: [PairedDevice]?
+            do { devices = try await g.pairedDevices() } catch let e as HealthAPIError where e.isNetwork { throw e } catch { devices = nil }
+            if let devices {
+                let tracker = devices.first { $0.deviceType == "TRACKER" } ?? devices.first
+                try db.updateConnection {
+                    $0.deviceLastSyncAt = GoogleTime.date(tracker?.lastSyncTime) ?? $0.deviceLastSyncAt
+                    $0.deviceBattery = tracker?.batteryLevel ?? $0.deviceBattery
+                    $0.deviceName = tracker?.deviceVersion ?? $0.deviceName
+                }
             }
+            // Lo siguiente que se pregunta es el sueño. (El historial, que pide noches antiguas, no pasa por aquí.)
+            nightAsked = true
         }
 
         let sleepFilter = HealthFilter.make(.sleep, from: from, to: to.addingTimeInterval(3600), utcOffsetSeconds: off)
         let sleepPoints: [APIDataPoint]
-        do { sleepPoints = try await g.reconcile(.sleep, filter: sleepFilter) } catch { sleepPoints = try await g.list(.sleep, filter: sleepFilter) }
+        do { sleepPoints = try await g.reconcile(.sleep, filter: sleepFilter) } catch let e as HealthAPIError where e.isNetwork { throw e } catch {
+            sleepPoints = try await g.list(.sleep, filter: sleepFilter)
+        }
         let sleeps = GoogleMapping.sleepSessions(sleepPoints)
         try db.upsertSleepSessions(sleeps, now: now())
 

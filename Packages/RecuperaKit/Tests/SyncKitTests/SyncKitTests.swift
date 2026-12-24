@@ -301,14 +301,18 @@ final class OrderedTransport: HTTPTransport, @unchecked Sendable {
     private var log: [String] = []
     let responses: [String: String]
     let statuses: [String: Int]
-    /// Se llama al llegar a la petición que acaba así.
+    /// Se llama al llegar a la petición que acaba así, que se queda esperando: todas, o solo la primera (`stopOnce`).
     let stopAt: String?
+    let stopOnce: Bool
     let reached: AsyncStream<Void>.Continuation?
+    private var stopped = false
 
-    init(_ responses: [String: String], statuses: [String: Int] = [:], stopAt: String? = nil, reached: AsyncStream<Void>.Continuation? = nil) {
+    init(_ responses: [String: String], statuses: [String: Int] = [:], stopAt: String? = nil, stopOnce: Bool = false,
+         reached: AsyncStream<Void>.Continuation? = nil) {
         self.responses = responses
         self.statuses = statuses
         self.stopAt = stopAt
+        self.stopOnce = stopOnce
         self.reached = reached
     }
 
@@ -317,7 +321,7 @@ final class OrderedTransport: HTTPTransport, @unchecked Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let path = request.url!.path.replacingOccurrences(of: "/v4/users/me/", with: "")
         lock.withLock { log.append(path) }
-        if let stopAt, path.hasSuffix(stopAt) {
+        if let stopAt, path.hasSuffix(stopAt), lock.withLock({ defer { stopped = true }; return !(stopOnce && stopped) }) {
             reached?.yield()
             try? await Task.sleep(for: .seconds(20))
         }
@@ -434,7 +438,7 @@ actor StepLog {
     /// Al cortarla no sale ni una petición más, no se da por completa y lo que ya había llegado se queda.
     @Test func stoppingStopsAskingGoogle() async throws {
         let (reached, signal) = AsyncStream<Void>.makeStream()
-        let transport = OrderedTransport(Self.responses, stopAt: "steps/dataPoints:rollUp", reached: signal)
+        let transport = OrderedTransport(Self.responses, stopAt: "steps/dataPoints:rollUp", stopOnce: true, reached: signal)
         let (engine, db) = try engine(transport)
         let running = Task { await engine.sync(.open) }
         for await _ in reached { break }
@@ -444,6 +448,10 @@ actor StepLog {
         #expect(try db.syncedUntil("google") == lastSync && db.connection().lastError == nil)
         #expect(report.output?.current?.recovery.score != nil)
         #expect(try db.recentSyncLog().first { $0.source == "google_health" }?.error == "Cortada antes de terminar")
+        // Una cortada no cuenta como hecha: la siguiente pregunta otra vez y trae lo que faltaba, sin esperar al minuto.
+        let again = await engine.sync(.open)
+        #expect(!again.google.skipped && again.google.ok)
+        #expect(try db.syncedUntil("google") == now)
     }
 
     /// Un entreno nuevo del reloj se ve sin esperar a Google.
@@ -989,6 +997,55 @@ struct GatedWatch: AppleHealthProvider {
 @Suite struct JoinedSyncTests {
     let now = ISO8601DateFormatter().date(from: "2026-09-29T19:00:00Z")!
 
+    /// Vuelves de Google Health y la sincronización de antes, que ya había preguntado por tu noche, sigue con lo demás: se pregunta otra vez.
+    @Test func comingBackForTheNightAsksForItAgain() async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "steps/dataPoints:rollUp", reached: signal)
+        let (engine, _) = try NightFirstTests().engine(transport)
+        let first = Task { await engine.sync(.open) }
+        for await _ in reached { break }
+        transport.answer(NightFirstTests.responses)
+        let log = StepLog()
+        let second = Task { await engine.sync(.open, step: { await log.add($0, 0) }) }
+        // Un entreno que guarda el reloj no viene a por la noche.
+        let workout = Task { await engine.sync(.healthKitDelivery) }
+        try await Task.sleep(for: .milliseconds(50))
+        transport.release()
+        #expect(await first.value.output?.current?.missingNight == .all)
+        #expect(await second.value.output?.current?.recovery.score != nil)
+        #expect(await log.items.contains { $0.step.nightChecked && $0.step.output?.current?.recovery.score != nil })
+        _ = await workout.value
+        #expect(transport.count("sleep/dataPoints:reconcile") == 2)
+    }
+
+    /// Si aún no había preguntado por ella, o la noche ya está, basta con esperar a la que está en marcha.
+    @Test(arguments: ["pairedDevices", "steps/dataPoints:rollUp"]) func otherwiseItWaitsForTheRunningOne(at: String) async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: at, reached: signal, responses: at == "pairedDevices" ? [:] : NightFirstTests.responses)
+        let (engine, _) = try NightFirstTests().engine(transport)
+        let first = Task { await engine.sync(.open) }
+        for await _ in reached { break }
+        let second = Task { await engine.sync(.open) }
+        try await Task.sleep(for: .milliseconds(50))
+        transport.release()
+        _ = await (first.value, second.value)
+        #expect(transport.count("sleep/dataPoints:reconcile") == 1)
+    }
+
+    /// La revisión de cada noche no se da por hecha porque un aviso de Salud ya hubiera empezado una sincronización normal.
+    @Test func theNightlyReviewWaitsItsTurn() async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "sleep/dataPoints:reconcile", reached: signal)
+        let (engine, db) = try engine(transport)
+        let first = Task { await engine.sync(.healthKitDelivery) }
+        for await _ in reached { break }
+        let second = Task { await engine.sync(.nightly) }
+        try await Task.sleep(for: .milliseconds(50))
+        transport.release()
+        _ = await (first.value, second.value)
+        #expect(try db.recentSyncLog().filter { $0.source == "google_health" }.map(\.kind).sorted() == ["healthKitDelivery", "nightly"])
+    }
+
     func engine(_ transport: HTTPTransport, apple: AppleHealthProvider? = nil) throws -> (SyncEngine, AppDatabase) {
         let db = try AppDatabase.inMemory()
         try db.updateConnection { $0.googleStatus = .active }
@@ -1001,7 +1058,7 @@ struct GatedWatch: AppleHealthProvider {
     /// Conectas Salud mientras Google sigue bajando: lo del reloj llega al acabar, sin tener que volver a abrir la app.
     @Test func healthConnectedDuringASyncIsReadAfterIt() async throws {
         let (reached, signal) = AsyncStream<Void>.makeStream()
-        let transport = GateTransport(at: "sleep/dataPoints:reconcile", reached: signal)
+        let transport = GateTransport(at: "pairedDevices", reached: signal)
         let workout = try #require(SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200).activities.last { $0.source == .appleHealth })
         let (engine, db) = try engine(transport, apple: FakeWatch(imp: AppleHealthImport(workouts: [workout])))
         let first = Task { await engine.sync(.open) }
@@ -1035,15 +1092,21 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var open = false
     private var waiting: CheckedContinuation<Void, Never>?
+    private var responses: [String: String]
+    private var log: [String] = []
     let at: String
     let reached: AsyncStream<Void>.Continuation
-    let responses: [String: String]
 
     init(at: String, reached: AsyncStream<Void>.Continuation, responses: [String: String] = [:]) {
         self.at = at
         self.reached = reached
         self.responses = responses
     }
+
+    /// Lo que Google contesta desde ahora.
+    func answer(_ r: [String: String]) { lock.withLock { responses = r } }
+
+    func count(_ suffix: String) -> Int { lock.withLock { log.filter { $0.hasSuffix(suffix) }.count } }
 
     func release() {
         let next = lock.withLock {
@@ -1055,6 +1118,7 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
     }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { log.append(request.url!.path) }
         if request.url!.path.hasSuffix(at) {
             reached.yield()
             await withCheckedContinuation { c in
@@ -1065,8 +1129,90 @@ final class GateTransport: HTTPTransport, @unchecked Sendable {
                 if now { c.resume() }
             }
         }
-        let body = responses.first { request.url!.path.hasSuffix($0.key) }?.value ?? "{}"
+        let body = lock.withLock { responses }.first { request.url!.path.hasSuffix($0.key) }?.value ?? "{}"
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// Google de mentira que apunta lo que le piden y se queda sin conexión en las peticiones que acaban así.
+final class PatchyTransport: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [URL] = []
+    let offline: [String]
+
+    init(offline: [String] = []) { self.offline = offline }
+
+    var urls: [URL] { lock.withLock { log } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lock.withLock { log.append(request.url!) }
+        if offline.contains(where: { request.url!.path.hasSuffix($0) }) { throw HealthAPIError.network("sin conexión") }
+        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+@Suite struct SyncReachTests {
+    let now = ISO8601DateFormatter().date(from: "2026-09-30T01:00:00Z")!   // las 3:00
+
+    func engine(_ transport: HTTPTransport, lastSync: String?) throws -> (SyncEngine, AppDatabase) {
+        let db = try AppDatabase.inMemory()
+        try db.updateConnection {
+            $0.googleStatus = .active
+            $0.backfillCompleted = true
+        }
+        if let lastSync { try db.setSynced("google", until: ISO8601DateFormatter().date(from: lastSync)!) }
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: tokens, sleep: { _ in })
+        return (SyncEngine(db: db, google: google, apple: nil, now: { now }, utcOffset: { 7200 }), db)
+    }
+
+    /// La revisión de las 3:00 repasa siete días y, si la última que fue bien es más antigua, llega hasta ella: lo de en medio no se
+    /// volvería a pedir nunca.
+    @Test(arguments: [("2026-09-29T20:00:00Z", "2026-09-23"), ("2026-09-15T20:00:00Z", "2026-09-13"), ("2026-02-01T20:00:00Z", "2026-07-02"), (nil, "2026-07-02")]
+        as [(String?, String)]) func theNightlyReviewLeavesNoGap(last: String?, from: String) async throws {
+        let transport = PatchyTransport()
+        let (engine, db) = try engine(transport, lastSync: last)
+        #expect(await engine.sync(.nightly).google.ok)
+        let sleep = try #require(transport.urls.first { $0.path.hasSuffix("sleep/dataPoints:reconcile") })
+        #expect(sleep.absoluteString.removingPercentEncoding?.contains(from) == true, "\(sleep.absoluteString.removingPercentEncoding ?? "")")
+        #expect(try db.syncedUntil("google") == now)
+    }
+
+    /// Sin conexión se dice tras los cuatro intentos de la primera petición, no de tres; si solo falla la pulsera, se sigue.
+    @Test func withoutConnectionItGivesUpAtOnce() async throws {
+        let all = PatchyTransport(offline: ["pairedDevices", "reconcile", "dataPoints"])
+        let (engine, _) = try engine(all, lastSync: "2026-09-29T20:00:00Z")
+        let report = await engine.sync(.open)
+        #expect(!report.google.ok && report.google.error?.hasPrefix("Sin conexión") == true)
+        #expect(all.urls.count == 4 && all.urls.allSatisfy { $0.path.hasSuffix("pairedDevices") })
+
+        let onlySleep = PatchyTransport(offline: ["sleep/dataPoints:reconcile"])
+        let (other, _) = try self.engine(onlySleep, lastSync: "2026-09-29T20:00:00Z")
+        #expect(await other.sync(.open).google.ok == false)
+        #expect(onlySleep.urls.count == 5 && !onlySleep.urls.contains { $0.path.hasSuffix("sleep/dataPoints") })
+    }
+}
+
+@Suite struct BackgroundScheduleTests {
+    let calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(secondsFromGMT: 7200)!
+        return c
+    }()
+
+    /// La hora local de aquel día.
+    func at(_ day: Int, _ time: String) -> Date { ISO8601DateFormatter().date(from: "2026-09-\(day)T\(time):00+02:00")! }
+
+    @Test(arguments: [("04:47", true, 29, "07:20"), ("07:03", true, 29, "07:33"), ("07:21", true, 29, "07:51"), ("12:10", true, 29, "12:40"),
+                      ("03:10", false, 29, "07:20"), ("07:21", false, 30, "07:20")] as [(String, Bool, Int, String)])
+    func looksForTheNightFromTheTimeYouWakeUp(time: String, waiting: Bool, day: Int, next: String) {
+        let t = BackgroundSchedule.nextRefresh(now: at(29, time), usualWakeMinutes: 420, waitingForNight: waiting, calendar: calendar)
+        #expect(t == at(day, next))
+    }
+
+    @Test func theNightlyReviewIsAtThree() {
+        #expect(BackgroundSchedule.next(minutes: 180, after: at(29, "02:00"), calendar: calendar) == at(29, "03:00"))
+        #expect(BackgroundSchedule.next(minutes: 180, after: at(29, "03:10"), calendar: calendar) == at(30, "03:00"))
     }
 }
 

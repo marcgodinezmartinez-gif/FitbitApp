@@ -24,6 +24,12 @@ public enum HealthAPIError: Error, Equatable, Sendable, LocalizedError {
         }
     }
 
+    /// No hay conexión, o no contesta nadie: a la siguiente petición le pasaría lo mismo.
+    public var isNetwork: Bool {
+        if case .network = self { return true }
+        return false
+    }
+
     public var errorDescription: String? {
         switch self {
         case .notConfigured: return "Falta configurar el cliente OAuth de Google en la app."

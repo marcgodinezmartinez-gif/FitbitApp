@@ -75,6 +75,8 @@ final class AppModel {
     /// Sube al borrar los datos: lo que empezó antes ya no vale.
     @ObservationIgnored private var wipes = 0
     @ObservationIgnored private var historyCyclesVersion = -1
+    /// Cuántas llamadas a `sync` están esperando.
+    @ObservationIgnored private var syncsRunning = 0
     @ObservationIgnored private var lastHistoryRefresh = Date.distantPast
     /// Último intento fallido de cada informe (no se reintenta antes de 3 h) y si hay uno en curso.
     @ObservationIgnored private var reportFailures: [String: Date] = [:]
@@ -238,11 +240,16 @@ final class AppModel {
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
         let reason = resume ? SyncReason.backfill : requested
         isSyncing = true
+        syncsRunning += 1
         if !quietly { isLookingForNight = connection.googleStatus == .active }
         defer {
-            isSyncing = false
-            isLookingForNight = false
-            importProgress = nil
+            // Si has vuelto a la app con la anterior a medias, la de ahora puede seguir buscando tu noche.
+            syncsRunning -= 1
+            if syncsRunning == 0 {
+                isSyncing = false
+                isLookingForNight = false
+                importProgress = nil
+            }
         }
         // La primera vez se importan 6 meses (lo que usa la edad fisiológica) y se enseña cada fase en cuanto está.
         let firstImport = reason == .backfill
@@ -333,10 +340,12 @@ final class AppModel {
         await syncEngine?.resetHistory(google: google, apple: apple)
     }
 
-    /// Tarea nocturna (cargando y con Wi-Fi): hasta `budget` segundos o que iOS la corte.
+    /// Tarea nocturna (cargando y con Wi-Fi): hasta `budget` segundos o que iOS la corte. Si un aviso de Salud ya había empezado a traerlo,
+    /// sigue ella: tiene que esperar a que avance, o iOS suspendería la app.
     func importHistoryInBackground(budget: TimeInterval) async {
-        guard let syncEngine, settings.onboardingCompleted, !settings.demoMode, phase != .wiping, historyTask == nil else { return }
+        guard let syncEngine, settings.onboardingCompleted, !settings.demoMode, phase != .wiping else { return }
         guard connection.googleStatus != .active || connection.backfillCompleted else { return }
+        pauseHistoryImport()
         await importHistory(engine: syncEngine, budget: budget)
     }
 
@@ -509,7 +518,7 @@ final class AppModel {
         if p.sleepBaseOverrideMin != profile.sleepBaseOverrideMin, let asked = sleepBaseProposal { dismiss(asked) }
         profile = p
         try? db?.saveProfile(p)
-        BackgroundSync.schedule(usualWakeMinutes: p.usualWakeMinutes)
+        BackgroundSync.schedule(usualWakeMinutes: p.usualWakeMinutes, waitingForNight: isWaitingForNight)
         await recompute()
         // Lo de hace más de seis meses se calculó con los datos de antes: se rehace por detrás, o en las gráficas largas quedaría un escalón.
         guard pastChanges, !settings.demoMode else { return }
