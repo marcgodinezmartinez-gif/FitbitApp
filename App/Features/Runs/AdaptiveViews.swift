@@ -211,7 +211,7 @@ struct RaceStrategyView: View {
                     Text(RunFormat.distance(seg.distanceM)).font(.subheadline).foregroundStyle(Palette.textSecondary).monospacedDigit()
                 }
             }
-            Text("Empiézalo al cruzar la salida: no lleva calentamiento. El reloj te avisa si te sales del ritmo de cada tramo por más de 5 s/km.")
+            Text("Empiézalo al cruzar la salida: no lleva calentamiento. El reloj te avisa si te sales del ritmo de cada tramo por más de 5\u{00A0}s/\u{2060}km.")
                 .font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             Button {
                 Task { await send(goal, s) }
@@ -230,8 +230,9 @@ struct RaceStrategyView: View {
     private func bandCard(_ goal: GoalRace, _ band: Image) -> some View {
         Card {
             SectionHeader(title: "Tira de ritmos", trailing: "para imprimir o llevar")
-            band.resizable().scaledToFit().frame(maxHeight: 280)
+            band.resizable().scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxHeight: 280)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Tira con el ritmo y el tiempo de paso de cada km")
             ShareLink(item: band, preview: SharePreview("Tira de ritmos · \(goal.title)", image: band)) {

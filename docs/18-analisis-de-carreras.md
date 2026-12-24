@@ -256,11 +256,10 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 **El plan se adapta** (`PlanAdapter`): propone cambios y nunca los aplica solo. Con «Cambiar» se hacen (y ese día se pueden deshacer); con «Ahora no» no vuelven a salir. En Correr salen todos; en Hoy, los del día. Las propuestas esperan a que lleguen los datos de la noche, y una sesión cambiada hoy no se vuelve a recortar hoy.
 
-- **Recuperación en rojo, con una sesión de calidad o la tirada larga hoy:**
-  - la sesión de calidad va al primer día libre de la semana sin otra sesión dura ni el día antes ni el después, y nunca a menos de tres días de la carrera. El rodaje que quedaba esa semana se adelanta a hoy (entre 4 y 8 km), así que no hay ni más días ni más km;
-  - si no queda ningún rodaje, o si la sesión ya venía de otro día, hoy se descansa;
-  - si no cabe, se queda fuera y hoy toca rodaje suave de la mitad de la distancia. La tirada larga no se recoloca: quedaría pegada a las sesiones duras.
-- **Recuperación en rojo, con un rodaje hoy** (también con progresiones): trote muy suave, más corto que el rodaje y de 30 min como mucho.
+- **Recuperación en rojo:** hoy, como mucho, un trote muy suave, siempre más corto que lo que tocaba y de 30 min como mucho.
+  - Si tocaba una sesión de calidad, va al primer día libre de la semana sin otra sesión dura ni el día antes ni el después, y nunca a menos de tres días de la carrera. El trote de hoy sustituye al rodaje que quedaba esa semana, así que no hay ni más días ni más km.
+  - Si no queda ningún rodaje, o si la sesión ya venía de otro día, hoy se descansa.
+  - Si no cabe, se queda fuera y hoy toca solo el trote. La tirada larga no se recoloca: quedaría pegada a las sesiones duras.
 - **Recuperación en amarillo, con una sesión de calidad:** versión corta, con un tercio menos de series o de tiempo y los mismos ritmos.
 - **Sesión de calidad saltada** en los últimos tres días: a un hueco de la misma semana con las mismas reglas.
   - Nunca hoy si estás en rojo o ya has corrido; si estás en amarillo, hoy va en versión corta.

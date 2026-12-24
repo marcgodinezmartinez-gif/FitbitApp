@@ -32,11 +32,10 @@ import Testing
         #expect(quality.workout.kind.isQuality)
         let all = PlanAdapter.proposals(plan: plan, runs: [], today: thursday, recovery: 28, zone: .low, vdot: 45)
         let a = try #require(all.first { $0.kind == .easierToday })
-        #expect(a.reason.contains("rojo (28 %)") && a.title.hasPrefix("Hoy, rodaje suave de"))
-        #expect(a.reason.hasSuffix("pasa al viernes y el rodaje del sábado se adelanta a hoy."))
+        #expect(a.reason.contains("rojo (28 %)") && a.title.hasPrefix("Hoy, trote de") && a.title.hasSuffix("min muy suave"))
+        #expect(a.reason.hasSuffix("pasa al viernes y el trote de hoy sustituye al rodaje del sábado."))
         let after = PlanAdapter.apply(a, to: plan)
-        #expect(after.sessions(on: thursday).map(\.workout.kind) == [.easy])
-        #expect(after.sessions(on: thursday)[0].workout.estimatedMeters <= 8000)
+        #expect(after.sessions(on: thursday).map(\.workout.kind) == [.recovery])
         let friday = thursday.adding(days: 1), saturday = thursday.adding(days: 2)
         #expect(after.sessions(on: friday).map(\.workout) == [quality.workout])
         // El mismo número de sesiones: nada se pierde ni se duplica, y no hay más días ni más km que en el plan.
@@ -89,8 +88,9 @@ import Testing
         #expect(proposals(PlanAdapter.apply(repace, to: after), thursday).allSatisfy { $0.kind == .repace })
     }
 
-    /// Con uno o varios rojos seguidos, en cualquier plan: ni más días ni más km, sin juntar sesiones duras, nada duro en los dos
-    /// días antes de la carrera y ninguna sesión que desaparezca sin decirlo.
+    /// Con uno o varios rojos seguidos, en cualquier plan: hoy, un trote de media hora como mucho y siempre más corto que lo que
+    /// tocaba; ni más días ni más km, sin juntar sesiones duras, nada duro en los dos días antes de la carrera y ninguna sesión que
+    /// desaparezca sin decirlo.
     @Test(arguments: 3...6) func redDaysNeverAddLoad(days: Int) throws {
         func km(_ w: PlanWeek) -> Double { w.sessions.reduce(0) { $0 + $1.workout.estimatedMeters } / 1000 }
         func hardDays(_ p: TrainingPlan) -> Set<LocalDate> {
@@ -124,6 +124,9 @@ import Testing
                             if raceDay.days(since: d) <= 2 { problem("sesión dura antes de la carrera") }
                         }
                         let before = plan.sessions(on: day)[0].workout
+                        for jog in after.sessions(on: day).map(\.workout)
+                        where jog.kind != .recovery || jog.estimatedSeconds > 30 * 60 || jog.estimatedSeconds >= before.estimatedSeconds
+                            || jog.estimatedMeters >= before.estimatedMeters { problem("hoy, demasiado (\(jog.title) por \(before.title))") }
                         if before.kind.isQuality || before.kind == .long, !a.reason.contains("fuera esta semana"),
                            !after.sessions.contains(where: { $0.workout == before && $0.date > day }) { problem("se pierde una sesión") }
                         plan = after
@@ -141,7 +144,7 @@ import Testing
         var plan = plan(days: 3)   // martes calidad, jueves rodaje, domingo tirada
         let tuesday = LocalDate(year: 2026, month: 10, day: 6)
         let quality = plan.sessions(on: tuesday)[0].workout
-        for (day, title, next) in [(tuesday, "Hoy, rodaje suave de", 7), (tuesday.adding(days: 1), "Hoy, descanso", 8), (tuesday.adding(days: 2), "Hoy, descanso", 9)] {
+        for (day, title, next) in [(tuesday, "Hoy, trote de", 7), (tuesday.adding(days: 1), "Hoy, descanso", 8), (tuesday.adding(days: 2), "Hoy, descanso", 9)] {
             let a = try #require(PlanAdapter.proposals(plan: plan, runs: [], today: day, recovery: 20, zone: .low, vdot: 45).first { $0.kind == .easierToday })
             #expect(a.title.hasPrefix(title))
             plan = PlanAdapter.apply(a, to: plan)

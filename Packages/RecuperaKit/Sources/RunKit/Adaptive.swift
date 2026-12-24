@@ -19,7 +19,7 @@ public struct PlanEdit: Sendable, Hashable {
 /// Una propuesta para el plan (doc. 18 §8): nunca se aplica sola; la aceptas o no.
 public struct PlanAdjustment: Sendable, Hashable, Identifiable {
     public enum Kind: String, Sendable {
-        /// Recuperación en rojo: hoy suave (y la sesión de calidad, otro día).
+        /// Recuperación en rojo: hoy, como mucho, un trote (y la sesión de calidad, otro día).
         case easierToday
         /// Recuperación en amarillo: la sesión de calidad, en versión corta.
         case shorterToday
@@ -86,12 +86,10 @@ public enum PlanAdapter {
         case .low where w.kind.isQuality || w.kind == .long:
             return postponed(session, plan: plan, p, today: today, score: score, weekdayName: weekdayName)
         case .low where w.kind == .easy || w.kind == .strides:
-            // Un trote más corto que el rodaje que había, y como mucho de media hora.
-            let minutes = min(30, max(15, (w.estimatedSeconds / 60 * 0.75 / 5).rounded(.down) * 5))
-            let trot = WorkoutLibrary.recovery(minutes: minutes, p)
-            return PlanAdjustment(kind: .easierToday, title: "Hoy, \(trot.title.lowercased()) muy suave",
+            let jog = redDayJog(insteadOf: [w], p)
+            return PlanAdjustment(kind: .easierToday, title: "Hoy, \(jog.title.lowercased()) muy suave",
                                   reason: "Tu recuperación está en rojo\(score): si sales, que sea para soltar piernas.",
-                                  edits: [swap(trot)], id: "easierToday-\(today.isoString)-\(w.id)")
+                                  edits: [swap(jog)], id: "easierToday-\(today.isoString)-\(w.id)")
         case .medium where w.kind.isQuality:
             guard let short = WorkoutLibrary.shortened(w, p) else { return nil }
             return PlanAdjustment(kind: .shorterToday, title: "Hoy, versión corta: \(short.title.replacingOccurrences(of: "Fartlek: ", with: "fartlek de "))",
@@ -102,44 +100,49 @@ public enum PlanAdapter {
         }
     }
 
+    /// Lo máximo que se propone un día en rojo: un trote muy suave de media hora, y más corto que cualquiera de las sesiones a las
+    /// que sustituye (como poco, 15 min).
+    static func redDayJog(insteadOf sessions: [StructuredWorkout], _ p: PaceSet) -> StructuredWorkout {
+        let shortest = sessions.map(\.estimatedSeconds).min() ?? 0
+        return WorkoutLibrary.recovery(minutes: min(30, max(15, (shortest / 60 * 0.75 / 5).rounded(.down) * 5)), p)
+    }
+
     /// En rojo, la sesión dura de hoy pasa a otro día de la semana si cabe (la tirada larga no: quedaría pegada a las demás), sin
-    /// sumar días ni km: hoy se adelanta el rodaje que quedaba y, si no queda ninguno o la sesión ya venía de otro día, descanso.
+    /// sumar días ni km: el trote de hoy sustituye al rodaje que quedaba y, si no queda ninguno o la sesión ya venía de otro día,
+    /// descanso.
     private static func postponed(_ session: PlannedSession, plan: TrainingPlan, _ p: PaceSet, today: LocalDate, score: String,
                                   weekdayName: (LocalDate) -> String) -> PlanAdjustment {
         let w = session.workout
         let slot = w.kind == .long ? nil : freeSlot(in: plan, after: today, raceDay: raceDay(plan), freeing: today)
+        // El rodaje que el trote de hoy va a sustituir.
         let later = plan.week(containing: today)?.sessions.first {
             $0.date > today && ($0.workout.kind == .easy || $0.workout.kind == .strides)
         }
-        var title = "Hoy, descanso"
-        var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
-        var edits: [PlanEdit] = []
-        func easyToday(meters: Double) {
-            let easy = WorkoutLibrary.easy(meters: min(8000, max(4000, (meters / 500).rounded() * 500)), p)
-            edits.append(PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: easy, adaptedOn: today)))
-            title = "Hoy, \(easy.title.lowercased())"
+        let jog: StructuredWorkout?
+        if session.adaptedOn != nil {
+            jog = nil   // ya venía de otro día
+        } else if slot != nil {
+            jog = later.map { redDayJog(insteadOf: [w, $0.workout], p) }
+        } else {
+            jog = redDayJog(insteadOf: [w], p)
         }
+        var edits = [PlanEdit(date: today, workoutID: w.id,
+                              replacement: jog.map { PlannedSession(date: today, workout: $0, adaptedOn: today) })]
+        var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
         if let slot {
             reason += " «\(w.title)» pasa al \(weekdayName(slot))"
-            if session.adaptedOn == nil, let later {
-                easyToday(meters: later.workout.estimatedMeters)
+            if jog != nil, let later {
                 edits.append(PlanEdit(date: later.date, workoutID: later.workout.id, replacement: nil))
-                reason += " y el rodaje del \(weekdayName(later.date)) se adelanta a hoy"
-            } else {
-                edits.append(PlanEdit(date: today, workoutID: w.id, replacement: nil))
+                reason += " y el trote de hoy sustituye al rodaje del \(weekdayName(later.date))"
             }
             reason += "."
             edits.append(PlanEdit(date: slot, workoutID: nil, replacement: PlannedSession(date: slot, workout: w, adaptedOn: today)))
         } else {
-            if session.adaptedOn == nil {
-                easyToday(meters: w.estimatedMeters * 0.5)
-            } else {
-                edits.append(PlanEdit(date: today, workoutID: w.id, replacement: nil))
-            }
             reason += w.kind == .long ? " La tirada larga se queda fuera esta semana."
                 : " «\(w.title)» se queda fuera esta semana: no cabe sin juntarla con otra sesión dura."
         }
-        return PlanAdjustment(kind: .easierToday, title: title, reason: reason, edits: edits, id: "easierToday-\(today.isoString)-\(w.id)")
+        return PlanAdjustment(kind: .easierToday, title: jog.map { "Hoy, \($0.title.lowercased()) muy suave" } ?? "Hoy, descanso",
+                              reason: reason, edits: edits, id: "easierToday-\(today.isoString)-\(w.id)")
     }
 
     /// La última sesión de calidad que te saltaste estos días, a un hueco de la semana sin juntarla con otra dura. Hoy no, si
@@ -187,8 +190,8 @@ public enum PlanAdapter {
         let delta = abs(Int((p.threshold - np.threshold).rounded()))
         return PlanAdjustment(kind: .repace, title: "Ritmos al día: VDOT de \(decimal(plan.vdot)) a \(decimal(v))",
                               reason: v > plan.vdot
-                                  ? "Has mejorado: tus ritmos de umbral y de series serán unos \(delta) s/km más rápidos."
-                                  : "Tus últimas carreras apuntan más abajo: ritmos unos \(delta) s/km más suaves para no pasarte.",
+                                  ? "Has mejorado: tus ritmos de umbral y de series serán unos \(delta)\u{00A0}s/\u{2060}km más rápidos."
+                                  : "Tus últimas carreras apuntan más abajo: ritmos unos \(delta)\u{00A0}s/\u{2060}km más suaves para no pasarte.",
                               edits: edits, newVDOT: v, id: "\(repacePrefix)\(Int((v * 10).rounded()))")
     }
 
