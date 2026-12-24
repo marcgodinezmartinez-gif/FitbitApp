@@ -328,7 +328,7 @@ public enum MetricsEngine {
                 let reason = isOpen ? CycleMetrics.waitingReason : (cycle.isFallback ? "No se detectó sueño principal" : "Sin sueño")
                 recovery = .insufficient(reason, nights: nights.filter { $0.valid && $0.date < date }.count)
             } else {
-                recovery = .insufficient(isOpen ? "Aún no han llegado los datos de la noche" : "No llegaron los datos de esa noche",
+                recovery = .insufficient(isOpen ? "Aún no han llegado los datos de la noche" : "No llegaron los datos de la noche",
                                          nights: nights.filter { $0.valid && $0.date < date }.count)
             }
 

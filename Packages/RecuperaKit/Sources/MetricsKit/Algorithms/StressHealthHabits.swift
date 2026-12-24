@@ -193,7 +193,7 @@ public enum HealthMonitor {
 
     /// Texto fijo del aviso combinado (RL-02: nunca menciona enfermedades). `isPast`: el de una noche que ya pasó, sin consejos para hoy.
     public static func alertMessage(isPast: Bool = false) -> String {
-        isPast ? "Esa noche tus métricas quedaron fuera de tu rango habitual. Pudo deberse a alcohol, estrés, poco descanso o un viaje."
+        isPast ? "Tus métricas nocturnas estaban fuera de tu rango habitual. Pudo deberse a alcohol, estrés, poco descanso o un viaje."
             : "Tus métricas nocturnas están fuera de tu rango habitual. Puede deberse a alcohol, estrés, poco descanso o un viaje. Tómatelo con calma y, si te encuentras mal, consulta a un profesional sanitario."
     }
 }

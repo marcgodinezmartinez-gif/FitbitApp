@@ -141,12 +141,20 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
             return [c, alert].flatMap { DayAnalyzer.facts(for: $0, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200).facts.map(\.text) }
         }
         let today = try texts(#require(out.current)).joined(separator: " "), past = try texts(out.cycles[out.cycles.count - 4]).joined(separator: " ")
-        for s in ["Llevas 1 h 40 min de deuda", "Esta noche tu fc en reposo", "Tus métricas nocturnas están fuera", " está "] {
+        for s in ["Llevas 1 h 40 min de deuda", "Esta noche tu FC en reposo quedó fuera", "Tus métricas nocturnas están fuera", " está "] {
             #expect(today.contains(s) && !past.contains(s), "\(s)")
         }
-        for s in ["Llevabas 1 h 40 min de deuda", "Esa noche tu fc en reposo", "Esa noche tus métricas quedaron fuera", " estaba "] {
+        for s in ["Llevabas 1 h 40 min de deuda", "Tu FC en reposo estaba fuera", "Tus métricas nocturnas estaban fuera", " estaba "] {
             #expect(past.contains(s) && !today.contains(s), "\(s)")
         }
+        // Varias a la vez, en plural.
+        var cycle = try #require(out.current), health = try #require(cycle.health)
+        for i in health.vitals.indices { health.vitals[i].outOfRange = [.hrv, .respiratoryRate, .spo2].contains(health.vitals[i].kind) }
+        health.combinedAlert = false
+        cycle.health = health
+        let several = DayAnalyzer.facts(for: cycle, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200).facts.map(\.text)
+        #expect(several.contains("Esta noche tu VFC, tu frecuencia respiratoria y tu SpO₂ quedaron fuera de tu rango habitual."), "\(several)")
+        #expect(["HIIT", "Bici estática", "SpO₂", "FC en reposo", ""].map(Format.inSentence) == ["HIIT", "bici estática", "SpO₂", "FC en reposo", ""])
         let breathing = RecoveryComponent(kind: .respiratoryRate, z: 0.1, weight: 0.1, value: 14, baseline: 14)
         #expect(TodayRecommendation.explain(breathing) == "Tu frecuencia respiratoria está en tu rango habitual.")
         #expect(TodayRecommendation.explain(breathing, isPast: true) == "Tu frecuencia respiratoria estaba en tu rango habitual.")

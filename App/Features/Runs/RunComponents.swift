@@ -655,6 +655,6 @@ struct RunRouteMap: View {
             }
         }
         .mapStyle(.standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
-        .accessibilityLabel("Mapa de la ruta coloreado por \(metric.label.lowercased())")
+        .accessibilityLabel("Mapa de la ruta coloreado por \(Format.inSentence(metric.label))")
     }
 }

@@ -74,7 +74,7 @@ public enum DayAnalyzer {
         for a in cycle.activities {
             let act = a.activity
             let sources = act.sources.map(\.analysisSourceID)
-            summaries.append(DayAnalysis.ActivitySummary(tipo: act.kind.displayName.lowercased(),
+            summaries.append(DayAnalysis.ActivitySummary(tipo: Format.inSentence(act.kind.displayName),
                                                          distanciaKm: act.distanceM.map { ($0 / 100).rounded() / 10 },
                                                          ritmoMinKm: act.paceSecondsPerKm.map { Format.pace(secondsPerKm: $0) },
                                                          carga: a.strain.strain, fuentes: sources))
@@ -116,9 +116,11 @@ public enum DayAnalyzer {
 
         // Vitales fuera de rango (lenguaje de bienestar, RL-02).
         if let h = cycle.health, h.vitals.contains(where: \.outOfRange) {
-            let names = h.vitals.filter(\.outOfRange).map { $0.kind.label.lowercased() }
+            let names = h.vitals.filter(\.outOfRange).map { "tu " + Format.inSentence($0.kind.label) }, many = names.count > 1
+            // De un día pasado, «esa noche» sería la que le siguió (`DayAnalysisView`).
             let text = h.combinedAlert ? HealthMonitor.alertMessage(isPast: !cycle.isOpen)
-                : "\(cycle.isOpen ? "Esta" : "Esa") noche tu \(names.joined(separator: " y tu ")) quedó fuera de tu rango habitual."
+                : cycle.isOpen ? "Esta noche \(Format.list(names)) \(many ? "quedaron" : "quedó") fuera de tu rango habitual."
+                : "T\(Format.list(names).dropFirst()) \(many ? "estaban" : "estaba") fuera de tu rango habitual."
             facts.append(DayFact(block: .health, metric: "vitals", text: text, tone: .aVigilar,
                                  relevance: h.combinedAlert ? 3 : 1.5, source: fitbit, confident: true))
             use("vitals", fitbit)

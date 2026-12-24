@@ -3,6 +3,17 @@ import MetricsKit
 
 /// Formato de cifras en español (guía de redacción del doc. 11 §11).
 public enum Format {
+    /// Un nombre dentro de una frase: «temperatura», pero «FC en reposo», «SpO₂» o «HIIT».
+    public static func inSentence(_ name: String) -> String {
+        guard let first = name.first, !name.prefix(while: { !$0.isWhitespace }).dropFirst().contains(where: \.isUppercase) else { return name }
+        return first.lowercased() + name.dropFirst()
+    }
+
+    /// «a», «a y b», «a, b y c».
+    public static func list(_ items: [String]) -> String {
+        items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " y " + items[items.count - 1]
+    }
+
     public static func duration(minutes: Double) -> String {
         let total = Int(minutes.rounded())
         let h = total / 60, m = total % 60

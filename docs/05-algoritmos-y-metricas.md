@@ -287,7 +287,7 @@ Niveles (como WHOOP): 0–1 bajo · 1–2 medio · 2–3 alto. Resumen diario: m
   - FR ≥ 3 rpm sobre la base o `z ≥ 2` [R61];
   - temperatura `z ≥ 2`;
   - lnRMSSD `z ≤ −1,5`.
-- Estas desviaciones preceden a menudo a infecciones [R21][R22][R23][R24][R25][R60], pero también las provocan el alcohol, el estrés o los viajes (≈ 1,2 días de alerta por persona sin infección en NightSignal [R60]). Por eso el mensaje nunca menciona enfermedades (RL-02): «Tus métricas nocturnas están fuera de tu rango habitual. Puede deberse a alcohol, estrés, poco descanso o un viaje. Tómatelo con calma y, si te encuentras mal, consulta a un profesional sanitario.» Al mirar un día que ya ha terminado, se cuenta en pasado y sin consejos: «Esa noche tus métricas quedaron fuera de tu rango habitual. Pudo deberse a alcohol, estrés, poco descanso o un viaje.»
+- Estas desviaciones preceden a menudo a infecciones [R21][R22][R23][R24][R25][R60], pero también las provocan el alcohol, el estrés o los viajes (≈ 1,2 días de alerta por persona sin infección en NightSignal [R60]). Por eso el mensaje nunca menciona enfermedades (RL-02): «Tus métricas nocturnas están fuera de tu rango habitual. Puede deberse a alcohol, estrés, poco descanso o un viaje. Tómatelo con calma y, si te encuentras mal, consulta a un profesional sanitario.» Al mirar un día que ya ha terminado, se cuenta en pasado y sin consejos: «Tus métricas nocturnas estaban fuera de tu rango habitual. Pudo deberse a alcohol, estrés, poco descanso o un viaje.»
 
 ## 8. Impacto de hábitos (ALG-DIA-01)
 

@@ -62,7 +62,7 @@ struct StartWorkoutView: View {
                     Haptics.success()
                     dismiss()
                 } label: {
-                    Label("Empezar \(kind.displayName.lowercased())", systemImage: "play.fill")
+                    Label("Empezar \(Format.inSentence(kind.displayName))", systemImage: "play.fill")
                         .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                 }
                 .buttonStyle(.primaryGlass)
