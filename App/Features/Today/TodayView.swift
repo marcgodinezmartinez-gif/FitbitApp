@@ -123,8 +123,9 @@ struct TodayView: View {
         .detailDestinations()
         .navigationDestination(item: $menuRoute) { route in DetailDestination(route: route) }
         .task(id: model.dataVersion) {
-            // El plan, para la propuesta de hoy, aunque aún no se haya abierto Correr.
-            model.runs.loadPlanIfNeeded(model: model)
+            // El plan, para la propuesta de hoy, aunque aún no se haya abierto Correr (el de ejemplo se hace al analizar las
+            // carreras de ejemplo).
+            if model.settings.demoMode { await model.runs.refresh(model: model) } else { model.runs.loadPlanIfNeeded(model: model) }
             openScreenshotScreen()
         }
         .sheet(isPresented: $showAnalysis) {

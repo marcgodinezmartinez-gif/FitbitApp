@@ -77,13 +77,16 @@ public enum PlanAdapter {
                 let km = min(8000, max(4000, (w.estimatedMeters * 0.5 / 500).rounded() * 500))
                 let easy = WorkoutLibrary.easy(meters: km, p)
                 var edits = [PlanEdit(date: today, workoutID: w.id, replacement: PlannedSession(date: today, workout: easy))]
-                var title = "Hoy, \(easy.title.lowercased()) en vez de «\(w.title)»"
-                if w.kind.isQuality, let slot = freeSlot(in: plan, after: today, raceDay: raceDay, freeing: today) {
+                var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
+                if w.kind == .long {
+                    reason += " La tirada larga, mejor la semana que viene."
+                } else if let slot = freeSlot(in: plan, after: today, raceDay: raceDay, freeing: today) {
                     edits.append(PlanEdit(date: slot, workoutID: nil, replacement: PlannedSession(date: slot, workout: w)))
-                    title += " y la sesión, el \(weekdayName(slot))"
+                    reason += " «\(w.title)» pasa al \(weekdayName(slot))."
+                } else {
+                    reason += " «\(w.title)» se queda fuera esta semana: mejor que juntarla con otra sesión dura."
                 }
-                out.append(PlanAdjustment(kind: .easierToday, title: title,
-                                          reason: "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma.",
+                out.append(PlanAdjustment(kind: .easierToday, title: "Hoy, \(easy.title.lowercased())", reason: reason,
                                           edits: edits, id: "easierToday-\(today.isoString)-\(w.id)"))
             case .low where w.kind == .easy:
                 let trot = WorkoutLibrary.recovery(minutes: 30, p)

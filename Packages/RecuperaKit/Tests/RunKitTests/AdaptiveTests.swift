@@ -32,7 +32,7 @@ import Testing
         #expect(quality.workout.kind.isQuality)
         let all = PlanAdapter.proposals(plan: plan, runs: [], today: thursday, recovery: 28, zone: .low, vdot: 45)
         let a = try #require(all.first { $0.kind == .easierToday })
-        #expect(a.reason.contains("rojo (28 %)") && a.title.contains("viernes"))
+        #expect(a.reason.contains("rojo (28 %)") && a.reason.hasSuffix("pasa al viernes.") && a.title.hasPrefix("Hoy, rodaje suave de"))
         let after = PlanAdapter.apply(a, to: plan)
         #expect(after.sessions(on: thursday).map(\.workout.kind) == [.easy])
         #expect(after.sessions(on: thursday)[0].workout.estimatedMeters <= 8000)
