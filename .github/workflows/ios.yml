@@ -99,6 +99,16 @@ jobs:
         if: failure()
         run: grep -E "error:" build.log | sort -u | head -150 || true
 
+      # Los artefactos son públicos, y GitHub solo tapa los secretos en los registros de los pasos.
+      - name: Tapar los identificadores del registro
+        if: always()
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+          GOOGLE_REVERSED_CLIENT_ID: ${{ secrets.GOOGLE_REVERSED_CLIENT_ID }}
+        run: python3 scripts/redact_log.py build.log
+
       - name: Guardar el registro de compilación
         if: always()
         uses: actions/upload-artifact@v4
@@ -110,7 +120,8 @@ jobs:
 
   testflight:
     needs: build
-    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && inputs.testflight }}
+    # Un trabajo cortado por tiempo no cuenta como fallo ni como cancelación de la ejecución: se mira su resultado.
+    if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build.result == 'skipped') && github.event_name == 'workflow_dispatch' && inputs.testflight }}
     runs-on: macos-26
     timeout-minutes: 60
     outputs:

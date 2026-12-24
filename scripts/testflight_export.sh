@@ -28,9 +28,10 @@ cat > "$OPTIONS" <<PLIST
 </plist>
 PLIST
 
-# Los registros son públicos: en un error, Xcode puede escribir el nombre del equipo, que es el tuyo.
+# Los registros son públicos: en un error, Xcode puede escribir el nombre del equipo, que es el tuyo. Sin búfer (-u), para que si la
+# subida se atasca se vea por dónde iba.
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE" -exportOptionsPlist "$OPTIONS" -exportPath "$OUT" \
   -allowProvisioningUpdates \
   -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 \
-  | sed -E -e 's/([Tt]eam) "[^"]*"/\1 «…»/g' -e 's/([Tt]eam) “[^”]*”/\1 «…»/g'
+  | sed -u -E -e 's/([Tt]eam) "[^"]*"/\1 «…»/g' -e 's/([Tt]eam) “[^”]*”/\1 «…»/g'
