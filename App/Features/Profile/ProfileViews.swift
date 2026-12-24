@@ -101,7 +101,11 @@ struct ProfileEditor: View {
                 }
                 numberField("Altura (cm)", text: $heightText)
                 numberField("Peso (kg)", text: $weightText)
-                TextField("Deportes (separados por comas)", text: $sportsText)
+                HStack {
+                    Text("Deportes")
+                    TextField("separados por comas", text: $sportsText).multilineTextAlignment(.trailing)
+                        .accessibilityLabel("Deportes, separados por comas")
+                }
             }
             Section {
                 DatePicker("Hora habitual de despertar", selection: $wake, displayedComponents: .hourAndMinute)
@@ -171,6 +175,7 @@ struct ProfileEditor: View {
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 100)
+                .accessibilityLabel(title)
         }
     }
 

@@ -223,7 +223,7 @@ struct RecoveryCalendar: View {
         let hasEarlier = cycles.first.map { $0.date < first } ?? false
         Card {
             HStack(spacing: 4) {
-                Text("\(Format.monthName(first.month).capitalized) \(first.year)").font(.headline).foregroundStyle(Palette.textPrimary)
+                Text("\(Format.monthName(first.month).capitalized) \(String(first.year))").font(.headline).foregroundStyle(Palette.textPrimary)
                 Spacer()
                 Button { withAnimation(.snappy) { back += 1 } } label: {
                     Image(systemName: "chevron.left").font(.subheadline.weight(.semibold)).frame(width: 32, height: 32)

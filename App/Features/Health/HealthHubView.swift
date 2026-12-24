@@ -99,9 +99,9 @@ struct NightCurve: View {
         }
         .chartYScale(domain: .automatic(includesZero: false))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: hourTicks(samples.map(\.t))) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel(format: .dateTime.hour().minute())
+                AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top)
             }
         }
         .frame(height: 130)

@@ -48,7 +48,7 @@ struct ShoesView: View {
                     Text(shoe.name).font(.body.weight(.semibold)).foregroundStyle(Palette.textPrimary)
                     if shoe.isDefault { Text("Predeterminadas").font(.caption).foregroundStyle(Palette.textSecondary) }
                     Spacer()
-                    Text("\(Int(km.rounded())) km").monospacedDigit().foregroundStyle(Palette.textPrimary)
+                    Text("\(Format.thousands(km)) km").monospacedDigit().foregroundStyle(Palette.textPrimary)
                 }
                 ProgressView(value: min(km, shoe.limitKm), total: max(1, shoe.limitKm))
                     .tint(km >= shoe.limitKm ? Palette.recoveryLow : (km >= 0.8 * shoe.limitKm ? Palette.recoveryMedium : Palette.recoveryHigh))

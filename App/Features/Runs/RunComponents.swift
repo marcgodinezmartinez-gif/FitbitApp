@@ -165,18 +165,37 @@ struct VolumeChart: View {
     var periods: [RunPeriod]
     var scale: RunVolumeScale
 
+    /// El nombre de cada barra, con el año para que no se repita: es lo que lee VoiceOver.
+    private func name(_ p: RunPeriod) -> String {
+        switch scale {
+        case .weeks: return "Semana del " + p.start.start().formatted(.dateTime.day().month(.wide).year())
+        case .months: return p.start.start().formatted(.dateTime.month(.wide).year())
+        case .years: return String(p.start.year)
+        }
+    }
+
+    /// Lo que se escribe debajo. Con muchas barras, una de cada dos; la última se queda sin fecha, que no cabría entera.
+    private func label(_ i: Int) -> String? {
+        guard periods.indices.contains(i), periods.count <= 6 || (i < periods.count - 1 && (periods.count - i) % 2 == 0) else { return nil }
+        let day = periods[i].start.start()
+        switch scale {
+        case .weeks: return day.formatted(.dateTime.day().month(.abbreviated))
+        case .months: return day.formatted(.dateTime.month(.abbreviated))
+        case .years: return String(periods[i].start.year)
+        }
+    }
+
     var body: some View {
-        let unit: Calendar.Component = scale == .weeks ? .weekOfYear : (scale == .months ? .month : .year)
-        let format: Date.FormatStyle = scale == .weeks ? .dateTime.day().month(.abbreviated)
-            : (scale == .months ? .dateTime.month(.abbreviated) : .dateTime.year())
         Chart(periods) { p in
-            BarMark(x: .value("Periodo", p.start.startDate(utcOffsetSeconds: 0), unit: unit), y: .value("Km", p.distanceM / 1000))
+            BarMark(x: .value("Periodo", name(p)), y: .value("Km", p.distanceM / 1000))
                 .foregroundStyle(Palette.strain.gradient)
                 .cornerRadius(4)
         }
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 6)) { _ in
-                AxisValueLabel(format: format)
+            AxisMarks(values: periods.map(name)) { value in
+                AxisValueLabel(centered: true) {
+                    if let text = label(value.index) { Text(text).fixedSize() }
+                }
             }
         }
         .chartYAxisLabel("km")
@@ -188,19 +207,20 @@ struct FitnessChart: View {
     var points: [FitnessPoint]
 
     var body: some View {
+        let ticks = dayTicks([points.first, points.last].compactMap { $0?.date.start() })
         Chart {
             ForEach(points) { p in
-                LineMark(x: .value("Día", p.date.startDate(utcOffsetSeconds: 0)), y: .value("Valor", p.fitness), series: .value("Serie", "Forma"))
+                LineMark(x: .value("Día", p.date.start()), y: .value("Valor", p.fitness), series: .value("Serie", "Forma"))
                     .foregroundStyle(by: .value("Serie", "Forma"))
-                LineMark(x: .value("Día", p.date.startDate(utcOffsetSeconds: 0)), y: .value("Valor", p.fatigue), series: .value("Serie", "Fatiga"))
+                LineMark(x: .value("Día", p.date.start()), y: .value("Valor", p.fatigue), series: .value("Serie", "Fatiga"))
                     .foregroundStyle(by: .value("Serie", "Fatiga"))
-                BarMark(x: .value("Día", p.date.startDate(utcOffsetSeconds: 0), unit: .day), y: .value("Frescura", p.form))
+                BarMark(x: .value("Día", p.date.start(), unit: .day), y: .value("Frescura", p.form))
                     .foregroundStyle(by: .value("Serie", "Frescura"))
                     .opacity(0.45)
             }
         }
         .chartForegroundStyleScale(["Forma": Palette.strain, "Fatiga": Palette.stress, "Frescura": Palette.recoveryHigh])
-        .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) } }
+        .chartXAxis { AxisMarks(values: ticks) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated), anchor: .top) } }
         .frame(height: 180)
     }
 }
@@ -230,14 +250,13 @@ struct DatedValueChart: View {
         }
     }
 
-    /// Marcas del eje X según lo largo que sea el periodo: días, meses o años.
-    static func xAxis(span days: Double) -> (values: AxisMarkValues, format: Date.FormatStyle) {
+    /// Las fechas del eje X según lo largo que sea el periodo: días, meses o años.
+    static func xFormat(span days: Double) -> Date.FormatStyle {
         switch days {
-        case ..<75: return (.automatic(desiredCount: 4), .dateTime.day().month(.abbreviated))
-        case ..<200: return (.stride(by: .month), .dateTime.month(.abbreviated))
-        case ..<400: return (.stride(by: .month, count: 2), .dateTime.month(.abbreviated))
-        case ..<800: return (.stride(by: .month, count: 4), .dateTime.month(.abbreviated).year(.twoDigits))
-        default: return (.stride(by: .year, count: max(1, Int((days / 365 / 6).rounded(.up)))), .dateTime.year())
+        case ..<75: return .dateTime.day().month(.abbreviated)
+        case ..<400: return .dateTime.month(.abbreviated)
+        case ..<1500: return .dateTime.month(.abbreviated).year(.twoDigits)
+        default: return .dateTime.year()
         }
     }
 
@@ -245,7 +264,8 @@ struct DatedValueChart: View {
         let lines = self.lines
         let dates = values.map(\.date)
         let span = (dates.max() ?? Date()).timeIntervalSince(dates.min() ?? Date()) / 86_400
-        let (xValues, xFormat) = Self.xAxis(span: span)
+        let xFormat = Self.xFormat(span: span)
+        let ticks = dayTicks(dates)
         Chart {
             ForEach(values) { v in
                 PointMark(x: .value("Fecha", v.date), y: .value("Valor", v.value))
@@ -269,7 +289,7 @@ struct DatedValueChart: View {
                 AxisValueLabel { if let v = value.as(Double.self) { Text(formatter(v)) } }
             }
         }
-        .chartXAxis { AxisMarks(values: xValues) { _ in AxisValueLabel(format: xFormat) } }
+        .chartXAxis { AxisMarks(values: ticks) { _ in AxisValueLabel(format: xFormat, anchor: .top) } }
         .frame(height: 180)
     }
 }
@@ -440,7 +460,9 @@ struct RunMetricChart: View {
         .modifier(RunChartYAxis(metric: metric, paceBand: metric == .pace ? band : nil))
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                AxisValueLabel { if let v = value.as(Double.self) { Text(byDistance ? "\(Format.decimal(v, digits: v < 10 ? 1 : 0))" : "\(Int(v))′") } }
+                AxisValueLabel {
+                    if let v = value.as(Double.self) { Text(byDistance ? Format.decimal(v, digits: v == v.rounded() ? 0 : 1) : "\(Int(v))′") }
+                }
             }
         }
         .frame(height: 200)
@@ -548,6 +570,33 @@ struct RunRouteMap: View {
         var id: Int { km }
     }
 
+    /// Una marca del mapa: la salida, la llegada o las dos si están en el mismo sitio.
+    struct EndMark: Identifiable {
+        var title: String
+        var colors: [Color]
+        var coordinate: CLLocationCoordinate2D
+        var id: String { title }
+    }
+
+    /// La salida y la llegada, y lo cerca que tiene que estar otra marca para taparlas: una veinteava parte de lo que ocupa la ruta.
+    private var ends: (marks: [EndMark], clearance: Double) {
+        guard let first = route.first, let last = route.last else { return ([], 0) }
+        let lats = route.map(\.latitude), lons = route.map(\.longitude)
+        let extent = CLLocation(latitude: lats.min() ?? 0, longitude: lons.min() ?? 0)
+            .distance(from: CLLocation(latitude: lats.max() ?? 0, longitude: lons.max() ?? 0))
+        let start = CLLocationCoordinate2D(latitude: first.latitude, longitude: first.longitude)
+        let finish = CLLocationCoordinate2D(latitude: last.latitude, longitude: last.longitude)
+        if Self.distance(start, finish) < extent / 20 {
+            return ([EndMark(title: "Salida y llegada", colors: [Palette.recoveryHigh, Palette.recoveryLow], coordinate: finish)], extent / 20)
+        }
+        return ([EndMark(title: "Salida", colors: [Palette.recoveryHigh], coordinate: start),
+                 EndMark(title: "Llegada", colors: [Palette.recoveryLow], coordinate: finish)], extent / 20)
+    }
+
+    private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+        CLLocation(latitude: a.latitude, longitude: a.longitude).distance(from: CLLocation(latitude: b.latitude, longitude: b.longitude))
+    }
+
     private var content: (segments: [Segment], kms: [KmMark]) {
         let pts = route.filter { ($0.horizontalAccuracy ?? 0) <= 50 }
         guard pts.count > 2 else { return ([], []) }
@@ -585,26 +634,23 @@ struct RunRouteMap: View {
     }
 
     var body: some View {
-        let c = content
+        let c = content, ends = self.ends
         Map(initialPosition: .automatic, interactionModes: [.zoom, .pan]) {
             ForEach(Array(c.segments.enumerated()), id: \.offset) { _, seg in
                 MapPolyline(coordinates: seg.coordinates)
                     .stroke(seg.color, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
             }
-            ForEach(c.kms) { km in
+            ForEach(c.kms.filter { km in ends.marks.allSatisfy { Self.distance($0.coordinate, km.coordinate) > ends.clearance } }) { km in
                 Annotation("", coordinate: km.coordinate) {
                     Text("\(km.km)").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 16, height: 16).background(Circle().fill(Color.black.opacity(0.7)))
                 }
             }
-            if let first = route.first {
-                Annotation("Salida", coordinate: CLLocationCoordinate2D(latitude: first.latitude, longitude: first.longitude)) {
-                    Circle().fill(Palette.recoveryHigh).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2))
-                }
-            }
-            if let last = route.last {
-                Annotation("Llegada", coordinate: CLLocationCoordinate2D(latitude: last.latitude, longitude: last.longitude)) {
-                    Circle().fill(Palette.recoveryLow).frame(width: 12, height: 12).overlay(Circle().stroke(.white, lineWidth: 2))
+            ForEach(ends.marks) { end in
+                Annotation(end.title, coordinate: end.coordinate) {
+                    // Media de cada color si acabas donde empezaste.
+                    HStack(spacing: 0) { ForEach(Array(end.colors.enumerated()), id: \.offset) { $0.element } }
+                        .frame(width: 12, height: 12).clipShape(Circle()).overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
         }

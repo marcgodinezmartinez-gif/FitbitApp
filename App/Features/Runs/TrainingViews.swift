@@ -117,7 +117,9 @@ struct GoalRaceCard: View {
     }
 
     static func when(_ goal: GoalRace, days: Int) -> String {
-        var text = goal.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute())
+        let day = LocalDate(goal.date, timeZone: .current)
+        var text = "\(RunFormat.weekday(day)) \(day.day) de \(Format.monthName(day.month))"
+        text += " · " + Format.clock(goal.date, utcOffsetSeconds: TimeZone.current.secondsFromGMT(for: goal.date))
         text += " · " + RunFormat.distance(goal.distanceM)
         if days > 0 { text += " · faltan " + RunFormat.count(days, "día", "días") }
         return text

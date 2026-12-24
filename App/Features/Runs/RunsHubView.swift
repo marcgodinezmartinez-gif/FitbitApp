@@ -127,7 +127,7 @@ struct RunWeekHeader: View {
                           caption: "\(RunFormat.count(week?.runs ?? 0, "carrera", "carreras")) · \(Format.duration(minutes: (week?.movingS ?? 0) / 60))")
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(Int((year.distanceM / 1000).rounded())) km").font(.metric(22, weight: .semibold)).monospacedDigit()
+                    Text("\(Format.thousands(year.distanceM / 1000)) km").font(.metric(22, weight: .semibold)).monospacedDigit()
                     Text("en \(String(today.year)) · \(RunFormat.count(year.runs, "carrera", "carreras"))").font(.caption).foregroundStyle(Palette.textSecondary)
                 }
             }
@@ -282,11 +282,7 @@ struct RunRiskCard: View {
                 }
             }
             let points = risk.points.filter { $0.ratio != nil }
-            if points.count >= 7, let first = points.first?.date.startDate(utcOffsetSeconds: 0),
-               let last = points.last?.date.startDate(utcOffsetSeconds: 0) {
-                // Una fecha cada dos semanas, centrada en su día y sin pegarse al borde derecho (ahí no cabría entera).
-                let days = last.timeIntervalSince(first) / 86_400
-                let ticks = stride(from: 7.0, to: max(8, days - 5), by: 14).map { first.addingTimeInterval($0 * 86_400) }
+            if points.count >= 7, let first = points.first?.date.start(), let last = points.last?.date.start() {
                 Chart {
                     RectangleMark(xStart: .value("Inicio", first), xEnd: .value("Fin", last),
                                   yStart: .value("Desde", 0.8), yEnd: .value("Hasta", 1.3))
@@ -295,7 +291,7 @@ struct RunRiskCard: View {
                                   yStart: .value("Desde", 1.3), yEnd: .value("Hasta", 1.5))
                         .foregroundStyle(Palette.recoveryMedium.opacity(0.12))
                     ForEach(points) { p in
-                        LineMark(x: .value("Día", p.date.startDate(utcOffsetSeconds: 0)), y: .value("ACWR", min(p.ratio ?? 0, 2)))
+                        LineMark(x: .value("Día", p.date.start()), y: .value("ACWR", min(p.ratio ?? 0, 2)))
                             .foregroundStyle(Palette.textPrimary)
                             .interpolationMethod(.monotone)
                     }
@@ -307,7 +303,9 @@ struct RunRiskCard: View {
                         AxisValueLabel { if let x = v.as(Double.self) { Text(Format.decimal(x, digits: 1)) } }
                     }
                 }
-                .chartXAxis { AxisMarks(values: ticks) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated), anchor: .top) } }
+                .chartXAxis {
+                    AxisMarks(values: dayTicks([first, last])) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated), anchor: .top) }
+                }
                 .frame(height: 140)
             }
             if !risk.spikes.isEmpty {
@@ -402,7 +400,7 @@ struct RunVO2Card: View {
         let recent = runs.summaries.filter { $0.date >= from }
         var d = Plot()
         let measured = runs.vo2.filter { $0.date >= from }.map { v in
-            DatedValue(date: v.date.startDate(utcOffsetSeconds: 0), value: v.value, series: v.source == .appleHealth ? "Apple Watch" : "Fitbit Air")
+            DatedValue(date: v.date.start(), value: v.value, series: v.source == .appleHealth ? "Apple Watch" : "Fitbit Air")
         }
         d.values = measured + recent.compactMap { s in s.vo2maxEstimate.map { DatedValue(date: s.start, value: $0, series: "Estimado") } }
         // El que da la Fitbit en cada carrera, solo si no llega el diario (es casi el mismo dato y la línea iría en zigzag).
@@ -617,7 +615,7 @@ struct RunShoesCard: View {
                         Text(shoe.name).font(.subheadline.weight(.semibold))
                         if shoe.isDefault { Text("Predeterminadas").font(.caption2).foregroundStyle(Palette.textSecondary) }
                         Spacer()
-                        Text("\(Int(used.rounded())) / \(Int(shoe.limitKm)) km").font(.subheadline).monospacedDigit()
+                        Text("\(Format.thousands(used)) / \(Format.thousands(shoe.limitKm)) km").font(.subheadline).monospacedDigit()
                     }
                     ProgressView(value: min(used, shoe.limitKm), total: max(1, shoe.limitKm))
                         .tint(used >= shoe.limitKm ? Palette.recoveryLow : (used >= 0.8 * shoe.limitKm ? Palette.recoveryMedium : Palette.recoveryHigh))

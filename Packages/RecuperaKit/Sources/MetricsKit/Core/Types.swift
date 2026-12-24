@@ -128,6 +128,15 @@ public struct LocalDate: Hashable, Comparable, Codable, Sendable, CustomStringCo
         Date(timeIntervalSince1970: TimeInterval(dayNumber * 86_400 - utcOffsetSeconds))
     }
 
+    /// El principio de este día (o ese minuto del día) en una zona horaria. Para colocar días en una gráfica: con el desfase de hoy, los del
+    /// otro lado del cambio de hora caerían en la víspera.
+    public func start(in timeZone: TimeZone = .current, minute: Int = 0) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        return cal.date(from: DateComponents(year: year, month: month, day: day, hour: minute / 60, minute: minute % 60))
+            ?? startDate(utcOffsetSeconds: timeZone.secondsFromGMT()).addingTimeInterval(TimeInterval(minute * 60))
+    }
+
     public static func < (lhs: LocalDate, rhs: LocalDate) -> Bool { lhs.dayNumber < rhs.dayNumber }
 }
 

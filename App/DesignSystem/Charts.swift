@@ -10,6 +10,18 @@ struct DayPoint: Identifiable, Hashable {
     var id: Date { date }
 }
 
+/// Marcas del eje de horas para unos datos. La etiqueta de cada una va centrada (`anchor: .top`): alineada al inicio, la última se corta.
+func hourTicks(_ dates: [Date]) -> [Date] {
+    guard let first = dates.min(), let last = dates.max() else { return [] }
+    return ChartTicks.dates(from: first, to: last)
+}
+
+/// Lo mismo para una gráfica de días.
+func dayTicks(_ dates: [Date]) -> [Date] {
+    guard let first = dates.min(), let last = dates.max() else { return [] }
+    return ChartTicks.dates(from: first, to: last, wholeDays: true)
+}
+
 /// Tendencia con área en degradado, media móvil de 7 días y banda gris de «tu rango habitual».
 struct TrendChart: View {
     var points: [DayPoint]
@@ -39,6 +51,7 @@ struct TrendChart: View {
     var body: some View {
         let domain = yDomain ?? autoDomain
         let xFormat: Date.FormatStyle = long ? .dateTime.month(.abbreviated).year(.twoDigits) : .dateTime.day().month(.abbreviated)
+        let ticks = dayTicks(points.map(\.date))
         Chart {
             if let band, let first = points.first?.date, let last = points.last?.date {
                 RectangleMark(xStart: .value("Inicio", first), xEnd: .value("Fin", last),
@@ -75,9 +88,8 @@ struct TrendChart: View {
         .chartYScale(domain: domain)
         .chartXSelection(value: $selected)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: ticks) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                // Centradas en su marca: alineadas al inicio, la última se cortaba contra el borde.
                 AxisValueLabel(format: xFormat, anchor: .top)
             }
         }
@@ -130,9 +142,9 @@ struct Hypnogram: View {
         }
         .chartYScale(domain: Self.order.map(name))
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: hourTicks(stages.flatMap { [$0.start, $0.end] })) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel(format: .dateTime.hour().minute())
+                AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top)
             }
         }
         .frame(height: 140)
@@ -180,9 +192,9 @@ struct HeartRateChart: View {
         .chartLegend(compareSources ? .visible : .hidden)
         .chartYScale(domain: range)
         .chartXAxis {
-            AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+            AxisMarks(values: hourTicks(samples.map(\.time))) { _ in
                 AxisGridLine().foregroundStyle(Palette.separator)
-                AxisValueLabel(format: .dateTime.hour().minute())
+                AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top)
             }
         }
         .frame(height: 180)
