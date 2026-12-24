@@ -175,7 +175,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | NOT-11 | Plan semanal | «Vas al 60 % de tu plan semanal» (viernes) | Activada si hay plan | F3 |
 | NOT-12 | Carrera nueva del Apple Watch importada (en segundo plano o al abrir, RF-SYN-11) | «Carrera de 8,2 km importada · carga 13,4» | Activada | F2 |
 
-Reglas: máximo 3 no críticas al día, horas de silencio (22:30–07:00 salvo NOT-02) y sin cifras en la pantalla de bloqueo salvo que lo actives. Las que dependen de datos nuevos solo pueden salir cuando iOS ejecuta la tarea en segundo plano o al abrir la app (doc. 10 §6).
+Reglas: máximo 3 no críticas al día, horas de silencio (22:30–07:00 salvo NOT-01 y NOT-02) y sin cifras en la pantalla de bloqueo salvo que lo actives. Con la app cerrada, NOT-01 y NOT-04 no salen hasta media hora antes de tu hora habitual de despertar: si te desvelas de madrugada, la pulsera puede haber enviado media noche. Las que dependen de datos nuevos solo pueden salir cuando iOS ejecuta la tarea en segundo plano o al abrir la app (doc. 10 §6).
 
 ## 9. Sistema de diseño
 

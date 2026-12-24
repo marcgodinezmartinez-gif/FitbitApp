@@ -239,20 +239,21 @@ final class AppModel {
         // Si la primera importación no llegó a terminar (un error, la app cerrada a medias…), se retoma al volver a la app.
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
         let reason = resume ? SyncReason.backfill : requested
+        // La primera vez se importan 6 meses (lo que usa la edad fisiológica) y se enseña cada fase en cuanto está.
+        let firstImport = reason == .backfill
         isSyncing = true
         syncsRunning += 1
         if !quietly { isLookingForNight = connection.googleStatus == .active }
         defer {
-            // Si has vuelto a la app con la anterior a medias, la de ahora puede seguir buscando tu noche.
+            // Si has vuelto a la app con la anterior a medias, la de ahora puede seguir buscando tu noche; y si la que acaba no es la primera
+            // importación, esa puede seguir en marcha.
             syncsRunning -= 1
+            if firstImport || syncsRunning == 0 { importProgress = nil }
             if syncsRunning == 0 {
                 isSyncing = false
                 isLookingForNight = false
-                importProgress = nil
             }
         }
-        // La primera vez se importan 6 meses (lo que usa la edad fisiológica) y se enseña cada fase en cuanto está.
-        let firstImport = reason == .backfill
         var handler: ImportProgressHandler?
         if firstImport {
             importProgress = ImportProgress(phase: "Conectando", fraction: 0.05)
@@ -343,7 +344,8 @@ final class AppModel {
     /// Tarea nocturna (cargando y con Wi-Fi): hasta `budget` segundos o que iOS la corte. Si un aviso de Salud ya había empezado a traerlo,
     /// sigue ella: tiene que esperar a que avance, o iOS suspendería la app.
     func importHistoryInBackground(budget: TimeInterval) async {
-        guard let syncEngine, settings.onboardingCompleted, !settings.demoMode, phase != .wiping else { return }
+        // Si iOS ya ha cortado la tarea, no se para la que tenga en marcha la app abierta.
+        guard !Task.isCancelled, let syncEngine, settings.onboardingCompleted, !settings.demoMode, phase != .wiping else { return }
         guard connection.googleStatus != .active || connection.backfillCompleted else { return }
         pauseHistoryImport()
         await importHistory(engine: syncEngine, budget: budget)

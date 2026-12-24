@@ -172,7 +172,7 @@ public actor SyncEngine {
         do {
             let out = try recompute()
             output = out
-            outside = whatGoesOutside(out, newWatchWorkoutIDs: a.newIDs, settings: settings)
+            outside = whatGoesOutside(out, newWatchWorkoutIDs: a.newIDs, settings: settings, reason: reason)
         } catch {
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "engine", kind: reason.rawValue, status: "error",
                                      records: 0, error: String(describing: error)))
@@ -183,23 +183,31 @@ public actor SyncEngine {
 
     /// Los avisos que tocan (ya anotados como enviados) y lo que enseñan los *widgets*. `justTheNight`: aún faltan los totales y el ejercicio
     /// de ayer, así que solo se avisa de lo que sale de la noche.
-    private func whatGoesOutside(_ out: MetricsOutput, newWatchWorkoutIDs: [String], settings: AppSettings,
+    private func whatGoesOutside(_ out: MetricsOutput, newWatchWorkoutIDs: [String], settings: AppSettings, reason: SyncReason,
                                  justTheNight: Bool = false) -> (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
         let conn = (try? db.connection()) ?? ConnectionState()
         let today = LocalDate(now(), utcOffsetSeconds: utcOffset())
         let week = justTheNight ? nil : try? db.weeklyPlanProgress(output: out, today: today, utcOffsetSeconds: utcOffset())
         let planned = NotificationPlanner.plan(output: out, newWatchWorkoutIDs: newWatchWorkoutIDs, connection: conn, settings: settings,
                                                sent: sentNotifications(), now: now(), utcOffsetSeconds: utcOffset(), weeklyPlan: week,
-                                               only: justTheNight ? NotificationPlanner.aboutTheNight : nil)
+                                               only: justTheNight ? NotificationPlanner.aboutTheNight : nil,
+                                               except: isProbablyAsleep(reason) ? NotificationPlanner.aboutTheNight : [])
         markSent(planned)
         return (planned, makeSnapshot(out))
     }
 
+    /// Con la app cerrada y antes de tu hora de despertar, lo que ha llegado puede ser media noche (te has desvelado un rato y la pulsera
+    /// lo ha enviado): «Recuperación lista» se deja para la mañana, cuando esté entera.
+    private func isProbablyAsleep(_ reason: SyncReason) -> Bool {
+        guard reason == .background || reason == .nightly || reason == .healthKitDelivery, let profile = try? db.profile() else { return false }
+        return NotificationPlanner.minuteOfDay(now(), utcOffsetSeconds: utcOffset()) < profile.usualWakeMinutes - 30
+    }
+
     /// Google ya ha contestado si está la noche. Si ha llegado algo de ella, se enseña y se avisa sin esperar a todo lo demás.
-    private func nightChecked(before: String?, settings: AppSettings, step: SyncStepHandler) async {
+    private func nightChecked(before: String?, settings: AppSettings, reason: SyncReason, step: SyncStepHandler) async {
         var s = SyncStep(nightChecked: true)
         if let mark = try? db.nightMark(), mark != before, let out = try? recompute() {
-            let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings, justTheNight: true)
+            let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings, reason: reason, justTheNight: true)
             s.output = out
             s.notifications = outside.notifications
             s.snapshot = outside.snapshot
@@ -343,7 +351,7 @@ public actor SyncEngine {
             let records = reason == .backfill
                 ? try await backfillGoogle(google, from: from, to: start, utcOffset: off, progress: progress)
                 : try await importGoogle(google, from: from, to: start, utcOffset: off) {
-                    if let step { await nightChecked(before: night, settings: settings, step: step) }
+                    if let step { await nightChecked(before: night, settings: settings, reason: reason, step: step) }
                 }
             let skipped = await google.skippedPoints - skippedBefore
             if skipped > 0 { googleWarnings.append("\(skipped) puntos ilegibles descartados") }

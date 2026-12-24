@@ -277,6 +277,47 @@ final class ManualClock: @unchecked Sendable {
         #expect(await engine.sync(.open).google.skipped == false)
     }
 
+    /// Treinta días con la última noche a medias: te has desvelado a las 05:13 y son las 05:53.
+    private func halfANight(_ clock: ManualClock) throws -> AppDatabase {
+        let db = try AppDatabase.inMemory()
+        let synthetic = SyntheticData.generate(days: 30, endingAt: clock.now.addingTimeInterval(3 * 3600), utcOffsetSeconds: 7200)
+        #expect(synthetic.profile.usualWakeMinutes == 7 * 60)
+        try db.saveProfile(synthetic.profile)
+        let awake = clock.now.addingTimeInterval(-40 * 60)
+        var nights = synthetic.sleepSessions
+        let last = try #require(nights.indices.last)
+        nights[last].end = awake
+        nights[last].stages.removeAll { $0.end > awake }
+        #expect(nights[last].wakeDate == LocalDate(year: 2026, month: 9, day: 29) && nights[last].minutesAsleep > 180)
+        try db.upsertSleepSessions(nights)
+        try db.mergeVitals(synthetic.vitals)
+        try db.upsertHRMinutes(synthetic.hrFitbit.filter { $0.minute < Int(awake.timeIntervalSince1970) })
+        return db
+    }
+
+    /// Con la app cerrada, «Recuperación lista» espera a que te levantes: la pulsera puede haber enviado media noche.
+    @Test(arguments: [SyncReason.background, .nightly, .healthKitDelivery])
+    func halfANightIsNotAnnouncedWhileYouSleep(_ reason: SyncReason) async throws {
+        let clock = ManualClock(ISO8601DateFormatter().date(from: "2026-09-29T03:53:00Z")!)
+        let db = try halfANight(clock)
+        let engine = SyncEngine(db: db, google: nil, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+        let early = await engine.sync(reason)
+        #expect(early.output?.current?.recovery.score != nil && early.snapshot?.recovery != nil)
+        #expect(!early.notifications.contains { NotificationPlanner.aboutTheNight.contains($0.id) })
+        // Desde media hora antes de tu hora sí, y una sola vez.
+        clock.advance(40 * 60)
+        #expect(await engine.sync(reason).notifications.contains { $0.id == "NOT-01" })
+        clock.advance(40 * 60)
+        #expect(await !engine.sync(reason).notifications.contains { $0.id == "NOT-01" })
+    }
+
+    /// Si la abres antes de tu hora, es que te has levantado.
+    @Test func openingTheAppEarlyAnnouncesTheNight() async throws {
+        let clock = ManualClock(ISO8601DateFormatter().date(from: "2026-09-29T03:53:00Z")!)
+        let engine = SyncEngine(db: try halfANight(clock), google: nil, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+        #expect(await engine.sync(.open).notifications.contains { $0.id == "NOT-01" })
+    }
+
     /// Pasada la una ya no se espera, pero al volver de Google Health se mira igual de pronto.
     @Test func afterOneItStillLooksAgainSoon() async throws {
         let clock = ManualClock(ISO8601DateFormatter().date(from: "2026-09-29T11:35:00Z")!)   // las 13:35

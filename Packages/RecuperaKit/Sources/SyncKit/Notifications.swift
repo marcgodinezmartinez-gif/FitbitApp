@@ -25,10 +25,10 @@ public enum NotificationPlanner {
     public static let aboutTheNight: Set<String> = ["NOT-01", "NOT-04"]
 
     /// Decide qué avisos tocan tras una sincronización. `sent` son las claves ya enviadas (con su fecha); `only`, los que se miran (`nil`,
-    /// todos).
+    /// todos); `except`, los que se dejan para otra.
     public static func plan(output: MetricsOutput, newWatchWorkoutIDs: [String], connection: ConnectionState, settings: AppSettings,
                             sent: [String: Date], now: Date, utcOffsetSeconds: Int,
-                            weeklyPlan: WeeklyPlanProgress? = nil, only: Set<String>? = nil) -> [PlannedNotification] {
+                            weeklyPlan: WeeklyPlanProgress? = nil, only: Set<String>? = nil, except: Set<String> = []) -> [PlannedNotification] {
         var out: [PlannedNotification] = []
         let todayDate = LocalDate(now, utcOffsetSeconds: utcOffsetSeconds)
         let today = todayDate.isoString
@@ -94,15 +94,18 @@ public enum NotificationPlanner {
             out.append(PlannedNotification(id: "NOT-07", key: "NOT-07", title: "Google Health", body: "Vuelve a conectar Google Health.",
                                            critical: true))
         }
-        if let only { out.removeAll { !only.contains($0.id) } }
+        out.removeAll { only?.contains($0.id) == false || except.contains($0.id) }
         return limit(out, sent: sent, now: now, settings: settings, utcOffsetSeconds: utcOffsetSeconds)
+    }
+
+    static func minuteOfDay(_ now: Date, utcOffsetSeconds: Int) -> Int {
+        ((Int(now.timeIntervalSince1970) + utcOffsetSeconds) % 86_400 + 86_400) % 86_400 / 60
     }
 
     /// Máximo 3 no críticas al día y horas de silencio (salvo críticas).
     static func limit(_ list: [PlannedNotification], sent: [String: Date], now: Date, settings: AppSettings,
                       utcOffsetSeconds: Int) -> [PlannedNotification] {
-        let secs = ((Int(now.timeIntervalSince1970) + utcOffsetSeconds) % 86_400 + 86_400) % 86_400
-        let minuteOfDay = secs / 60
+        let minuteOfDay = minuteOfDay(now, utcOffsetSeconds: utcOffsetSeconds)
         let quiet = settings.quietHoursStart > settings.quietHoursEnd
             ? (minuteOfDay >= settings.quietHoursStart || minuteOfDay < settings.quietHoursEnd)
             : (minuteOfDay >= settings.quietHoursStart && minuteOfDay < settings.quietHoursEnd)
