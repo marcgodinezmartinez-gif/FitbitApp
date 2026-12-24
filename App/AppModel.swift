@@ -25,6 +25,8 @@ final class AppModel {
     var profile = UserProfile()
     var connection = ConnectionState()
     var isSyncing = false
+    /// Google aún no ha contestado si está la noche: hasta entonces no se sabe si falta de verdad.
+    private(set) var isLookingForNight = false
     var syncMessage: String?
     /// Primera importación del historial en curso (fase y fracción), para la barra de progreso de Hoy.
     var importProgress: ImportProgress?
@@ -167,13 +169,18 @@ final class AppModel {
             await loadDemo()
             return
         }
-        if settings.onboardingCompleted, !settings.demoMode { await showLastOutput() }
+        if settings.onboardingCompleted, !settings.demoMode {
+            isLookingForNight = connection.googleStatus == .active
+            await showLastOutput()
+        }
         phase = settings.onboardingCompleted ? .ready : .onboarding
         if settings.demoMode {
             await loadDemo()
             return
         }
-        await recompute()
+        // Si falta la noche, lo primero es preguntar a Google: lo último que se calculó ya está a la vista, y recalcularlo antes solo la
+        // retrasaría.
+        if phase == .ready, isWaitingForNight { hasLoaded = true } else { await recompute() }
         startHealthKitDeliveryIfNeeded()
         if phase == .ready { await sync(.open) }
         BackgroundSync.schedule(usualWakeMinutes: profile.usualWakeMinutes, waitingForNight: isWaitingForNight)
@@ -208,16 +215,19 @@ final class AppModel {
     }
 
     /// Sincroniza las dos fuentes a la vez (Apple Health aparece al instante; Google en cuanto llega) y recalcula.
-    /// En segundo plano (`awaitReports`) espera también a los informes de la IA antes de dar la tarea por terminada.
-    func sync(_ requested: SyncReason, awaitReports: Bool = false) async {
+    /// En segundo plano (`awaitReports`) espera también a los informes de la IA antes de dar la tarea por terminada. `quietly`: cuando la
+    /// app vuelve a mirar sola si ha llegado la noche, sin decir otra vez que la está buscando.
+    func sync(_ requested: SyncReason, awaitReports: Bool = false, quietly: Bool = false) async {
         guard let syncEngine, !settings.demoMode, !wiping else { return }
         rollDay()
         // Si la primera importación no llegó a terminar (un error, la app cerrada a medias…), se retoma al volver a la app.
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
         let reason = resume ? SyncReason.backfill : requested
         isSyncing = true
+        if !quietly { isLookingForNight = connection.googleStatus == .active }
         defer {
             isSyncing = false
+            isLookingForNight = false
             importProgress = nil
         }
         // La primera vez se importan 6 meses (lo que usa la edad fisiológica) y se enseña cada fase en cuanto está.
@@ -228,20 +238,18 @@ final class AppModel {
             handler = { [weak self] p in await self?.applyImportProgress(p) }
         }
         let started = wipes
-        let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler)
+        let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler) { [weak self] step in
+            await self?.applyStep(step, started: started)
+        }
         // Si mientras tanto has borrado tus datos, no pueden volver.
         guard started == wipes else { return }
-        if let out = report.output, !settings.demoMode {
-            output = out
-            dataVersion += 1
+        show(report.output, notifications: report.notifications, snapshot: report.snapshot)
+        if report.google.cut || (awaitReports && Task.isCancelled) {
+            // iOS ha cortado la tarea en segundo plano: lo que ya había llegado está guardado y a la vista, y no hay ningún problema que
+            // contar. Si ha sido justo al abrir la app, se empieza otra vez.
+            if !awaitReports { await sync(requested, quietly: quietly) }
+            return
         }
-        reloadState()
-        LocalNotifications.deliver(report.notifications)
-        if let snapshot = report.snapshot { SharedSnapshot.write(snapshot) }
-        scheduleBedtimeReminder()
-        loadReports()
-        // En segundo plano no hay pantalla que mande lo nuevo al Watch (RecuperaApp).
-        if UIApplication.shared.applicationState != .active { WatchLink.shared.push(model: self) }
         if awaitReports {
             await generateReportsIfNeeded()
         } else {
@@ -256,6 +264,35 @@ final class AppModel {
         // Con la app abierta, después sigue trayendo el historial completo (en segundo plano lo hace la tarea nocturna).
         if !awaitReports { continueHistoryImport() }
     }
+
+    /// Lo que se puede enseñar sin esperar a que termine la sincronización: tu noche en cuanto llega, o un entreno del reloj.
+    private func applyStep(_ step: SyncStep, started: Int) {
+        guard started == wipes, !settings.demoMode else { return }
+        if step.nightChecked {
+            // Con la última vez que la pulsera envió datos, que es lo que cuenta la tarjeta si la noche no está.
+            connection = (try? db?.connection()) ?? connection
+            isLookingForNight = false
+        }
+        if let out = step.output { show(out, notifications: step.notifications, snapshot: step.snapshot) }
+    }
+
+    /// Enseña lo que acaba de calcular una sincronización, en la app y fuera de ella.
+    private func show(_ out: MetricsOutput?, notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
+        if let out, !settings.demoMode {
+            output = out
+            dataVersion += 1
+        }
+        reloadState()
+        LocalNotifications.deliver(notifications)
+        if let snapshot { SharedSnapshot.write(snapshot) }
+        scheduleBedtimeReminder()
+        loadReports()
+        // En segundo plano no hay pantalla que mande lo nuevo al Watch (RecuperaApp).
+        if UIApplication.shared.applicationState != .active { WatchLink.shared.push(model: self) }
+    }
+
+    /// Para la sincronización en marcha (iOS se queda sin tiempo que darle en segundo plano).
+    func stopSync() async { await syncEngine?.stop() }
 
     // MARK: Historial completo
 
@@ -400,8 +437,26 @@ final class AppModel {
         guard settings.healthKitEnabled, healthKit.isAvailable, !deliveryStarted else { return }
         deliveryStarted = true
         healthKit.startBackgroundDelivery { [weak self] in
-            await self?.sync(.healthKitDelivery)
+            await self?.healthDataArrived()
         }
+    }
+
+    /// Nada más arrancar: cuando el reloj guarda un entreno, iOS puede abrir la app sin pantalla, y si no encuentra a nadie escuchando
+    /// acaba por dejar de avisar.
+    func listenToHealthAtLaunch() {
+        guard phase == .loading, Self.screenshotScreen == nil, let saved = try? db?.settings(), saved.onboardingCompleted, !saved.demoMode
+        else { return }
+        settings = saved
+        startHealthKitDeliveryIfNeeded()
+    }
+
+    private func healthDataArrived() async {
+        if phase == .loading {
+            // Con pantalla, el arranque ya trae lo que haya; sin ella, nadie ha leído todavía los ajustes.
+            guard UIApplication.shared.applicationState == .background else { return }
+            reloadState()
+        }
+        await sync(.healthKitDelivery)
     }
 
     // MARK: Ajustes y perfil

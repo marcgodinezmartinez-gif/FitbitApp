@@ -104,7 +104,7 @@ POST https://health.googleapis.com/v4/users/me/dataTypes/heart-rate/dataPoints:r
 
 ### 5.3 Cuotas ([Rate limits](https://developers.google.com/health/rate-limits))
 
-300 peticiones/min por usuario (~5 QPS); las apps sin verificar, máx. 250 QPS en total. Una sincronización típica hace 10–20 peticiones, así que las cuotas no son un problema; aun así el cliente limita a ≤ 4 peticiones/s y aplica *backoff* ante 429 (RNF-DIS-04).
+300 peticiones/min por usuario (~5 QPS); las apps sin verificar, máx. 250 QPS en total. Una sincronización normal hace unas 30 peticiones (más las de la FC de cada entreno nuevo), así que las cuotas no son un problema; aun así el cliente limita a ≤ 4 peticiones/s y aplica *backoff* ante 429 (RNF-DIS-04).
 
 ### 5.4 Granularidad y almacenamiento
 
@@ -120,11 +120,13 @@ Las condiciones exigen **guardar los datos con la misma granularidad con la que 
 |---|---|---|
 | Al conectar | Primer plano + `BGProcessingTask` | Importación de **180 días** por fases, recalculando tras cada una: 1) sueño, vitales diarios, entrenamientos, VO₂ máx. y totales de todo el periodo (pocas peticiones: sueño y recuperación en segundos); 2) FC y pasos por minuto de los últimos 14 días; 3) el resto, en tramos de 14 días del más reciente al más antiguo, con barra de progreso en Hoy |
 | Después de la primera importación | Primer plano (con la app abierta) y la tarea nocturna | **Historial completo**, hacia atrás hasta el primer dato y retomable (`history_import`): 1) entrenos y VO₂ máx. del Watch en tramos de 120 días; 2) noches, vitales, entrenamientos (con su FC) y totales de la Fitbit en tramos de 90 días, hasta encontrar dos años seguidos sin nada; 3) FC y pasos por minuto en tramos de 14 días; 4) las métricas diarias del pasado en tramos de 180 días (con 6 semanas de rodaje), sin guardar los días vacíos. Un tramo que falla tres veces se salta; sin conexión o sin permiso se reintenta más tarde |
-| Al abrir la app y *pull-to-refresh* | Primer plano | Últimas 48 h de cada tipo + huecos desde `sync_state.synced_until` |
+| Al abrir la app y *pull-to-refresh* | Primer plano | Últimas 48 h de cada tipo + huecos desde `sync_state.synced_until`. **Primero la noche** (8 peticiones: pulsera, sueño, los cinco vitales diarios y el pulso por minuto): si ha llegado algo nuevo, se recalcula, se enseña y se avisa ya; después, pasos, entrenamientos, totales y datos ampliados. Si Google rechaza uno de los vitales, lo demás se trae igual y el error se cuenta al final |
 | Mañana | `BGAppRefreshTask` programada para la hora habitual de despertar (reprogramada si aún no hay sueño) | Sueño y vitales de la noche ⇒ recuperación ⇒ notificación local |
 | Noche | `BGProcessingTask` (cargando y con Wi-Fi) | Revisión de 7 días (datos editados o tardíos) y recálculo de líneas base |
 
 - Antes de consultar, `pairedDevices.lastSyncTime` (ámbito `.settings.readonly`) indica si la pulsera ha subido algo nuevo. La app no puede forzar la sincronización de la pulsera; el botón «Abrir Google Health» usa el enlace universal documentado `https://www.fitbit.com/in-app/today` ([enlaces universales](https://developers.google.com/health/universal-app-links)), y Google Health sincroniza la pulsera al abrirse si está cerca ([ayuda](https://support.google.com/googlehealth/answer/14237221)).
+- Una sincronización se puede cortar en cualquier momento (iOS se queda sin tiempo que darle, o borras tus datos): no sale ni una petición más, lo que ya había llegado se queda y la siguiente sigue donde se quedó. No cuenta como fallo.
+- Los avisos de entrenamientos nuevos de Salud se registran nada más arrancar la app, también cuando iOS la abre sin pantalla.
 - iOS decide cuándo ejecuta las tareas en segundo plano (mejor cuanto más se usa la app); por eso el refresco al abrir es el camino principal y debe ser rápido (RNF-REN-04).
 - Sin servidor no hay *webhooks* ni *push*: es una limitación aceptada (doc. 08 ADR 002).
 

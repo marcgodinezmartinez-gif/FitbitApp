@@ -262,6 +262,152 @@ final class ManualClock: @unchecked Sendable {
     }
 }
 
+/// Google de mentira que apunta en qué orden le preguntan y puede tardar, fallar o quedarse esperando en una petición.
+final class OrderedTransport: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [String] = []
+    let responses: [String: String]
+    let statuses: [String: Int]
+    /// Se llama al llegar a la petición que acaba así.
+    let stopAt: String?
+    let reached: AsyncStream<Void>.Continuation?
+
+    init(_ responses: [String: String], statuses: [String: Int] = [:], stopAt: String? = nil, reached: AsyncStream<Void>.Continuation? = nil) {
+        self.responses = responses
+        self.statuses = statuses
+        self.stopAt = stopAt
+        self.reached = reached
+    }
+
+    var paths: [String] { lock.withLock { log } }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let path = request.url!.path.replacingOccurrences(of: "/v4/users/me/", with: "")
+        lock.withLock { log.append(path) }
+        if let stopAt, path.hasSuffix(stopAt) {
+            reached?.yield()
+            try? await Task.sleep(for: .seconds(20))
+        }
+        let status = statuses.first { path.hasSuffix($0.key) }?.value ?? 200
+        let body = responses.first { path.hasSuffix($0.key) }?.value ?? "{}"
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+actor StepLog {
+    var items: [(step: SyncStep, requests: Int)] = []
+    func add(_ s: SyncStep, _ requests: Int) { items.append((s, requests)) }
+}
+
+/// La noche es lo primero que se pide a Google y se enseña sin esperar a lo demás.
+@Suite struct NightFirstTests {
+    let now = ISO8601DateFormatter().date(from: "2026-09-29T06:10:00Z")!
+    let today = LocalDate(year: 2026, month: 9, day: 29)
+    /// Anoche a las 23:10: se piden los dos últimos días.
+    var lastSync: Date { now.addingTimeInterval(-9 * 3600) }
+
+    static let night = """
+    {"dataPoints":[{"name":"users/me/dataTypes/sleep/dataPoints/n1","dataSource":{"platform":"FITBIT"},"sleep":{"interval":{"startTime":"2026-09-28T21:10:00Z","startUtcOffset":"7200s","endTime":"2026-09-29T05:05:00Z","endUtcOffset":"7200s"},"type":"STAGES","stages":[{"startTime":"2026-09-28T21:10:00Z","endTime":"2026-09-29T02:10:00Z","type":"LIGHT"},{"startTime":"2026-09-29T02:10:00Z","endTime":"2026-09-29T03:40:00Z","type":"DEEP"},{"startTime":"2026-09-29T03:40:00Z","endTime":"2026-09-29T05:05:00Z","type":"REM"}],"metadata":{"processed":true}}}]}
+    """
+    static func daily(_ field: String, _ value: String) -> String {
+        #"{"dataPoints":[{"dataSource":{"platform":"FITBIT"},""# + field + #"":{"date":{"year":2026,"month":9,"day":29},"# + value + "}}]}"
+    }
+    static let responses = [
+        "dataTypes/sleep/dataPoints:reconcile": night,
+        "daily-heart-rate-variability/dataPoints": daily("dailyHeartRateVariability", #""averageHeartRateVariabilityMilliseconds":52.0"#),
+        "daily-resting-heart-rate/dataPoints": daily("dailyRestingHeartRate", #""beatsPerMinute":"50""#),
+        "daily-respiratory-rate/dataPoints": daily("dailyRespiratoryRate", #""breathsPerMinute":14.2"#),
+    ]
+
+    /// Una mañana a las 8:10 con un mes de datos y sin la última noche.
+    func engine(_ transport: HTTPTransport, apple: AppleHealthProvider? = nil) throws -> (SyncEngine, AppDatabase) {
+        let db = try AppDatabase.inMemory()
+        var s = AppSettings()
+        s.quietHoursStart = 0
+        s.quietHoursEnd = 0
+        s.healthKitEnabled = apple != nil
+        try db.saveSettings(s)
+        let synthetic = SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200)
+        try db.saveProfile(synthetic.profile)
+        try db.upsertSleepSessions(synthetic.sleepSessions.filter { $0.wakeDate != today })
+        try db.mergeVitals(synthetic.vitals.filter { $0.date < today })
+        try db.upsertHRMinutes(synthetic.hrFitbit.filter { $0.minute < Int(now.timeIntervalSince1970) - 9 * 3600 })
+        try db.setSynced("google", until: lastSync)
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: tokens,
+                                        sleep: { _ in })
+        return (SyncEngine(db: db, google: google, apple: apple, now: { now }, utcOffset: { 7200 }), db)
+    }
+
+    @Test func theNightIsShownBeforeTheRest() async throws {
+        let transport = OrderedTransport(Self.responses)
+        let (engine, _) = try engine(transport)
+        let log = StepLog()
+        let report = await engine.sync(.open, step: { await log.add($0, transport.paths.count) })
+        // Dispositivo, sueño, los cinco vitales de la noche y el pulso; el resto, después.
+        #expect(transport.paths.prefix(8).map { $0.replacingOccurrences(of: "dataTypes/", with: "") } == [
+            "pairedDevices", "sleep/dataPoints:reconcile", "daily-heart-rate-variability/dataPoints", "daily-resting-heart-rate/dataPoints",
+            "daily-respiratory-rate/dataPoints", "daily-oxygen-saturation/dataPoints", "daily-sleep-temperature-derivations/dataPoints",
+            "heart-rate/dataPoints:rollUp"])
+        let steps = await log.items
+        #expect(steps.count == 1 && steps[0].requests == 8 && transport.paths.count > 25)
+        let step = try #require(steps.first?.step)
+        #expect(step.nightChecked && step.output?.current?.date == today && step.output?.current?.recovery.score != nil)
+        #expect(step.snapshot?.recovery == step.output?.current?.recovery.score && step.notifications.contains { $0.id == "NOT-01" })
+        // El aviso no se repite al terminar, y lo de antes y lo de después es lo mismo.
+        #expect(!report.notifications.contains { $0.id == "NOT-01" })
+        #expect(report.output?.current?.recovery.score == step.output?.current?.recovery.score)
+    }
+
+    /// Si la noche no está, se sabe enseguida; y no se recalcula nada hasta el final.
+    @Test func withoutTheNightItSaysSoAtOnce() async throws {
+        let transport = OrderedTransport([:])
+        let (engine, _) = try engine(transport)
+        let log = StepLog()
+        let report = await engine.sync(.open, step: { await log.add($0, transport.paths.count) })
+        let steps = await log.items
+        #expect(steps.count == 1 && steps[0].step.nightChecked && steps[0].step.output == nil)
+        #expect(report.output?.current?.missingNight == .all)
+    }
+
+    /// Google rechaza la VFC: el pulso, los pasos y lo demás se traen igual, y el error se cuenta.
+    @Test func aRejectedVitalDoesNotStopTheRest() async throws {
+        let transport = OrderedTransport(Self.responses, statuses: ["daily-heart-rate-variability/dataPoints": 403])
+        let (engine, db) = try engine(transport)
+        let report = await engine.sync(.open)
+        #expect(!report.google.ok && report.google.error?.contains("403") == true && !report.google.cut)
+        #expect(transport.paths.contains { $0.hasSuffix("steps/dataPoints:rollUp") } && transport.paths.contains { $0.hasSuffix("exercise/dataPoints") })
+        #expect(try db.syncedUntil("google") == lastSync)
+    }
+
+    /// Al cortarla no sale ni una petición más, no se da por completa y lo que ya había llegado se queda.
+    @Test func stoppingStopsAskingGoogle() async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = OrderedTransport(Self.responses, stopAt: "steps/dataPoints:rollUp", reached: signal)
+        let (engine, db) = try engine(transport)
+        let running = Task { await engine.sync(.open) }
+        for await _ in reached { break }
+        await engine.stop()
+        let report = await running.value
+        #expect(report.google.cut && transport.paths.last?.hasSuffix("steps/dataPoints:rollUp") == true)
+        #expect(try db.syncedUntil("google") == lastSync && db.connection().lastError == nil)
+        #expect(report.output?.current?.recovery.score != nil)
+        #expect(try db.recentSyncLog().first { $0.source == "google_health" }?.error == "Cortada antes de terminar")
+    }
+
+    /// Un entreno nuevo del reloj se ve sin esperar a Google.
+    @Test func aWatchWorkoutDoesNotWaitForGoogle() async throws {
+        let workout = try #require(SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200).activities
+            .last { $0.source == .appleHealth })
+        let (engine, _) = try engine(OrderedTransport([:]), apple: FakeWatch(imp: AppleHealthImport(workouts: [workout])))
+        let log = StepLog()
+        _ = await engine.sync(.open, step: { await log.add($0, 0) })
+        let steps = await log.items.map(\.step)
+        #expect(steps.contains { !$0.nightChecked && $0.output?.fusedActivities.contains { $0.sources.contains(.appleHealth) } == true })
+        #expect(steps.contains { $0.nightChecked })
+    }
+}
+
 @Suite struct PlanNotificationTests {
     /// Viernes 2 de octubre de 2026 a las 12:00 UTC (14:00 en UTC+2).
     let friday = ISO8601DateFormatter().date(from: "2026-10-02T12:00:00Z")!

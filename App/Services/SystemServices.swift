@@ -22,6 +22,7 @@ enum BackgroundSync {
     }
 
     private static func run(_ task: BGTask, reason: SyncReason, model: AppModel) {
+        let end = TaskEnd(task)
         let work = Task { @MainActor in
             // iOS puede abrir la app solo para esto, sin pantalla: hay que leer antes los ajustes. Y la siguiente se deja programada ya, por si
             // corta esta a medias.
@@ -31,9 +32,32 @@ enum BackgroundSync {
             // Por la noche (cargando y con Wi-Fi) avanza también el historial completo.
             if reason == .nightly { await model.importHistoryInBackground(budget: 8 * 60) }
             schedule(usualWakeMinutes: model.profile.usualWakeMinutes, waitingForNight: model.isWaitingForNight)
-            task.setTaskCompleted(success: true)
+            end.finish(success: !Task.isCancelled)
         }
-        task.expirationHandler = { work.cancel() }
+        // iOS avisa unos segundos antes de cortar. La noche, que es lo primero que se pide, ya está guardada y enseñada.
+        task.expirationHandler = {
+            work.cancel()
+            Task { @MainActor in
+                await model.stopSync()
+                end.finish(success: false)
+            }
+        }
+    }
+
+    /// Da la tarea por terminada una sola vez, acabe a tiempo o la corte iOS.
+    private final class TaskEnd: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: BGTask?
+
+        init(_ task: BGTask) { self.task = task }
+
+        func finish(success: Bool) {
+            let pending = lock.withLock {
+                defer { task = nil }
+                return task
+            }
+            pending?.setTaskCompleted(success: success)
+        }
     }
 
     /// Programa el refresco 20 min después de la hora habitual de despertar y la revisión de las 3:00. Si falta la noche, el refresco es

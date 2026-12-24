@@ -104,11 +104,11 @@ sequenceDiagram
 
 1. Te despiertas; la pulsera sincroniza con la app Google Health y los datos llegan a la nube de Google.
 2. **Opción A — en segundo plano**: una `BGAppRefreshTask` programada para tu hora habitual de despertar descarga el sueño y los vitales, calcula la recuperación y lanza la notificación local «Tu recuperación está lista». iOS decide el momento exacto (funciona mejor si abres la app a diario).
-3. **Opción B — al abrir la app**: refresco inmediato (objetivo ≤ 3 s si los datos ya están en Google).
+3. **Opción B — al abrir la app**: refresco inmediato (objetivo ≤ 3 s si los datos ya están en Google). Lo primero que se pide es la noche, y se enseña sin esperar al resto (`SyncStep`); hasta que Google contesta, la tarjeta dice «Buscando tu noche…» en vez de mandarte a Google Health.
 4. Si aún no hay sueño en la API: «Aún no ha llegado tu noche», con la hora del último envío de la pulsera y acceso directo a Google Health. Mientras esa tarjeta está a la vista, la app vuelve a mirar sola (a los 45 s y después cada vez más espaciado), y al volver de Google Health mira en cuanto han pasado 10 s. Con la app cerrada, si a la hora de despertar no había llegado, la tarea en segundo plano se repite cada media hora hasta la una de la tarde (iOS decide el momento exacto).
 5. Los *widgets*, las esferas y las complicaciones dejan de enseñar las cifras de ayer a las 04:00 aunque nadie abra la app: cada dato lleva su día.
 
-Al abrir la app se enseña al instante lo último que se calculó (`AppDatabase.lastOutput`), llevado al día de hoy, y se recalcula después.
+Al abrir la app se enseña al instante lo último que se calculó (`AppDatabase.lastOutput`), llevado al día de hoy, y se recalcula después; si falta la noche, antes se pregunta a Google.
 
 ### 4.3 Ciclo fisiológico
 
@@ -123,7 +123,7 @@ Como en WHOOP, el día no va de medianoche a medianoche: **un ciclo empieza al d
 | Tarea en segundo plano | `BGAppRefreshTask` matinal (cada media hora mientras falte la noche) | Entrega en segundo plano al guardarse un entrenamiento |
 | Nocturno (`BGProcessingTask`, cargando y con Wi-Fi) | Revisión de los últimos 7 días (datos editados o tardíos) y recálculo de líneas base | Revisión de 30 días (borrados perdidos, rutas añadidas después) |
 
-Al abrir, las dos fuentes se sincronizan **en paralelo** (RF-SYN-09): Salud responde en local y se pinta primero; al llegar lo de Google se rehace la fusión de las ventanas afectadas y se recalculan las puntuaciones. La API de Google no tiene *feed* de cambios, así que se re-consultan ventanas recientes; la ingesta es idempotente (RNF-DIS-03). Las cuotas (300 peticiones/min por usuario) quedan muy lejos. `pairedDevices.lastSyncTime` evita consultas inútiles si la pulsera no ha sincronizado.
+Al abrir, las dos fuentes se sincronizan **en paralelo** (RF-SYN-09): Salud responde en local, y un entreno nuevo se pinta sin esperar a Google; al llegar lo de Google se rehace la fusión de las ventanas afectadas y se recalculan las puntuaciones. La API de Google no tiene *feed* de cambios, así que se re-consultan ventanas recientes; la ingesta es idempotente (RNF-DIS-03). Las cuotas (300 peticiones/min por usuario) quedan muy lejos. `pairedDevices.lastSyncTime` evita consultas inútiles si la pulsera no ha sincronizado.
 
 ### 4.5 Después de correr con el Apple Watch
 

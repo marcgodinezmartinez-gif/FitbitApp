@@ -15,6 +15,15 @@ public enum HealthAPIError: Error, Equatable, Sendable, LocalizedError {
     case decoding(String)
     case network(String)
 
+    /// Google ha rechazado esa petición o la ha contestado mal, pero las demás pueden ir bien.
+    public var isAboutOneRequest: Bool {
+        switch self {
+        case .http(let status, _): return status < 500
+        case .decoding: return true
+        default: return false
+        }
+    }
+
     public var errorDescription: String? {
         switch self {
         case .notConfigured: return "Falta configurar el cliente OAuth de Google en la app."
@@ -42,17 +51,46 @@ public struct URLSessionTransport: HTTPTransport {
     public init(session: URLSession = .shared) { self.session = session }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        try await withCheckedThrowingContinuation { cont in
-            let task = session.dataTask(with: request) { data, response, error in
-                if let error {
-                    cont.resume(throwing: HealthAPIError.network(error.localizedDescription))
-                } else if let http = response as? HTTPURLResponse {
-                    cont.resume(returning: (data ?? Data(), http))
-                } else {
-                    cont.resume(throwing: HealthAPIError.network("respuesta no HTTP"))
+        let running = RunningRequest()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { cont in
+                let task = session.dataTask(with: request) { data, response, error in
+                    if let error {
+                        cont.resume(throwing: HealthAPIError.network(error.localizedDescription))
+                    } else if let http = response as? HTTPURLResponse {
+                        cont.resume(returning: (data ?? Data(), http))
+                    } else {
+                        cont.resume(throwing: HealthAPIError.network("respuesta no HTTP"))
+                    }
                 }
+                running.start(task)
             }
-            task.resume()
+        } onCancel: {
+            running.cancel()
         }
+    }
+}
+
+/// La petición en marcha, para poder cortarla desde fuera.
+private final class RunningRequest: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: URLSessionDataTask?
+    private var cancelled = false
+
+    func start(_ new: URLSessionDataTask) {
+        let cut = lock.withLock {
+            task = new
+            return cancelled
+        }
+        new.resume()
+        if cut { new.cancel() }
+    }
+
+    func cancel() {
+        let running = lock.withLock {
+            cancelled = true
+            return task
+        }
+        running?.cancel()
     }
 }

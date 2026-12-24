@@ -153,6 +153,8 @@ extension SyncEngine {
                 break
             } catch {
                 state = before
+                // Cortada (has salido de la app, o estás borrando los datos): ese tramo se repite la próxima vez, y no ha fallado nada.
+                if Task.isCancelled || error is CancellationError { break }
                 state.lastError = String(describing: error)
                 // Sin conexión o sin permiso se reintenta más tarde; otro fallo repetido salta el tramo.
                 if !Self.isTransient(error) {

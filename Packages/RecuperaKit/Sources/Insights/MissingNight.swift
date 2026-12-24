@@ -7,11 +7,19 @@ public struct MissingNightNote: Sendable, Hashable {
     public var message: String
     /// Abrir Google Health hace que la pulsera envíe sus datos.
     public var offersGoogleHealth: Bool
+    /// Google aún no ha contestado si la tiene.
+    public var isSearching = false
 
-    /// `lastUpload`: cuándo envió datos la pulsera por última vez. `nil` si no falta nada.
-    public static func make(for cycle: CycleMetrics, lastUpload: Date?, now: Date, utcOffsetSeconds: Int) -> MissingNightNote? {
+    /// `lastUpload`: cuándo envió datos la pulsera por última vez. `searching`: Google aún no ha contestado, así que no se sabe si falta
+    /// de verdad. `nil` si no falta nada.
+    public static func make(for cycle: CycleMetrics, lastUpload: Date?, searching: Bool = false, now: Date,
+                            utcOffsetSeconds: Int) -> MissingNightNote? {
         guard let missing = cycle.missingNight else { return nil }
         let waiting = cycle.isWaitingForNight(now: now)
+        if waiting, searching {
+            return MissingNightNote(title: missing == .all ? "Buscando tu noche…" : "Buscando lo que falta de tu noche…",
+                                    message: "Preguntando a Google si ya la tiene.", offersGoogleHealth: false, isSearching: true)
+        }
         switch missing {
         case .vitals:
             return MissingNightNote(title: waiting ? "Falta lo último de tu noche" : "Sin recuperación hoy",

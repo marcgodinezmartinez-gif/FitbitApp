@@ -146,6 +146,8 @@ public actor GoogleHealthClient {
         var attempt = 0
         var refreshed = false
         while true {
+            // Si se ha cortado la sincronización, ni una petición más.
+            try Task.checkCancellation()
             attempt += 1
             await throttle()
             var req = URLRequest(url: comps.url!)

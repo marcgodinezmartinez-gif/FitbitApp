@@ -424,10 +424,15 @@ struct MissingNightCard: View {
     var body: some View {
         switch model.connection.googleStatus {
         case .active:
-            if let note = MissingNightNote.make(for: cycle, lastUpload: model.connection.deviceLastSyncAt, now: AppModel.now,
-                                                utcOffsetSeconds: TimeZone.current.secondsFromGMT()) {
+            if let note = MissingNightNote.make(for: cycle, lastUpload: model.connection.deviceLastSyncAt, searching: model.isLookingForNight,
+                                                now: AppModel.now, utcOffsetSeconds: TimeZone.current.secondsFromGMT()) {
                 Card {
-                    Label(note.title, systemImage: "moon.zzz").font(.headline).foregroundStyle(Palette.textPrimary)
+                    Label {
+                        Text(note.title)
+                    } icon: {
+                        if note.isSearching { ProgressView() } else { Image(systemName: "moon.zzz") }
+                    }
+                    .font(.headline).foregroundStyle(Palette.textPrimary)
                     Text(note.message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 10) {
                         if note.offersGoogleHealth {
@@ -464,7 +469,7 @@ struct MissingNightCard: View {
         for seconds in [45, 60, 60, 120, 180, 300, 300, 600] {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, model.isWaitingForNight else { return }
-            await model.sync(.open)
+            await model.sync(.open, quietly: true)
         }
     }
 }

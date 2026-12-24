@@ -150,6 +150,15 @@ extension AppDatabase {
         }
     }
 
+    /// Huella de tu última noche y de los vitales de los dos últimos días: si cambia al sincronizar, ha llegado algo que enseñar.
+    public func nightMark() throws -> String {
+        try writer.read { db in
+            let sleep = try String.fetchOne(db, sql: "SELECT json FROM sleep_session ORDER BY end_ts DESC LIMIT 1") ?? ""
+            let vitals = try String.fetchAll(db, sql: "SELECT date || json FROM vitals ORDER BY date DESC LIMIT 2")
+            return ([sleep] + vitals).joined(separator: "|")
+        }
+    }
+
     /// Fusiona campos parciales de los vitales del día (cada tipo diario llega por separado).
     public func mergeVitals(_ items: [NightlyVitals]) throws {
         try writer.write { db in

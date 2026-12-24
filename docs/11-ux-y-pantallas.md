@@ -144,7 +144,8 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 |---|---|---|
 | Calibrando | «Estamos conociendo tu cuerpo: 2 de 4 noches» | Explicación |
 | Abriendo la app | «Preparando tu día…» (solo la primera vez: después se enseña al instante lo último que se calculó) | — |
-| Esperando la noche | «Aún no ha llegado tu noche. La pulsera envió datos por última vez ayer a las 23:10. Abre Google Health para que envíe la noche y vuelve: aparecerá aquí sola.» Mientras tanto, sin consejo del día, vitales ni hora de acostarse | Botón «Abrir Google Health» (enlace universal documentado `https://www.fitbit.com/in-app/today`; al abrirse, Google Health sincroniza la pulsera si está cerca) y «Ver ayer» |
+| Buscando la noche | Al abrir la app, mientras Google contesta: «Buscando tu noche…», con la rueda girando | «Ver ayer» |
+| Esperando la noche | Google ha contestado y no está: «Aún no ha llegado tu noche. La pulsera envió datos por última vez ayer a las 23:10. Abre Google Health para que envíe la noche y vuelve: aparecerá aquí sola.» Mientras tanto, sin consejo del día, vitales ni hora de acostarse | Botón «Abrir Google Health» (enlace universal documentado `https://www.fitbit.com/in-app/today`; al abrirse, Google Health sincroniza la pulsera si está cerca) y «Ver ayer» |
 | Falta la VFC de la noche | «Tu sueño ya está. La VFC y el pulso en reposo suelen llegar unos minutos después, y con ellos tu recuperación.» | «Ver ayer» |
 | Dato de otro día en «Mi panel» | «de ayer», «del lunes» en lugar de la diferencia con lo habitual | — |
 | Apple Health sin datos | «No vemos entrenamientos del Apple Watch. Si corres con él, revisa Salud › Compartir › Apps › {app}.» | Ayuda paso a paso (iOS no revela si se denegó el permiso) |

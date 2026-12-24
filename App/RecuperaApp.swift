@@ -14,6 +14,7 @@ struct RecuperaApp: App {
         BackgroundSync.register(model: model)
         NotificationRouter.install(model: model)
         WatchLink.shared.start()
+        model.listenToHealthAtLaunch()
     }
 
     var body: some Scene {

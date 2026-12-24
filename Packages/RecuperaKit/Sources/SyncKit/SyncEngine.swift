@@ -13,6 +13,8 @@ public struct SourceResult: Sendable, Hashable {
     public var records: Int
     public var error: String?
     public var skipped: Bool
+    /// La ha cortado iOS o el borrado de los datos: no ha fallado nada, solo está a medias.
+    public var cut = false
 
     public static let skippedResult = SourceResult(ok: true, records: 0, error: nil, skipped: true)
 }
@@ -32,6 +34,18 @@ public struct ImportProgress: Sendable {
 }
 
 public typealias ImportProgressHandler = @Sendable (ImportProgress) async -> Void
+
+/// Lo que se puede enseñar sin esperar a que termine la sincronización: la noche en cuanto Google la da, o un entreno del reloj.
+public struct SyncStep: Sendable {
+    /// Google ya ha contestado si está tu noche.
+    public var nightChecked = false
+    /// Métricas recalculadas; `nil` si no ha llegado nada nuevo.
+    public var output: MetricsOutput?
+    public var notifications: [PlannedNotification] = []
+    public var snapshot: WidgetSnapshot?
+}
+
+public typealias SyncStepHandler = @Sendable (SyncStep) async -> Void
 
 public struct SyncReport: Sendable {
     public var google: SourceResult
@@ -73,10 +87,12 @@ public actor SyncEngine {
     }
 
     /// Sincroniza las dos fuentes en paralelo, recalcula y decide los avisos. Si ya hay una en curso, espera a esa.
-    /// En la primera importación (`.backfill`), `progress` recibe cada fase con las métricas ya recalculadas.
-    public func sync(_ reason: SyncReason, backfillDays: Int = 90, progress: ImportProgressHandler? = nil) async -> SyncReport {
+    /// En la primera importación (`.backfill`), `progress` recibe cada fase con las métricas ya recalculadas. En las demás, `step` recibe
+    /// lo que ya se puede enseñar antes de que acabe.
+    public func sync(_ reason: SyncReason, backfillDays: Int = 90, progress: ImportProgressHandler? = nil,
+                     step: SyncStepHandler? = nil) async -> SyncReport {
         if let inFlight { return await inFlight.value }
-        let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress) }
+        let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress, step: reason == .backfill ? nil : step) }
         inFlight = task
         let r = await task.value
         if inFlight == task { inFlight = nil }
@@ -92,35 +108,52 @@ public actor SyncEngine {
         }
     }
 
-    private func run(_ reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?) async -> SyncReport {
+    private func run(_ reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?, step: SyncStepHandler?) async -> SyncReport {
         let start = now()
         let settings = (try? db.settings()) ?? AppSettings()
         let googleDue = isGoogleDue(reason, at: start)
-        async let appleResult = runApple(settings: settings, backfillDays: backfillDays, reason: reason)
-        async let googleResult: SourceResult = googleDue ? runGoogle(reason: reason, backfillDays: backfillDays, progress: progress)
-            : .skippedResult
+        async let appleResult = runApple(settings: settings, backfillDays: backfillDays, reason: reason, step: googleDue ? step : nil)
+        async let googleResult: SourceResult = googleDue
+            ? runGoogle(settings: settings, reason: reason, backfillDays: backfillDays, progress: progress, step: step) : .skippedResult
         let (a, g) = await (appleResult, googleResult)
         if googleDue { lastGoogleRun = start }
 
         var output: MetricsOutput?
-        var planned: [PlannedNotification] = []
-        var snapshot: WidgetSnapshot?
+        var outside: (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) = ([], nil)
         do {
             let out = try recompute()
             output = out
-            let conn = (try? db.connection()) ?? ConnectionState()
-            let sent = sentNotifications()
-            let today = LocalDate(now(), utcOffsetSeconds: utcOffset())
-            planned = NotificationPlanner.plan(output: out, newWatchWorkoutIDs: a.newIDs, connection: conn, settings: settings,
-                                               sent: sent, now: now(), utcOffsetSeconds: utcOffset(),
-                                               weeklyPlan: try? db.weeklyPlanProgress(output: out, today: today, utcOffsetSeconds: utcOffset()))
-            markSent(planned)
-            snapshot = makeSnapshot(out)
+            outside = whatGoesOutside(out, newWatchWorkoutIDs: a.newIDs, settings: settings)
         } catch {
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "engine", kind: reason.rawValue, status: "error",
                                      records: 0, error: String(describing: error)))
         }
-        return SyncReport(google: g, apple: a.result, output: output, newWatchWorkoutIDs: a.newIDs, notifications: planned, snapshot: snapshot)
+        return SyncReport(google: g, apple: a.result, output: output, newWatchWorkoutIDs: a.newIDs, notifications: outside.notifications,
+                          snapshot: outside.snapshot)
+    }
+
+    /// Los avisos que tocan (ya anotados como enviados) y lo que enseñan los *widgets*.
+    private func whatGoesOutside(_ out: MetricsOutput, newWatchWorkoutIDs: [String],
+                                 settings: AppSettings) -> (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
+        let conn = (try? db.connection()) ?? ConnectionState()
+        let today = LocalDate(now(), utcOffsetSeconds: utcOffset())
+        let planned = NotificationPlanner.plan(output: out, newWatchWorkoutIDs: newWatchWorkoutIDs, connection: conn, settings: settings,
+                                               sent: sentNotifications(), now: now(), utcOffsetSeconds: utcOffset(),
+                                               weeklyPlan: try? db.weeklyPlanProgress(output: out, today: today, utcOffsetSeconds: utcOffset()))
+        markSent(planned)
+        return (planned, makeSnapshot(out))
+    }
+
+    /// Google ya ha contestado si está la noche. Si ha llegado algo de ella, se enseña y se avisa sin esperar a todo lo demás.
+    private func nightChecked(before: String?, settings: AppSettings, step: SyncStepHandler) async {
+        var s = SyncStep(nightChecked: true)
+        if let mark = try? db.nightMark(), mark != before, let out = try? recompute() {
+            let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings)
+            s.output = out
+            s.notifications = outside.notifications
+            s.snapshot = outside.snapshot
+        }
+        await step(s)
     }
 
     /// Google, como mucho una vez por minuto al volver a la app (RF-SYN-03). Si lo pides tú, o si falta la noche (vienes de abrir
@@ -182,7 +215,8 @@ public actor SyncEngine {
 
     // MARK: Apple Health (Apple Watch)
 
-    private func runApple(settings: AppSettings, backfillDays: Int, reason: SyncReason) async -> (result: SourceResult, newIDs: [String]) {
+    private func runApple(settings: AppSettings, backfillDays: Int, reason: SyncReason,
+                          step: SyncStepHandler?) async -> (result: SourceResult, newIDs: [String]) {
         guard let apple, apple.isAvailable, settings.healthKitEnabled else { return (.skippedResult, []) }
         let start = now()
         do {
@@ -201,6 +235,8 @@ public actor SyncEngine {
             let records = imp.workouts.count + imp.heartRateMinutes.count + imp.vo2max.count
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "apple_health", kind: reason.rawValue, status: "ok", records: records))
             let newIDs = imp.workouts.map(\.id).filter { !known.contains($0) }
+            // Un entreno nuevo del reloj se ve ya, sin esperar a que Google conteste.
+            if let step, !newIDs.isEmpty, let out = try? recompute() { await step(SyncStep(output: out)) }
             return (SourceResult(ok: true, records: records, error: nil, skipped: false), newIDs)
         } catch {
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "apple_health", kind: reason.rawValue, status: "error",
@@ -223,9 +259,11 @@ public actor SyncEngine {
 
     // MARK: Google Health (Fitbit Air)
 
-    private func runGoogle(reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?) async -> SourceResult {
+    private func runGoogle(settings: AppSettings, reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?,
+                           step: SyncStepHandler?) async -> SourceResult {
         guard let google, await google.isConnected() else { return .skippedResult }
         let start = now()
+        let night = try? db.nightMark()
         let off = utcOffset()
         let lastSynced = try? db.syncedUntil("google")
         let from: Date
@@ -241,7 +279,9 @@ public actor SyncEngine {
         do {
             let records = reason == .backfill
                 ? try await backfillGoogle(google, from: from, to: start, utcOffset: off, progress: progress)
-                : try await importGoogle(google, from: from, to: start, utcOffset: off)
+                : try await importGoogle(google, from: from, to: start, utcOffset: off) {
+                    if let step { await nightChecked(before: night, settings: settings, step: step) }
+                }
             let skipped = await google.skippedPoints - skippedBefore
             if skipped > 0 { googleWarnings.append("\(skipped) puntos ilegibles descartados") }
             try db.setSynced("google", until: start)
@@ -263,17 +303,31 @@ public actor SyncEngine {
                                      records: 0, error: e.errorDescription))
             return SourceResult(ok: false, records: 0, error: e.errorDescription, skipped: false)
         } catch {
-            let message = String(describing: error)
-            try? db.updateConnection { $0.lastError = message }
+            // Si la ha cortado iOS (o el borrado de los datos), no hay nada roto que contar: la próxima sigue donde se quedó.
+            let cut = Task.isCancelled || error is CancellationError
+            let message = cut ? "Cortada antes de terminar" : String(describing: error)
+            if !cut { try? db.updateConnection { $0.lastError = message } }
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "google_health", kind: reason.rawValue, status: "error",
                                      records: 0, error: message))
-            return SourceResult(ok: false, records: 0, error: message, skipped: false)
+            return SourceResult(ok: false, records: 0, error: message, skipped: false, cut: cut)
         }
     }
 
-    /// Sincronización normal: todo el intervalo de una vez.
-    func importGoogle(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int) async throws -> Int {
-        try await importGoogleMinutes(g, from: from, to: to) + importGoogleDaily(g, from: from, to: to, utcOffset: off)
+    /// Sincronización normal: primero la noche y el pulso, que es lo que esperas al abrir la app (ocho peticiones); entonces se llama a
+    /// `nightReady`, y después llega el resto (más de veinte). Si Google contesta mal a algo de la noche, lo demás se trae igual y el
+    /// error se cuenta al final.
+    func importGoogle(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, nightReady: () async -> Void) async throws -> Int {
+        var night = NightImport()
+        var failure: HealthAPIError?
+        do { night = try await importGoogleNight(g, from: from, to: to, utcOffset: off) } catch let e as HealthAPIError where e.isAboutOneRequest {
+            failure = e
+        }
+        var records = try await night.records + importGoogleHeartRate(g, from: from, to: to)
+        await nightReady()
+        records += try await importGoogleSteps(g, from: from, to: to)
+        records += try await importGoogleDay(g, from: from, to: to, utcOffset: off, night: night)
+        if let failure { throw failure }
+        return records
     }
 
     /// Primera importación por fases (doc. 10 §5): 1) noches, vitales, entrenamientos y totales de todo el periodo (pocas
@@ -306,21 +360,55 @@ public actor SyncEngine {
 
     /// FC, pasos y distancia por minuto.
     func importGoogleMinutes(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
-        var records = 0
+        try await importGoogleHeartRate(g, from: from, to: to) + importGoogleSteps(g, from: from, to: to)
+    }
+
+    private func importGoogleHeartRate(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
         let hr = GoogleMapping.hrMinutes(try await g.rollUp(.heartRate, from: from, to: to))
         try db.upsertHRMinutes(hr)
-        records += hr.count
+        return hr.count
+    }
+
+    private func importGoogleSteps(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
         let steps = try await g.rollUp(.steps, from: from, to: to)
         let dist = try await g.rollUp(.distance, from: from, to: to)
         let mins = GoogleMapping.activityMinutes(steps: steps, distance: dist)
         try db.upsertActivityMinutes(mins)
-        records += mins.count
-        return records
+        return mins.count
     }
 
     /// Dispositivo, sueño, entrenamientos, vitales diarios, VO₂ máx. y totales del día.
     func importGoogleDaily(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, devices readDevices: Bool = true) async throws -> Int {
+        let night = try await importGoogleNight(g, from: from, to: to, utcOffset: off, devices: readDevices)
+        return try await night.records + importGoogleDay(g, from: from, to: to, utcOffset: off, night: night)
+    }
+
+    /// Lo que se ha leído con la noche y hace falta también para los datos ampliados del día.
+    struct NightImport {
         var records = 0
+        var hrv: [APIDataPoint] = [], spo2: [APIDataPoint] = [], temp: [APIDataPoint] = []
+    }
+
+    /// Los datos diarios se piden con margen: la fecha es la del día en que te despiertas.
+    private static func dailyRange(from: Date, to: Date) -> (from: Date, to: Date) {
+        (from.addingTimeInterval(-3 * 86_400), to.addingTimeInterval(86_400))
+    }
+
+    private func daily(_ g: GoogleHealthClient, _ t: HealthDataType, from: Date, to: Date, utcOffset off: Int) async throws -> [APIDataPoint] {
+        let r = Self.dailyRange(from: from, to: to)
+        return try await g.list(t, filter: HealthFilter.make(t, from: r.from, to: r.to, utcOffsetSeconds: off))
+    }
+
+    /// Datos secundarios (SpO₂, temperatura y VO₂ máx.): si fallan, se sigue sin ellos y queda anotado en el registro.
+    private func secondary(_ g: GoogleHealthClient, _ t: HealthDataType, from: Date, to: Date, utcOffset off: Int) async -> [APIDataPoint] {
+        do { return try await daily(g, t, from: from, to: to, utcOffset: off) } catch {
+            googleWarnings.append("\(t.rawValue): \(String(describing: error).prefix(160))")
+            return []
+        }
+    }
+
+    /// Lo que hace falta para tu recuperación: cuándo envió datos la pulsera, el sueño y los vitales de la noche.
+    func importGoogleNight(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, devices readDevices: Bool = true) async throws -> NightImport {
         if readDevices, let devices = try? await g.pairedDevices() {
             let tracker = devices.first { $0.deviceType == "TRACKER" } ?? devices.first
             try db.updateConnection {
@@ -335,13 +423,26 @@ public actor SyncEngine {
         do { sleepPoints = try await g.reconcile(.sleep, filter: sleepFilter) } catch { sleepPoints = try await g.list(.sleep, filter: sleepFilter) }
         let sleeps = GoogleMapping.sleepSessions(sleepPoints)
         try db.upsertSleepSessions(sleeps)
-        records += sleeps.count
 
+        var night = NightImport()
+        night.hrv = try await daily(g, .dailyHeartRateVariability, from: from, to: to, utcOffset: off)
+        let rhr = try await daily(g, .dailyRestingHeartRate, from: from, to: to, utcOffset: off)
+        let rr = try await daily(g, .dailyRespiratoryRate, from: from, to: to, utcOffset: off)
+        night.spo2 = await secondary(g, .dailyOxygenSaturation, from: from, to: to, utcOffset: off)
+        night.temp = await secondary(g, .dailySleepTemperatureDerivations, from: from, to: to, utcOffset: off)
+        try Task.checkCancellation()
+        let vit = GoogleMapping.vitals(hrv: night.hrv, rhr: rhr, spo2: night.spo2, rr: rr, temp: night.temp)
+        try db.mergeVitals(vit)
+        night.records = sleeps.count + vit.count
+        return night
+    }
+
+    /// El resto de lo que se guarda por día: entrenamientos, VO₂ máx., totales y datos ampliados.
+    private func importGoogleDay(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, night: NightImport) async throws -> Int {
         let exercisePoints = try await g.list(.exercise, filter: HealthFilter.make(.exercise, from: from, to: to, utcOffsetSeconds: off))
         let exercises = GoogleMapping.activities(exercisePoints)
         try db.upsertActivities(exercises)
         try db.saveActivityDetails(GoogleMapping.activityDetails(exercisePoints))
-        records += exercises.count
         // FC segundo a segundo: de todas las carreras que aún no la tienen (análisis de carreras) y de los últimos entrenos.
         var hrTargets = exercises.filter { $0.kind.isRun && $0.durationMinutes >= 5 }
         for e in exercises.suffix(8) where e.durationMinutes >= 10 && !hrTargets.contains(where: { $0.id == e.id }) { hrTargets.append(e) }
@@ -354,28 +455,9 @@ public actor SyncEngine {
                                         pageSize: 10_000, maxPages: 3)
             try db.upsertHRSamples(GoogleMapping.hrSamples(pts ?? []), activityID: e.id)
         }
+        try db.upsertVO2(GoogleMapping.vo2(await secondary(g, .dailyVo2Max, from: from, to: to, utcOffset: off)))
 
-        let dFrom = from.addingTimeInterval(-3 * 86_400)
-        let dTo = to.addingTimeInterval(86_400)
-        func daily(_ t: HealthDataType) async throws -> [APIDataPoint] {
-            try await g.list(t, filter: HealthFilter.make(t, from: dFrom, to: dTo, utcOffsetSeconds: off))
-        }
-        /// Datos secundarios (SpO₂, temperatura y VO₂ máx.): si fallan, se sigue sin ellos y queda anotado en el registro.
-        func secondary(_ t: HealthDataType) async -> [APIDataPoint] {
-            do { return try await daily(t) } catch {
-                googleWarnings.append("\(t.rawValue): \(String(describing: error).prefix(160))")
-                return []
-            }
-        }
-        let hrvPoints = try await daily(.dailyHeartRateVariability)
-        let spo2Points = await secondary(.dailyOxygenSaturation)
-        let tempPoints = await secondary(.dailySleepTemperatureDerivations)
-        let vit = GoogleMapping.vitals(hrv: hrvPoints, rhr: try await daily(.dailyRestingHeartRate),
-                                       spo2: spo2Points, rr: try await daily(.dailyRespiratoryRate), temp: tempPoints)
-        try db.mergeVitals(vit)
-        records += vit.count
-        try db.upsertVO2(GoogleMapping.vo2(await secondary(.dailyVo2Max)))
-
+        let (dFrom, dTo) = Self.dailyRange(from: from, to: to)
         let a = LocalDate(dFrom, utcOffsetSeconds: off), b = LocalDate(dTo, utcOffsetSeconds: off)
         let range = ((a.year, a.month, a.day), (b.year, b.month, b.day))
         // Totales del día (pasos, distancia, calorías): si fallan, la importación sigue con los minutos y queda anotado.
@@ -404,13 +486,15 @@ public actor SyncEngine {
         // Las curvas de la noche (VFC y SpO₂ muestra a muestra) solo de las dos últimas semanas: son muchas muestras.
         let recent = to > now().addingTimeInterval(-3 * 86_400)
         let curvesFrom = max(dFrom, to.addingTimeInterval(-14 * 86_400))
-        let extras = GoogleMapping.dayExtras(hrv: hrvPoints, spo2: spo2Points, temp: tempPoints,
+        let extras = GoogleMapping.dayExtras(hrv: night.hrv, spo2: night.spo2, temp: night.temp,
                                              respSummary: await samples(.respiratoryRateSleepSummary, from: dFrom),
                                              hrvSamples: recent ? await samples(.heartRateVariability, from: curvesFrom) : [],
                                              spo2Samples: recent ? await samples(.oxygenSaturation, from: curvesFrom) : [],
-                                             zones: await secondary(.dailyHeartRateZones), rollups: rollups)
+                                             zones: await secondary(g, .dailyHeartRateZones, from: from, to: to, utcOffset: off), rollups: rollups)
+        // Los datos secundarios no lanzan errores: si se ha cortado a medias, esto no puede darse por traído.
+        try Task.checkCancellation()
         try db.mergeDayExtras(extras)
-        return records
+        return exercises.count
     }
 
     // MARK: Conexión
