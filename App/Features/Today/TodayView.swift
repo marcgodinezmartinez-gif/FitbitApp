@@ -450,7 +450,7 @@ struct MissingNightCard: View {
             }
         case .needsReauth, .revoked:
             StateCard(symbol: "link", title: "Vuelve a conectar Google Health",
-                      message: "El permiso de Google ha caducado y, sin él, no llegan tus noches. Solo hay que volver a entrar.")
+                      message: "La app se ha quedado sin permiso de Google y, sin él, no llegan tus noches. Solo hay que volver a entrar.")
             sourcesButton
         case .disconnected:
             ConnectGoogleCard()

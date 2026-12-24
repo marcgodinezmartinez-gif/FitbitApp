@@ -32,10 +32,45 @@ import Testing
         try db.addCoachSpend(day: "2026-09-28", questions: 1, costUSD: 0.02)
         let spend = try db.coachSpend(fromDay: "2026-09-01")
         #expect(spend.questions == 2 && abs(spend.costUSD - 0.07) < 1e-9)
-        let files = try db.exportAll()
-        #expect(files["journal_answer.json"]?.contains("Día largo") == true)
-        #expect(files.keys.contains("coach_message.json"))
-        #expect(!files.keys.contains("hk_anchor.json"))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("recupera-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try db.upsertHRMinutes([HRMinute(minute: 1_790_000_040, bpmAvg: 61.5, samples: 3, source: .googleHealth)])
+        try db.export(to: folder)
+        #expect(try String(contentsOf: folder.appendingPathComponent("journal_answer.json"), encoding: .utf8).contains("Día largo"))
+        let pulse = try String(contentsOf: folder.appendingPathComponent("hr_minute.csv"), encoding: .utf8)
+        #expect(pulse == "source,minute,bpm_avg,bpm_min,bpm_max,samples\ngoogle_health,1790000040,61.5,,,3\n")
+    }
+
+    /// Una fila en cada tabla de la base de datos: ninguna se queda sin exportar ni sin borrar, tampoco las que se añadan.
+    @Test func everyTableIsExportedAndWiped() throws {
+        let db = try AppDatabase.inMemory()
+        let tables = try db.writer.write { db -> [String] in
+            try db.execute(sql: "PRAGMA defer_foreign_keys = ON")
+            let tables = try AppDatabase.tables(db)
+            for t in tables {
+                let values = try db.columns(in: t).map { $0.type == "TEXT" ? "'a, \"b\"'" : $0.type == "BLOB" ? "x'01'" : "1" }
+                try db.execute(sql: "INSERT INTO \(t) VALUES (\(values.joined(separator: ",")))")
+            }
+            return tables
+        }
+        #expect(tables.count >= 32 && tables.contains("day_extras"))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("recupera-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try db.export(to: folder)
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        let exported = Set(files.map { ($0 as NSString).deletingPathExtension })
+        #expect(exported == Set(tables).subtracting(["hk_anchor", "sync_state", "segment_scan"]))
+        #expect(files.filter { $0.hasSuffix(".csv") }.count == 5)
+        let hr = try String(contentsOf: folder.appendingPathComponent("hr_minute.csv"), encoding: .utf8)
+        #expect(hr.split(separator: "\n").last == "\"a, \"\"b\"\"\",1,1.0,1.0,1.0,1")
+
+        try db.wipeAll()
+        for t in tables {
+            let left = try db.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM \(t)") }
+            #expect(left == 0, "\(t)")
+        }
     }
 
     @Test func idempotentIngestion() throws {

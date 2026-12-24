@@ -226,6 +226,7 @@ public actor SyncEngine {
             let imp = try await apple.importChanges(anchors: db, backfillDays: max(backfillDays, 180))
             let known = (try? db.activityIDs(source: .appleHealth)) ?? []
             try saveApple(imp)
+            for (type, anchor) in imp.anchors { try db.setAnchor(anchor, for: type) }
             if detailVersion.version < DetailVersion.current { try db.writeState("apple_detail_version", DetailVersion(version: DetailVersion.current)) }
             try db.updateConnection {
                 $0.healthKitLastImportAt = self.now()
@@ -261,7 +262,12 @@ public actor SyncEngine {
 
     private func runGoogle(settings: AppSettings, reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?,
                            step: SyncStepHandler?) async -> SourceResult {
-        guard let google, await google.isConnected() else { return .skippedResult }
+        guard let google else { return .skippedResult }
+        guard await google.isConnected() else {
+            // La copia de iCloud restaurada en otro iPhone trae los datos, pero no el permiso de Google: hay que volver a entrar.
+            if (try? db.connection())?.googleStatus == .active { try? db.updateConnection { $0.googleStatus = .needsReauth } }
+            return .skippedResult
+        }
         let start = now()
         let night = try? db.nightMark()
         let off = utcOffset()

@@ -504,6 +504,7 @@ struct SettingsView: View {
 struct PrivacyView: View {
     @Environment(AppModel.self) private var model
     @State private var archive: URL?
+    @State private var exporting = false
     @State private var exportError: String?
     @State private var confirmWipe = false
 
@@ -513,17 +514,28 @@ struct PrivacyView: View {
                 Text("Tus datos se guardan solo en este iPhone, cifrados por iOS. No hay servidor ni cuentas. Solo salen del iPhone hacia Google (para descargar tus datos) y, si activas el Coach, hacia el proveedor de IA que elijas.")
                     .font(.footnote).foregroundStyle(Palette.textSecondary)
             }
-            Section("Tus datos") {
+            Section {
                 if let archive {
                     ShareLink(item: archive) { Label("Compartir la exportación", systemImage: "square.and.arrow.up") }
-                } else {
-                    Button("Exportar mis datos (.zip)") {
-                        do { archive = try model.exportArchive() } catch { exportError = error.localizedDescription }
+                } else if exporting {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("Preparando el archivo…").foregroundStyle(Palette.textSecondary)
                     }
+                } else {
+                    Button("Exportar mis datos (.zip)") { Task { await export() } }
                 }
                 if let exportError { Text(exportError).font(.footnote).foregroundStyle(Palette.recoveryLow) }
-                Toggle("Excluir de la copia de iCloud", isOn: Binding(get: { model.settings.excludeFromICloudBackup },
-                                                                       set: { v in model.setExcludedFromBackup(v) }))
+            } header: {
+                Text("Exportar")
+            } footer: {
+                Text("Todo lo que guarda la app: pulso, noches, carreras con su ruta, diario, ajustes y charlas con el Coach.")
+            }
+            Section {
+                Toggle("Incluir en la copia de iCloud", isOn: Binding(get: { !model.settings.excludeFromICloudBackup },
+                                                                      set: { v in model.setExcludedFromBackup(!v) }))
+            } footer: {
+                Text("Si cambias de iPhone, las noches y las carreras se vuelven a descargar; el diario, el plan, los ajustes y el Coach solo vuelven si están en la copia. Google y la clave de la IA habrá que ponerlos otra vez.")
             }
             Section {
                 Button("Borrar todos los datos", role: .destructive) { confirmWipe = true }
@@ -535,6 +547,13 @@ struct PrivacyView: View {
         .confirmationDialog("¿Borrar todos los datos de Recupera?", isPresented: $confirmWipe, titleVisibility: .visible) {
             Button("Borrar todo", role: .destructive) { Task { await model.wipeAll() } }
         }
+    }
+
+    private func export() async {
+        exporting = true
+        defer { exporting = false }
+        exportError = nil
+        do { archive = try await model.exportArchive() } catch { exportError = error.localizedDescription }
     }
 }
 

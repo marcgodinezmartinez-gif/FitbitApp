@@ -16,5 +16,10 @@ enum FaceShared {
     static func save(_ data: Data) {
         guard let url else { return }
         try? data.write(to: url, options: .atomic)
+        // Lo vuelve a mandar el iPhone: no hace falta en ninguna copia de seguridad.
+        var file = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
     }
 }

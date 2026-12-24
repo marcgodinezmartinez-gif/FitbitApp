@@ -144,15 +144,15 @@ final class AppModel {
             .appendingPathComponent("Recupera", isDirectory: true)
     }
 
-    /// BD con protección de datos de iOS (disponible en segundo plano tras el primer desbloqueo) y fuera de la copia de iCloud.
+    /// BD con protección de datos de iOS (disponible en segundo plano tras el primer desbloqueo) y fuera de la copia de iCloud, salvo que
+    /// se haya pedido lo contrario en «Privacidad».
     static func openDatabase() throws -> AppDatabase {
-        var dir = try databaseDirectory()
+        let dir = try databaseDirectory()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                 attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? dir.setResourceValues(values)
-        return try AppDatabase.open(at: dir.appendingPathComponent("recupera.sqlite"))
+        let db = try AppDatabase.open(at: dir.appendingPathComponent("recupera.sqlite"))
+        dir.excludeFromBackup((try? db.settings())?.excludeFromICloudBackup ?? true)
+        return db
     }
 
     // MARK: Arranque y sincronización
@@ -181,9 +181,20 @@ final class AppModel {
         // Si falta la noche, lo primero es preguntar a Google: lo último que se calculó ya está a la vista, y recalcularlo antes solo la
         // retrasaría.
         if phase == .ready, isWaitingForNight { hasLoaded = true } else { await recompute() }
+        DataExport.removeLeftovers()
+        if phase == .ready { await askForMissingHealthPermission() }
         startHealthKitDeliveryIfNeeded()
         if phase == .ready { await sync(.open) }
         BackgroundSync.schedule(usualWakeMinutes: profile.usualWakeMinutes, waitingForNight: isWaitingForNight)
+    }
+
+    /// Si iOS aún no ha preguntado por Salud en este iPhone, se pregunta y se vuelve a leer todo: hasta dónde se había leído solo vale en el
+    /// iPhone en que se leyó.
+    private func askForMissingHealthPermission() async {
+        guard settings.healthKitEnabled, await healthKit.needsAuthorization() else { return }
+        try? await healthKit.requestAuthorization()
+        for type in ["workouts", "vo2max"] { try? db?.setAnchor(nil, for: type) }
+        await syncEngine?.resetHistory(google: false, apple: true)
     }
 
     /// Lo último que se calculó, al instante: calcular con meses de datos tarda unos segundos.
@@ -521,11 +532,7 @@ final class AppModel {
 
     func setExcludedFromBackup(_ excluded: Bool) {
         updateSettings { $0.excludeFromICloudBackup = excluded }
-        if var dir = try? Self.databaseDirectory() {
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = excluded
-            try? dir.setResourceValues(values)
-        }
+        try? Self.databaseDirectory().excludeFromBackup(excluded)
     }
 
     // MARK: Modo demostración (datos sintéticos, sin conexiones)
@@ -929,10 +936,11 @@ final class AppModel {
 
     // MARK: Privacidad
 
-    func exportArchive() throws -> URL {
+    /// Con meses de pulso son cientos de miles de filas: se prepara fuera del hilo principal.
+    func exportArchive() async throws -> URL {
         guard let db else { throw CocoaError(.fileReadUnknown) }
         try? db.recordPrivacyEvent("exportación de datos")
-        return try DataExport.makeArchive(files: db.exportAll())
+        return try await Task.detached(priority: .userInitiated) { try DataExport.makeArchive(of: db) }.value
     }
 
     /// «Borrar todos los datos» (RF-PRI-02): desconecta Google, vacía la BD, el Llavero y la instantánea de los *widgets*.
@@ -952,6 +960,8 @@ final class AppModel {
         await runs.finish()
         try? db?.wipeAll()
         keychain.removeAll()
+        DataExport.removeLeftovers()
+        URLCache.shared.removeAllCachedResponses()
         SharedSnapshot.clear()
         LocalNotifications.removeAll()
         SleepAlarm.cancel()
@@ -963,6 +973,7 @@ final class AppModel {
         weeklyPlan = WeeklyPlan()
         reportFailures = [:]
         reloadState()
+        try? Self.databaseDirectory().excludeFromBackup(settings.excludeFromICloudBackup)
         // El reloj también se queda sin tus datos.
         WatchLink.shared.push(model: self)
         phase = .onboarding

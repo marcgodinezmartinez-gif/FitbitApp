@@ -27,6 +27,12 @@ final class HealthKitProvider: AppleHealthProvider, @unchecked Sendable {
         try await store.requestAuthorization(toShare: [], read: Self.readTypes)
     }
 
+    /// iOS aún no ha preguntado por algo de lo que se lee: un iPhone nuevo con la copia de iCloud, o una versión que lee más cosas.
+    func needsAuthorization() async -> Bool {
+        guard isAvailable else { return false }
+        return (try? await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)) == .shouldRequest
+    }
+
     // MARK: Importación incremental
 
     func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport {
@@ -50,7 +56,7 @@ final class HealthKitProvider: AppleHealthProvider, @unchecked Sendable {
             result.details[rid] = d.detail
             result.heartRateMinutes += Self.minutes(d.heartRate)
         }
-        try anchors.setAnchor(Self.encodeAnchor(changes.newAnchor), for: "workouts")
+        result.anchors["workouts"] = Self.encodeAnchor(changes.newAnchor)
 
         // VO₂máx estimado por el reloj.
         let vo2Anchor = try anchors.anchor(for: "vo2max").flatMap(Self.decodeAnchor)
@@ -62,7 +68,7 @@ final class HealthKitProvider: AppleHealthProvider, @unchecked Sendable {
         result.vo2max = vo2Changes.addedSamples.filter(Self.accepts).map {
             VO2MaxValue(date: LocalDate($0.startDate, timeZone: .current), value: $0.quantity.doubleValue(for: vo2Unit), source: .appleHealth)
         }
-        try anchors.setAnchor(Self.encodeAnchor(vo2Changes.newAnchor), for: "vo2max")
+        result.anchors["vo2max"] = Self.encodeAnchor(vo2Changes.newAnchor)
         return result
     }
 

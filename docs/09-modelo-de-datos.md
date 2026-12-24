@@ -124,13 +124,14 @@ Tamaño total esperado: **< 200 MB en 2 años**. Regla de granularidad (RL-44): 
 
 ## 7. Exportación y copia de seguridad (RF-PRI-01, RF-ONB-05)
 
-Archivo ZIP compartible (Archivos, iCloud Drive, AirDrop) con:
+Archivo ZIP compartible (Archivos, iCloud Drive, AirDrop) con **un fichero por tabla de la BD** y un `LEEME.txt`:
 
-- `profile.json`, `settings.json`, `goals.json`
-- `sleep_sessions.csv`, `sleep_stages.csv`, `activities.csv`, `fused_activities.csv`, `strength_sets.csv`, `daily_source_metrics.csv`, `hr_minute.csv`, `hr_samples.csv`, `hrv_samples.csv`, `steps_minute.csv`, `activity_metric_samples.csv`
-- `routes/*.gpx` (una ruta por carrera del Watch)
-- `scores/recovery.csv`, `scores/strain.csv`, `scores/sleep.csv`, `scores/stress_daily.csv`
-- `journal.csv`, `reports/*.json`, `day_analyses/*.json`, `coach/*.json`
-- `README.txt` con la descripción de cada columna y la versión de algoritmos.
+- **CSV** para lo que tiene una fila por minuto o por muestra: `hr_minute`, `hr_sample`, `activity_minute`, `route_point` (las rutas; cada carrera se puede compartir además en GPX desde su detalle) y `activity_metric_sample`.
+- **JSON** para el resto: sueño, vitales, actividades, puntuaciones, diario, ajustes, plan, análisis del día, informes y Coach.
+- Fuera se quedan solo las tablas que dicen por dónde va leyendo cada fuente (`hk_anchor`, `sync_state`, `segment_scan`), los *tokens* y las claves (Llavero).
+
+La lista de tablas sale de la propia base de datos, igual que en «Borrar todos los datos»: una tabla nueva no se puede olvidar en ninguno de los dos sitios. Se escribe según se lee (un año de pulso son medio millón de filas), fuera del hilo principal, y el ZIP se borra del iPhone al volver a abrir la app.
+
+**Copia de iCloud** («Privacidad», desactivada de serie): si se activa, la BD entra en la copia de seguridad del iPhone. Al restaurarla en otro iPhone faltan el permiso de Google y las claves de la IA (el Llavero no sale del aparato): la app lo detecta y pide volver a conectar Google Health, vuelve a pedir el permiso de Salud y lee de nuevo todo lo del reloj, porque las anclas solo valen en el iPhone donde se crearon.
 
 La **copia de restauración** mínima incluye solo lo que no se puede volver a descargar de Google ni de Salud: perfil, ajustes, objetivos, diario, actividades manuales, RPE y notas de las actividades, series de fuerza y (opcional) conversaciones del Coach. Ojo: Salud condensa las muestras de los entrenamientos antiguos, así que la FC de alta resolución de carreras de hace meses solo está completa en la exportación completa.

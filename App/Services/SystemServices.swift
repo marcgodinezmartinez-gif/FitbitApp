@@ -3,6 +3,7 @@ import BackgroundTasks
 import UserNotifications
 import WidgetKit
 import MetricsKit
+import Store
 import SyncKit
 
 /// Tareas en segundo plano (ADR 007): refresco matinal tras tu hora de despertar y revisión nocturna cargando.
@@ -167,6 +168,8 @@ enum SharedSnapshot {
         encoder.dateEncodingStrategy = .secondsSince1970
         guard let data = try? encoder.encode(snapshot) else { return }
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // Se vuelve a escribir solo: no hace falta en la copia de iCloud. Al reescribir el fichero, la marca se pierde.
+        url.excludeFromBackup(true)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
@@ -176,20 +179,42 @@ enum SharedSnapshot {
     }
 }
 
-/// «Exportar mis datos» (RF-PRI-01): un .zip con un JSON por tabla, creado con `NSFileCoordinator`.
+extension URL {
+    /// Dentro o fuera de la copia de seguridad del iPhone (iCloud u ordenador).
+    func excludeFromBackup(_ excluded: Bool) {
+        var url = self
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = excluded
+        try? url.setResourceValues(values)
+    }
+}
+
+/// «Exportar mis datos» (RF-PRI-01): un .zip con un fichero por tabla, creado con `NSFileCoordinator`.
 enum DataExport {
-    static func makeArchive(files: [String: String]) throws -> URL {
+    private static let prefix = "Recupera-"
+
+    static func makeArchive(of db: AppDatabase) throws -> URL {
         let fm = FileManager.default
+        removeLeftovers(ending: ".zip")
         let stamp = ISO8601DateFormatter().string(from: Date()).prefix(10)
-        let folder = fm.temporaryDirectory.appendingPathComponent("Recupera-\(stamp)", isDirectory: true)
-        try? fm.removeItem(at: folder)
+        let folder = fm.temporaryDirectory.appendingPathComponent("\(prefix)\(stamp)", isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (name, content) in files {
-            try Data(content.utf8).write(to: folder.appendingPathComponent(name))
-        }
+        defer { try? fm.removeItem(at: folder) }
+        try db.export(to: folder)
         let readme = """
         Exportación de Recupera (\(stamp)).
-        Un fichero JSON por tabla de la base de datos local. No incluye tokens de Google ni claves de IA.
+
+        Un fichero por cada tabla de la app: JSON y, para lo que va minuto a minuto o segundo a segundo, CSV.
+        - hr_minute.csv y hr_sample.csv: pulso por minuto y, en los entrenos, por muestra.
+        - activity_minute.csv: pasos y metros por minuto.
+        - route_point.csv: rutas de los entrenos (latitud, longitud, altitud, velocidad y precisión).
+        - activity_metric_sample.csv: cadencia, potencia y demás series de cada entreno.
+        - activity.json, sleep_session.json y vitals.json: lo que llega de Google y de Salud.
+        - cycle_metrics.json, fused_activity.json y run_summary.json: lo que calcula la app.
+        - journal_answer.json, activity_annotation.json y app_state.json: tu diario, tus notas y tus ajustes.
+
+        Las horas (minute, ts, start_ts, end_ts…) son segundos desde el 1 de enero de 1970, en hora UTC.
+        No incluye los permisos de Google ni las claves de la IA.
         """
         try Data(readme.utf8).write(to: folder.appendingPathComponent("LEEME.txt"))
 
@@ -197,8 +222,7 @@ enum DataExport {
         var coordinationError: NSError?
         var copyError: Error?
         NSFileCoordinator().coordinate(readingItemAt: folder, options: [.forUploading], error: &coordinationError) { zipURL in
-            let destination = fm.temporaryDirectory.appendingPathComponent("Recupera-\(stamp).zip")
-            try? fm.removeItem(at: destination)
+            let destination = fm.temporaryDirectory.appendingPathComponent("\(prefix)\(stamp).zip")
             do {
                 try fm.copyItem(at: zipURL, to: destination)
                 archive = destination
@@ -206,10 +230,18 @@ enum DataExport {
                 copyError = error
             }
         }
-        try? fm.removeItem(at: folder)
         if let coordinationError { throw coordinationError }
         if let copyError { throw copyError }
         guard let archive else { throw CocoaError(.fileWriteUnknown) }
         return archive
+    }
+
+    /// Lo exportado en otras ocasiones (también los GPX compartidos): son copias de tus datos, y iOS tarda días en borrarlas.
+    static func removeLeftovers(ending: String = "") {
+        let fm = FileManager.default
+        for url in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where url.lastPathComponent.hasPrefix(prefix) && (ending.isEmpty || url.lastPathComponent.hasSuffix(ending)) {
+            try? fm.removeItem(at: url)
+        }
     }
 }

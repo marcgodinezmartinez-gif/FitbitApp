@@ -700,46 +700,82 @@ extension AppDatabase {
         try writer.write { db in try db.execute(sql: "DELETE FROM coach_memory WHERE category = ? AND key = ?", arguments: [category, key]) }
     }
 
-    /// Exportación completa en JSON legible (RF-PRI-01): un fichero por tabla, sin *tokens* ni claves.
-    public func exportAll() throws -> [String: String] {
+    // MARK: Exportar y borrar
+
+    /// Las tablas de la app, tal y como están en la base de datos: así una nueva no se olvida ni al exportar ni al borrar.
+    static func tables(_ db: Database) throws -> [String] {
+        try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .filter { !$0.hasPrefix("sqlite_") && !$0.hasPrefix("grdb_") }
+    }
+
+    /// Por dónde va leyendo cada fuente: no son datos tuyos ni sirven fuera de la app.
+    static let bookkeeping: Set<String> = ["hk_anchor", "sync_state", "segment_scan"]
+    /// Una fila por minuto o por segundo: en CSV, que ocupa mucho menos.
+    static let series: Set<String> = ["hr_minute", "hr_sample", "activity_minute", "route_point", "activity_metric_sample"]
+
+    /// Exportación completa (RF-PRI-01): un fichero por tabla en `folder`, sin *tokens* ni claves (esos están en el Llavero).
+    /// Se escribe según se lee: un año de pulso son medio millón de filas.
+    public func export(to folder: URL) throws {
         try writer.read { db in
-            var files: [String: String] = [:]
-            let tables = ["app_state", "sync_log", "sleep_session", "vitals", "daily_source_totals", "vo2max", "activity",
-                          "activity_annotation", "journal_answer", "strain_mode", "cycle_metrics", "fused_activity", "day_analysis",
-                          "report", "coach_thread", "coach_message", "coach_memory", "coach_spend", "privacy_event", "activity_detail",
-                          "segment", "segment_effort"]
-            for table in tables {
-                let rows = try Row.fetchAll(db, sql: "SELECT * FROM \(table)")
-                let objects: [[String: Any]] = rows.map { row in
-                    var o: [String: Any] = [:]
-                    for (column, value) in row {
-                        switch value.storage {
-                        case .null: o[column] = NSNull()
-                        case .int64(let i): o[column] = i
-                        case .double(let d): o[column] = d
-                        case .string(let s): o[column] = s
-                        case .blob(let b): o[column] = b.base64EncodedString()
-                        }
-                    }
-                    return o
+            for table in try Self.tables(db) where !Self.bookkeeping.contains(table) {
+                let rows = try Row.fetchCursor(db, sql: "SELECT * FROM \(table)")
+                if Self.series.contains(table) {
+                    try Self.writeCSV(rows, columns: db.columns(in: table).map(\.name), to: folder.appendingPathComponent("\(table).csv"))
+                } else {
+                    try Self.writeJSON(rows, to: folder.appendingPathComponent("\(table).json"))
                 }
-                let data = try JSONSerialization.data(withJSONObject: objects, options: [.prettyPrinted, .sortedKeys])
-                files["\(table).json"] = String(decoding: data, as: UTF8.self)
             }
-            return files
         }
+    }
+
+    private static func writeJSON(_ rows: RowCursor, to url: URL) throws {
+        var objects: [[String: Any]] = []
+        while let row = try rows.next() {
+            var o: [String: Any] = [:]
+            for (column, value) in row {
+                switch value.storage {
+                case .null: o[column] = NSNull()
+                case .int64(let i): o[column] = i
+                case .double(let d): o[column] = d
+                case .string(let s): o[column] = s
+                case .blob(let b): o[column] = b.base64EncodedString()
+                }
+            }
+            objects.append(o)
+        }
+        try JSONSerialization.data(withJSONObject: objects, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+    }
+
+    private static func writeCSV(_ rows: RowCursor, columns: [String], to url: URL) throws {
+        try Data().write(to: url)
+        let file = try FileHandle(forWritingTo: url)
+        defer { try? file.close() }
+        var text = columns.joined(separator: ",") + "\n"
+        while let row = try rows.next() {
+            var first = true
+            for (_, value) in row {
+                if first { first = false } else { text += "," }
+                switch value.storage {
+                case .null: break
+                case .int64(let i): text += String(i)
+                case .double(let d): text += String(d)
+                case .string(let s): text += s.contains { $0 == "," || $0 == "\"" || $0.isNewline } ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+                case .blob(let b): text += b.base64EncodedString()
+                }
+            }
+            text += "\n"
+            if text.utf8.count > 1 << 18 {
+                try file.write(contentsOf: Data(text.utf8))
+                text = ""
+            }
+        }
+        try file.write(contentsOf: Data(text.utf8))
     }
 
     /// «Borrar todos los datos» (RF-PRI-02): vacía todas las tablas.
     public func wipeAll() throws {
         try writer.write { db in
-            for t in ["app_state", "sync_state", "sync_log", "hk_anchor", "hr_minute", "hr_sample", "activity_minute", "sleep_session",
-                      "vitals", "daily_source_totals", "vo2max", "activity", "activity_annotation", "route_point",
-                      "activity_metric_sample", "journal_answer", "strain_mode", "cycle_metrics", "fused_activity", "day_analysis",
-                      "report", "coach_message", "coach_thread", "coach_memory", "coach_spend", "privacy_event",
-                      "activity_detail", "run_summary", "segment", "segment_effort", "segment_scan"] {
-                try db.execute(sql: "DELETE FROM \(t)")
-            }
+            for table in try Self.tables(db) { try db.execute(sql: "DELETE FROM \(table)") }
         }
         try writer.vacuum()
     }

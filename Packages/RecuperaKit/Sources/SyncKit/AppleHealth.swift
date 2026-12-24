@@ -14,10 +14,13 @@ public struct AppleHealthImport: Sendable {
     public var details: [String: ActivityDetail]
     public var vo2max: [VO2MaxValue]
     public var earliestAuthorized: Date?
+    /// Hasta dónde se ha leído. Se guarda después de guardar lo leído: si iOS corta la app en medio, la próxima vez vuelve a llegar.
+    public var anchors: [String: Data]
 
     public init(workouts: [ActivitySession] = [], deletedWorkoutIDs: [String] = [], workoutHeartRate: [String: [HRSample]] = [:],
                 heartRateMinutes: [HRMinute] = [], routes: [String: [RoutePoint]] = [:], metricSamples: [String: [MetricSample]] = [:],
-                details: [String: ActivityDetail] = [:], vo2max: [VO2MaxValue] = [], earliestAuthorized: Date? = nil) {
+                details: [String: ActivityDetail] = [:], vo2max: [VO2MaxValue] = [], earliestAuthorized: Date? = nil,
+                anchors: [String: Data] = [:]) {
         self.workouts = workouts
         self.deletedWorkoutIDs = deletedWorkoutIDs
         self.workoutHeartRate = workoutHeartRate
@@ -27,15 +30,15 @@ public struct AppleHealthImport: Sendable {
         self.details = details
         self.vo2max = vo2max
         self.earliestAuthorized = earliestAuthorized
+        self.anchors = anchors
     }
 
     public var isEmpty: Bool { workouts.isEmpty && deletedWorkoutIDs.isEmpty && heartRateMinutes.isEmpty && vo2max.isEmpty }
 }
 
-/// Anclas de las consultas incrementales de HealthKit, guardadas en la BD.
+/// Anclas de las consultas incrementales de HealthKit, guardadas en la BD. Quien lee de Salud solo las consulta.
 public protocol AnchorStore: Sendable {
     func anchor(for sampleType: String) throws -> Data?
-    func setAnchor(_ data: Data?, for sampleType: String) throws
 }
 
 extension AppDatabase: AnchorStore {}
@@ -44,7 +47,7 @@ extension AppDatabase: AnchorStore {}
 public protocol AppleHealthProvider: Sendable {
     var isAvailable: Bool { get }
     func requestAuthorization() async throws
-    /// Importa lo nuevo desde las anclas guardadas (o `backfillDays` si no hay ancla).
+    /// Lee lo nuevo desde las anclas guardadas (o `backfillDays` si no hay ancla) y devuelve las siguientes.
     func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport
     /// Historial completo: entrenamientos (con su detalle) y VO₂ máx. que empiezan en [from, to), sin tocar las anclas.
     func importHistory(from: Date, to: Date) async throws -> AppleHealthImport

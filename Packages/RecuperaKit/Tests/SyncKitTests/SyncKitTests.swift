@@ -24,10 +24,7 @@ struct FakeWatch: AppleHealthProvider {
     let imp: AppleHealthImport
     var isAvailable: Bool { true }
     func requestAuthorization() async throws {}
-    func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport {
-        try anchors.setAnchor(Data([1]), for: "workouts")
-        return imp
-    }
+    func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport { imp }
 }
 
 /// Un reloj que tarda: avisa de que ha empezado y se queda esperando. Si `listens`, al cortarlo no devuelve nada; si no, lo que tenía.
@@ -53,6 +50,18 @@ struct SlowWatch: AppleHealthProvider {
         let report = await engine.sync(.open)
         #expect(report.google.skipped && report.apple.skipped)
         #expect(report.notifications.isEmpty)
+    }
+
+    /// Un iPhone nuevo con la copia de iCloud: están los datos, pero no el permiso de Google. Se dice, en vez de esperar una noche que no llega.
+    @Test func aRestoredCopyAsksToConnectGoogleAgain() async throws {
+        let db = try AppDatabase.inMemory()
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), tokens: InMemoryTokenStore(nil))
+        let engine = SyncEngine(db: db, google: google, apple: nil)
+        _ = await engine.sync(.open)
+        #expect(try db.connection().googleStatus == .disconnected)
+        try db.updateConnection { $0.googleStatus = .active }
+        _ = await engine.sync(.nightly)
+        #expect(try db.connection().googleStatus == .needsReauth)
     }
 }
 
@@ -140,7 +149,7 @@ struct SlowWatch: AppleHealthProvider {
         try db.upsertActivityMinutes(synthetic.fitbitMinutes)
         try db.upsertActivities(synthetic.activities.filter { $0.source == .googleHealth })
         let watch = synthetic.activities.filter { $0.source == .appleHealth }
-        let fake = FakeWatch(imp: AppleHealthImport(workouts: watch, heartRateMinutes: synthetic.hrWatch))
+        let fake = FakeWatch(imp: AppleHealthImport(workouts: watch, heartRateMinutes: synthetic.hrWatch, anchors: ["workouts": Data([1])]))
         let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
         let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"),
                                         transport: CannedTransport(["pairedDevices": #"{"pairedDevices":[{"deviceType":"TRACKER","deviceVersion":"Fitbit Air","lastSyncTime":"2026-09-21T13:00:00Z","batteryLevel":80}]}"#]),
