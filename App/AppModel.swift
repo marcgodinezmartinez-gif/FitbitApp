@@ -62,6 +62,10 @@ final class AppModel {
     @ObservationIgnored private(set) var demoVO2: [VO2MaxValue] = []
     @ObservationIgnored private var demoStrength: [String: [StrengthSet]] = [:]
     @ObservationIgnored private var historyTask: Task<Void, Never>?
+    @ObservationIgnored private var reportsTask: Task<Void, Never>?
+    /// Mientras se borran los datos no se empieza a traer ni a calcular nada, y lo que empezó antes (`wipes`) ya no vale.
+    @ObservationIgnored private var wiping = false
+    @ObservationIgnored private var wipes = 0
     @ObservationIgnored private var historyCyclesVersion = -1
     @ObservationIgnored private var lastHistoryRefresh = Date.distantPast
     /// Último intento fallido de cada informe (no se reintenta antes de 3 h) y si hay uno en curso.
@@ -178,7 +182,7 @@ final class AppModel {
     /// Sincroniza las dos fuentes a la vez (Apple Health aparece al instante; Google en cuanto llega) y recalcula.
     /// En segundo plano (`awaitReports`) espera también a los informes de la IA antes de dar la tarea por terminada.
     func sync(_ requested: SyncReason, awaitReports: Bool = false) async {
-        guard let syncEngine, !settings.demoMode else { return }
+        guard let syncEngine, !settings.demoMode, !wiping else { return }
         // Si la primera importación no llegó a terminar (un error, la app cerrada a medias…), se retoma al volver a la app.
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
         let reason = resume ? SyncReason.backfill : requested
@@ -194,7 +198,10 @@ final class AppModel {
             importProgress = ImportProgress(phase: "Conectando", fraction: 0.05)
             handler = { [weak self] p in await self?.applyImportProgress(p) }
         }
+        let started = wipes
         let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler)
+        // Si mientras tanto has borrado tus datos, no pueden volver.
+        guard started == wipes else { return }
         if let out = report.output, !settings.demoMode {
             output = out
             dataVersion += 1
@@ -208,7 +215,7 @@ final class AppModel {
             await generateReportsIfNeeded()
         } else {
             // Con la app abierta, los informes de la IA se redactan aparte para no alargar la sincronización.
-            Task { await generateReportsIfNeeded() }
+            reportsTask = Task { await generateReportsIfNeeded() }
         }
         var problems: [String] = []
         if let e = report.google.error { problems.append("Google Health: \(e)") }
@@ -223,7 +230,7 @@ final class AppModel {
 
     /// Sigue importando el historial mientras la app está abierta; se para al pasar a segundo plano y se retoma al volver.
     func continueHistoryImport() {
-        guard let syncEngine, !settings.demoMode, historyTask == nil else { return }
+        guard let syncEngine, !settings.demoMode, !wiping, historyTask == nil else { return }
         // Primero, la primera importación de Google (180 días); el historial va detrás.
         guard connection.googleStatus != .active || connection.backfillCompleted else { return }
         historyTask = Task { [weak self] in
@@ -295,8 +302,9 @@ final class AppModel {
             await loadDemo()
             return
         }
-        guard let syncEngine else { return }
-        if let out = try? await syncEngine.recompute(), !settings.demoMode {
+        guard let syncEngine, !wiping else { return }
+        let started = wipes
+        if let out = try? await syncEngine.recompute(), !settings.demoMode, started == wipes {
             output = out
             dataVersion += 1
             loadReports()
@@ -759,15 +767,25 @@ final class AppModel {
 
     /// «Borrar todos los datos» (RF-PRI-02): desconecta Google, vacía la BD, el Llavero y la instantánea de los *widgets*.
     func wipeAll() async {
+        // Antes se corta lo que esté trayendo, calculando o redactando algo: si no, lo escribiría después de borrar.
+        wipes += 1
+        wiping = true
+        defer { wiping = false }
+        let pending = [historyTask, reportsTask].compactMap { $0 }
+        pauseHistoryImport()
+        reportsTask?.cancel()
+        for task in pending { await task.value }
         await syncEngine?.disconnectGoogle()
+        await syncEngine?.stop()
+        output = nil
+        runs.reset()
+        await runs.finish()
         try? db?.wipeAll()
         keychain.removeAll()
         SharedSnapshot.clear()
         SleepAlarm.cancel()
         await liveWorkout.discard()
         await WatchWorkouts.removeAll()
-        runs.reset()
-        output = nil
         selectedDate = nil
         morningReport = nil
         weeklyAIReport = nil

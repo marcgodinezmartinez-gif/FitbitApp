@@ -83,12 +83,18 @@ import Testing
         var madrid = race
         madrid.utcOffsetSeconds = 3600
         madrid.date = LocalDate(year: 2026, month: 12, day: 20).startDate(utcOffsetSeconds: 3600).addingTimeInterval(8.5 * 3600)
-        let california = madrid.moved(toUTCOffset: -8 * 3600)
+        let spain = try #require(TimeZone(identifier: "Europe/Madrid")), pacific = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let california = madrid.moved(to: pacific)
         #expect(LocalDate(madrid.date, utcOffsetSeconds: -8 * 3600) == LocalDate(year: 2026, month: 12, day: 19))
         #expect(california.date == LocalDate(year: 2026, month: 12, day: 20).startDate(utcOffsetSeconds: -8 * 3600).addingTimeInterval(8.5 * 3600))
-        #expect(california.moved(toUTCOffset: 3600) == madrid && madrid.moved(toUTCOffset: 3600) == madrid)
+        #expect(california.moved(to: spain) == madrid && madrid.moved(to: spain) == madrid && california.moved(to: pacific) == california)
+        // Ni baila una hora si allí cambian la hora esa madrugada (1 de noviembre).
+        madrid.date = LocalDate(year: 2026, month: 11, day: 1).startDate(utcOffsetSeconds: 3600).addingTimeInterval(8.5 * 3600)
+        let changeDay = madrid.moved(to: pacific)
+        #expect(changeDay.date == LocalDate(year: 2026, month: 11, day: 1).startDate(utcOffsetSeconds: -8 * 3600).addingTimeInterval(8.5 * 3600))
+        #expect(changeDay.moved(to: pacific) == changeDay && changeDay.moved(to: spain) == madrid)
         // Las guardadas sin huso se quedan como están.
-        #expect(race.moved(toUTCOffset: 7200).date == race.date)
+        #expect(race.moved(to: pacific).date == race.date)
 
         // Solo cambiar el día o la distancia obliga a rehacer el plan.
         var changed = race

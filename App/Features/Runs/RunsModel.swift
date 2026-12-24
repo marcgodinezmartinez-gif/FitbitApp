@@ -15,7 +15,7 @@ struct LoadedRun: @unchecked Sendable {
 
 extension GoalRace {
     /// La salida a la misma hora de reloj en el huso en el que estás: si has viajado, sigue siendo ese día a esa hora.
-    var inCurrentZone: GoalRace { moved(toUTCOffset: TimeZone.current.secondsFromGMT(for: date)) }
+    var inCurrentZone: GoalRace { moved(to: .current) }
 }
 
 /// Datos del apartado «Correr» (doc. 18): resúmenes de todas las carreras, historial, zapatillas y análisis de cada una.
@@ -54,6 +54,8 @@ final class RunsModel {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var refreshAgain = false
+    /// Quien espera a que acabe el cálculo en marcha (`finish`).
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
     var today: LocalDate { LocalDate(Date(), utcOffsetSeconds: TimeZone.current.secondsFromGMT()) }
 
@@ -74,6 +76,8 @@ final class RunsModel {
         defer {
             refreshing = false
             isLoading = false
+            waiting.forEach { $0.resume() }
+            waiting = []
         }
         repeat {
             refreshAgain = false
@@ -119,6 +123,13 @@ final class RunsModel {
             isLoading = false
             await refreshSegments(model: model, runs: result.1)
         } while refreshAgain
+    }
+
+    /// Espera a que acabe el cálculo en marcha: guarda resúmenes y segmentos, y al borrar los datos no puede hacerlo después.
+    @MainActor
+    func finish() async {
+        guard refreshing else { return }
+        await withCheckedContinuation { waiting.append($0) }
     }
 
     var offset: Int { TimeZone.current.secondsFromGMT() }

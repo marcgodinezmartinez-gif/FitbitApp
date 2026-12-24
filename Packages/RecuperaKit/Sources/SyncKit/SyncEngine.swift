@@ -77,8 +77,17 @@ public actor SyncEngine {
         let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress) }
         inFlight = task
         let r = await task.value
-        inFlight = nil
+        if inFlight == task { inFlight = nil }
         return r
+    }
+
+    /// Corta la sincronización en curso y espera a que pare, para poder borrar los datos sin que nada los vuelva a escribir.
+    public func stop() async {
+        while let task = inFlight {
+            task.cancel()
+            _ = await task.value
+            if inFlight == task { inFlight = nil }
+        }
     }
 
     private func run(_ reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?) async -> SyncReport {

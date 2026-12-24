@@ -40,6 +40,7 @@ final class HealthKitProvider: AppleHealthProvider, @unchecked Sendable {
         let changes = try await workouts.result(for: store)
         result.deletedWorkoutIDs = changes.deletedObjects.map { $0.uuid.uuidString }
         for workout in changes.addedSamples where Self.accepts(workout) {
+            try Task.checkCancellation()
             let d = try await details(for: workout)
             let rid = d.session.sourceRecordID
             result.workouts.append(d.session)

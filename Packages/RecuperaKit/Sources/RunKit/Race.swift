@@ -70,10 +70,14 @@ public struct GoalRace: Codable, Sendable, Hashable {
     }
 
     /// La misma hora de reloj en otro huso: si viajas, la salida sigue siendo ese día a esa hora, no el instante de antes.
-    public func moved(toUTCOffset offset: Int) -> GoalRace {
+    public func moved(to zone: TimeZone) -> GoalRace {
         var race = self
-        if let saved = utcOffsetSeconds { race.date += Double(saved - offset) }
-        race.utcOffsetSeconds = offset
+        // Dos veces: si la carrera es el día del cambio de hora, el desfase puede no ser el mismo en el instante nuevo.
+        for _ in 0..<2 {
+            let offset = zone.secondsFromGMT(for: race.date)
+            if let saved = race.utcOffsetSeconds { race.date += Double(saved - offset) }
+            race.utcOffsetSeconds = offset
+        }
         return race
     }
 

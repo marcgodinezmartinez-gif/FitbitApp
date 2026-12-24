@@ -30,6 +30,20 @@ struct FakeWatch: AppleHealthProvider {
     }
 }
 
+/// Un reloj que tarda: avisa de que ha empezado y se queda esperando. Si `listens`, al cortarlo no devuelve nada; si no, lo que tenía.
+struct SlowWatch: AppleHealthProvider {
+    let imp: AppleHealthImport
+    let started: AsyncStream<Void>.Continuation
+    let listens: Bool
+    var isAvailable: Bool { true }
+    func requestAuthorization() async throws {}
+    func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport {
+        started.yield()
+        do { try await Task.sleep(for: .seconds(20)) } catch { if listens { throw error } }
+        return imp
+    }
+}
+
 @Suite struct FirstLaunchTests {
     @Test func emptyDatabaseRecomputesAndSyncsWithoutSources() async throws {
         let db = try AppDatabase.inMemory()
@@ -144,6 +158,28 @@ struct FakeWatch: AppleHealthProvider {
         // Segunda sincronización: nada nuevo que avisar.
         let again = await engine.sync(.pull)
         #expect(!again.notifications.contains { $0.id == "NOT-12" })
+    }
+
+    /// «Borrar todos los datos» con una sincronización en marcha: después de pararla ya nada escribe, haga caso o no quien lee Salud.
+    @Test(arguments: [true, false]) func nothingIsWrittenAfterStopping(listens: Bool) async throws {
+        let db = try AppDatabase.inMemory()
+        var s = AppSettings()
+        s.healthKitEnabled = true
+        try db.saveSettings(s)
+        let watch = SyntheticData.generate(days: 5, endingAt: now, utcOffsetSeconds: 7200).activities.filter { $0.source == .appleHealth }
+        #expect(!watch.isEmpty)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let slow = SlowWatch(imp: AppleHealthImport(workouts: watch), started: signal, listens: listens)
+        let engine = SyncEngine(db: db, google: nil, apple: slow, now: { now }, utcOffset: { 7200 })
+        let running = Task { await engine.sync(.open) }
+        for await _ in started { break }
+        await engine.stop()
+        #expect(try db.metricsInput(now: now, utcOffsetSeconds: 7200).activities.isEmpty == listens)
+        try db.wipeAll()
+        #expect(await running.value.apple.ok != listens)
+        #expect(try db.metricsInput(now: now, utcOffsetSeconds: 7200).activities.isEmpty)
+        // Y el motor sigue sirviendo.
+        #expect(await engine.sync(.open).apple.skipped)
     }
 
     @Test func notificationLimits() {
