@@ -783,6 +783,7 @@ final class AppModel {
         try? db?.wipeAll()
         keychain.removeAll()
         SharedSnapshot.clear()
+        LocalNotifications.removeAll()
         SleepAlarm.cancel()
         await liveWorkout.discard()
         await WatchWorkouts.removeAll()

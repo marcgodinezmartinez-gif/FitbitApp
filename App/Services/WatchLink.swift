@@ -92,7 +92,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         // El plan y la carrera: los de la pestaña Correr si ya se han cargado; si no, los guardados.
         let runs = model.runs
         let plan = runs.plan ?? model.db.flatMap { try? $0.readState(RunsModel.planKey, default: RunsModel.PlanState()) }?.plan
-        let goal = runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race?.inCurrentZone
+        let goal = (runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race)?.inCurrentZone
         if let plan, let session = plan.mainSession(on: runs.today) {
             var done = false
             if case .done = runs.status(of: session, runs: runs.runDays(model: model)) { done = true }

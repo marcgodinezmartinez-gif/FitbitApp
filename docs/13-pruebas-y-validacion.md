@@ -66,7 +66,7 @@ Con el resto de entradas fijas:
 - Checklist OWASP MASTG de lo aplicable (almacenamiento, red, plataforma, privacidad).
 - Revisión de que *tokens* y clave de IA solo están en el Llavero y nunca en BD, `UserDefaults` ni logs.
 - Inspección del tráfico con un proxy (p. ej. Proxyman) en un flujo completo: solo debe haber conexiones a Google y, con el Coach activado, a Anthropic o a la API de Gemini; nunca con coordenadas de rutas.
-- «Borrar todos los datos»: tras ejecutarlo no queda BD, instantánea de *widgets*, conversaciones ni *tokens*, y el acceso aparece revocado en tu cuenta de Google. Tampoco si había una sincronización o un cálculo en marcha (se cortan antes de borrar), ni en el reloj (esferas sin tus cifras y sin entrenos programados).
+- «Borrar todos los datos»: tras ejecutarlo no queda BD, instantánea de *widgets*, conversaciones, avisos ni *tokens*, y el acceso aparece revocado en tu cuenta de Google. Tampoco si había una sincronización o un cálculo en marcha (se cortan antes de borrar), ni en el reloj (esferas sin tus cifras y sin entrenos programados).
 
 ## 6. Validación científica de las métricas
 

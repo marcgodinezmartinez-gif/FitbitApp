@@ -87,6 +87,13 @@ enum LocalNotifications {
                                             trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
         center.add(request, withCompletionHandler: nil)
     }
+
+    /// Quita los avisos programados y los que sigan en el centro de notificaciones (al borrar los datos: llevan cifras tuyas).
+    static func removeAll() {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+    }
 }
 
 /// Abre la pantalla que corresponde al tocar un aviso (p. ej. NOT-09 → respiración guiada) y muestra los avisos con la app abierta.
