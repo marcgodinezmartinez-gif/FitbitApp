@@ -37,11 +37,7 @@ struct OnboardingView: View {
     private var welcome: some View {
         VStack(spacing: 28) {
             Spacer()
-            ZStack {
-                RingDial(progress: 0.92, color: Palette.sleep, lineWidth: 14, delay: 0.3) { EmptyView() }.frame(width: 250, height: 250)
-                RingDial(progress: 0.72, color: Palette.recoveryHigh, lineWidth: 14, delay: 0.15) { EmptyView() }.frame(width: 190, height: 190)
-                RingDial(progress: 0.45, color: Palette.strain, lineWidth: 14) { EmptyView() }.frame(width: 130, height: 130)
-            }
+            WelcomeDial().frame(maxWidth: 300).padding(.horizontal, 30)
             VStack(spacing: 10) {
                 Text("Recupera").font(.metric(40))
                 Text("Tu sueño, tu recuperación y tu carga, con los datos de tu Fitbit Air y tu Apple Watch. Sin suscripciones y sin salir de tu iPhone.")
@@ -201,5 +197,28 @@ struct OnboardingView: View {
         let c = Calendar.current.dateComponents([.hour, .minute], from: wake)
         p.usualWakeMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 0)
         await model.saveProfile(p)
+    }
+}
+
+/// La esfera de «Hoy» con un día de muestra: lo primero que se ve de la app.
+private struct WelcomeDial: View {
+    var body: some View {
+        GeometryReader { geo in
+            let u = Swift.min(geo.size.width, geo.size.height) / 330
+            ZStack {
+                Dial(progress: 0.82, color: Palette.recoveryHigh, ticks: 200, major: 20, bezel: DialArc.recovery(.high)) { u in
+                    DialCenter(title: "Recuperación", value: 82, suffix: "%", unit: u) {
+                        Label(RecoveryZone.high.label, systemImage: RecoveryZone.high.symbol).foregroundStyle(Palette.recoveryHigh)
+                    }
+                    .offset(y: -58 * u)
+                }
+                SubDial(name: "Sueño", value: "91 %", note: "7 h 40", progress: 0.91, color: Palette.sleep, unit: u).offset(x: -61 * u, y: 61 * u)
+                SubDial(name: "Carga", value: "9,4", note: "de 21", progress: 9.4 / 21, color: Palette.strain, ticks: 63, target: (10.0 / 21)...(14.0 / 21), unit: u, delay: 0.25)
+                    .offset(x: 61 * u, y: 61 * u)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .glow(Palette.recoveryHigh)
+        .accessibilityHidden(true)
     }
 }

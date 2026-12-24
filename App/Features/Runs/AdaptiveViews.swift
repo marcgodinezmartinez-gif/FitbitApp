@@ -22,7 +22,7 @@ struct PlanAdjustmentsCard: View {
         let change = runs.lastChange.flatMap { $0.day == today && (!todayOnly || $0.affectsToday) ? $0 : nil }
         let behind = runs.watchChanges(model: model, todayOnly: todayOnly)
         if !list.isEmpty || change != nil || !behind.isEmpty || message != nil {
-            Card {
+            Card(spacing: 16) {
                 SectionHeader(title: list.isEmpty && change == nil ? "Tu plan en el Watch" : todayOnly ? "Tu plan de hoy" : "Tu plan se adapta")
                 ForEach(list) { a in row(a) }
                 if let change {
@@ -37,10 +37,8 @@ struct PlanAdjustmentsCard: View {
     }
 
     private func row(_ a: PlanAdjustment) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            title(a.title, symbol: symbol(a.kind), color: color(a.kind)).font(.subheadline.weight(.semibold))
-            Text(a.reason).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
+        line(a.title, detail: a.reason, symbol: symbol(a.kind), color: color(a.kind)) {
+            AdaptiveRow(alignment: .center, spacing: 10) {
                 Button("Cambiar") {
                     withAnimation(.snappy) { runs.accept(a, model: model) }
                     message = nil
@@ -50,16 +48,19 @@ struct PlanAdjustmentsCard: View {
                 Button("Ahora no") { withAnimation(.snappy) { runs.dismiss(a, model: model) } }
                     .buttonStyle(.bordered)
             }
-            .font(.subheadline.weight(.semibold))
         }
-        .padding(.vertical, 2)
     }
 
-    /// El icono, siempre con el mismo ancho para que los títulos queden alineados.
-    private func title(_ text: String, symbol: String, color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(color).frame(width: 26).accessibilityHidden(true)
-            Text(text).fixedSize(horizontal: false, vertical: true)
+    /// El icono a la izquierda y, a su derecha, qué pasa, por qué y los botones.
+    private func line<Actions: View>(_ title: String, detail: String?, symbol: String, color: Color, @ViewBuilder actions: () -> Actions) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            IconBadge(symbol: symbol, color: color, size: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).foregroundStyle(Palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+                if let detail { Text(detail).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true) }
+                actions().padding(.top, 8)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -93,30 +94,9 @@ struct PlanAdjustmentsCard: View {
 
     private func notice(_ text: String, symbol: String, color: Color, detail: String?, canSend: Bool, canUndo: Bool,
                         close: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                title(text, symbol: symbol, color: color).font(.subheadline)
-                Spacer(minLength: 8)
-                Button {
-                    withAnimation(.snappy) {
-                        close()
-                        message = nil
-                    }
-                } label: {
-                    Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, -12)
-                .padding(.trailing, -12)
-                .accessibilityLabel("Cerrar")
-                .disabled(sending)
-            }
-            if let detail {
-                Text(detail).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
+        line(text, detail: detail, symbol: symbol, color: color) {
             if canSend && WatchWorkouts.isSupported || canUndo {
-                HStack(spacing: 10) {
+                AdaptiveRow(alignment: .center, spacing: 10) {
                     if canSend && WatchWorkouts.isSupported {
                         Button {
                             Task { await send() }
@@ -135,10 +115,26 @@ struct PlanAdjustmentsCard: View {
                         .disabled(sending)
                     }
                 }
-                .font(.subheadline.weight(.semibold))
             }
         }
-        .padding(.vertical, 2)
+        // Sitio para la X, que va en la esquina.
+        .padding(.trailing, 26)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(.snappy) {
+                    close()
+                    message = nil
+                }
+            } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, -10)
+            .padding(.trailing, -12)
+            .accessibilityLabel("Cerrar")
+            .disabled(sending)
+        }
     }
 
     private func send() async {
@@ -167,7 +163,7 @@ struct PlanAdjustmentsCard: View {
         case .easierToday: return Palette.recoveryLow
         case .shorterToday: return Palette.recoveryMedium
         case .moveMissed: return Palette.strain
-        case .repace: return Palette.recoveryHigh
+        case .repace: return Palette.textPrimary
         }
     }
 }

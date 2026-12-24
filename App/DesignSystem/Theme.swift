@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import MetricsKit
 
-// Tokens de color del doc. 11 §9.1 (oscuro primero, claro igual de cuidado).
+// Tokens del doc. 11 §9.1 (oscuro primero, claro igual de cuidado).
 
 extension UIColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
@@ -13,32 +13,52 @@ extension UIColor {
 
 extension Color {
     /// Color que cambia con el tema (claro u oscuro).
-    init(light: UInt32, dark: UInt32) {
+    init(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) {
         self.init(uiColor: UIColor { traits in
-            traits.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
+            traits.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: darkAlpha) : UIColor(hex: light, alpha: lightAlpha)
         })
     }
 }
 
+/// El color informa: el verde, el amarillo y el rojo son de la recuperación y de lo que va bien o mal; el morado, del sueño; el azul, de la
+/// carga y el naranja, del estrés. Los botones, los enlaces y lo elegido van en `accent`, que no significa nada.
 enum Palette {
     static let recoveryHigh = Color(light: 0x157F3B, dark: 0x3DDC84)
     static let recoveryMedium = Color(light: 0x8A6A00, dark: 0xFFD23F)
     static let recoveryLow = Color(light: 0xB3261E, dark: 0xFF5C5C)
-    static let strain = Color(light: 0x1D5FB8, dark: 0x4DA3FF)
-    static let sleep = Color(light: 0x6B3FC8, dark: 0xB38CFF)
+    // El morado y el azul se distinguen también con daltonismo (ΔE ≥ 8; con los de antes, menos de 3).
+    static let sleep = Color(light: 0x7435D9, dark: 0xA57AFE)
+    static let strain = Color(light: 0x005DA0, dark: 0x4BB6F2)
     static let stress = Color(light: 0xA65A00, dark: 0xFF9F43)
-    static let bg = Color(light: 0xFFFFFF, dark: 0x07080A)
-    static let surface = Color(light: 0xF4F5F7, dark: 0x121418)
-    static let surfaceElevated = Color(light: 0xFFFFFF, dark: 0x1B1E24)
-    /// El elemento elegido de una fila: se distingue del fondo en los dos temas.
-    static let selected = Color(light: 0xE6E9EE, dark: 0x1B1E24)
+
+    static let bg = Color(light: 0xF2F3F6, dark: 0x050608)
+    static let surface = Color(light: 0xFFFFFF, dark: 0x14161B)
+    /// Lo que va dentro de una tarjeta (una casilla, una etiqueta, un aviso).
+    static let nested = Color(light: 0xF2F3F6, dark: 0x1F2229)
+    /// Filo de luz de las tarjetas.
+    static let hairline = Color(light: 0x0B0D10, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.07)
+    /// El carril vacío de una barra, un anillo o un medidor.
+    static let track = Color(light: 0x0B0D10, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.11)
+    /// La banda de lo habitual, encima del carril.
+    static let band = Color(light: 0x0B0D10, dark: 0xFFFFFF, lightAlpha: 0.18, darkAlpha: 0.24)
+    static let separator = Color(light: 0x0B0D10, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.09)
+
     static let textPrimary = Color(light: 0x0B0D10, dark: 0xF5F6F8)
-    static let textSecondary = Color(light: 0x5B616B, dark: 0x9AA0AA)
-    /// Texto encima de un color de la paleta: en el tema oscuro esos colores son claros y el blanco no se leería.
+    static let textSecondary = Color(light: 0x5B616B, dark: 0x9BA1AC)
+    /// Botones, enlaces y lo elegido.
+    static let accent = Color(light: 0x0B0D10, dark: 0xF5F6F8)
+    /// Texto encima de `accent` o de un color de la paleta: en el tema oscuro son claros y el blanco no se leería.
     static let onColor = Color(light: 0xFFFFFF, dark: 0x07080A)
-    static let separator = Color(light: 0xE3E5E9, dark: 0x262A31)
+    /// Un interruptor encendido (el verde de siempre en iOS).
+    static let switchOn = Color(light: 0x2FA84F, dark: 0x30B257)
     static let fitbit = Color(light: 0x00796B, dark: 0x4DD0C8)
     static let watch = Color(light: 0x0B0D10, dark: 0xF5F6F8)
+
+    /// Fases del sueño: una rampa del morado (cuanto más profundo, más intenso) y, aparte, el rato despierto.
+    static let stageAwake = Color(light: 0xC2571B, dark: 0xFFAA80)
+    static let stageREM = Color(light: 0xA183E3, dark: 0xDCCBFF)
+    static let stageLight = Color(light: 0x7038D2, dark: 0xA57AFE)
+    static let stageDeep = Color(light: 0x37137E, dark: 0x6B45E6)
 
     static func recovery(_ zone: RecoveryZone?) -> Color {
         switch zone {
@@ -56,8 +76,8 @@ enum Palette {
 
     /// Colores de las zonas de FC Z0…Z5.
     static let zones: [Color] = [
-        Color(light: 0xC9CDD3, dark: 0x3A3F47), Color(light: 0x7FA7D9, dark: 0x6FA8E8), Color(light: 0x2E9E6A, dark: 0x3DDC84),
-        Color(light: 0xC99A00, dark: 0xFFD23F), Color(light: 0xD96A00, dark: 0xFF9F43), Color(light: 0xC62828, dark: 0xFF5C5C),
+        Color(light: 0xA9AFB8, dark: 0x4A505B), Color(light: 0x4F86C6, dark: 0x6FA8E8), Color(light: 0x1F8F5C, dark: 0x3DDC84),
+        Color(light: 0xB98A00, dark: 0xFFD23F), Color(light: 0xD06400, dark: 0xFF9F43), Color(light: 0xC62828, dark: 0xFF5C5C),
     ]
 }
 

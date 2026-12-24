@@ -1,57 +1,83 @@
 import Foundation
 import MetricsKit
 
+/// Lo que dice Hoy, por piezas: un titular y, debajo, lo que hay que hacer.
+public struct TodayFocus: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable { case headline, load, bedtime, note }
+
+    public struct Item: Sendable, Hashable {
+        public var kind: Kind
+        public var text: String
+
+        /// Para un título o una fila: sin el punto final.
+        public var title: String { text.hasSuffix(".") ? String(text.dropLast()) : text }
+    }
+
+    public var items: [Item]
+
+    public var headline: String { items.first { $0.kind == .headline }?.title ?? "" }
+    public var details: [Item] { items.filter { $0.kind != .headline } }
+
+    /// Todo seguido, para los *widgets*, el Watch y los avisos.
+    public var text: String { items.map(\.text).joined(separator: " ") }
+}
+
 /// Recomendación corta de la pantalla Hoy (plantillas deterministas, F1–F2).
 public enum TodayRecommendation {
     /// `nowMinutes`: minuto del día local; si la hora de acostarse ya ha pasado, se dice que es hora de dormir.
     public static func text(for cycle: CycleMetrics, bedtime: BedtimePlan?, nowMinutes: Int? = nil) -> String {
-        guard cycle.isOpen else { return pastText(cycle) }
+        focus(for: cycle, bedtime: bedtime, nowMinutes: nowMinutes).text
+    }
+
+    public static func focus(for cycle: CycleMetrics, bedtime: BedtimePlan?, nowMinutes: Int? = nil) -> TodayFocus {
+        guard cycle.isOpen else { return pastFocus(cycle) }
         // Sin la noche no hay nada que aconsejar todavía: lo único útil es saber cómo traerla.
         let waiting = nowMinutes.map { isWaitingForNight(cycle, nowMinutes: $0) }
         if cycle.missingNight == .all, waiting == true {
-            return "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe."
+            return TodayFocus(items: [.init(kind: .headline, text: "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe.")])
         }
-        var parts: [String] = []
+        var items: [TodayFocus.Item] = []
+        func add(_ kind: TodayFocus.Kind, _ text: String) { items.append(.init(kind: kind, text: text)) }
         switch cycle.recovery.zone {
-        case .high?: parts.append("Buen día para apretar.")
-        case .medium?: parts.append("Día para mantener.")
-        case .low?: parts.append("Hoy toca recuperar.")
+        case .high?: add(.headline, "Buen día para apretar.")
+        case .medium?: add(.headline, "Día para mantener.")
+        case .low?: add(.headline, "Hoy toca recuperar.")
         case nil:
             if case .calibrating(let n, let needed) = cycle.recovery.status {
-                parts.append("Estamos conociendo tu cuerpo: \(n) de \(needed) noches.")
+                add(.headline, "Estamos conociendo tu cuerpo: \(n) de \(needed) noches.")
             } else if cycle.missingNight == .vitals {
-                parts.append(waiting == false ? "Hoy no hay recuperación: no ha llegado la VFC de la noche."
+                add(.headline, waiting == false ? "Hoy no hay recuperación: no ha llegado la VFC de la noche."
                     : "Tu sueño ya está; faltan la VFC y el pulso de la noche para tu recuperación.")
             } else {
-                parts.append("Hoy no hay recuperación.")
+                add(.headline, "Hoy no hay recuperación.")
             }
         }
         if let t = cycle.target {
             switch cycle.targetStatus {
-            case .below, nil: parts.append("Objetivo de carga \(Format.decimal(t.low, digits: 0))–\(Format.decimal(t.high, digits: 0)).")
-            case .within: parts.append("Ya estás en tu objetivo de carga.")
-            case .above: parts.append("Has superado tu objetivo: prioriza descansar.")
+            case .below, nil: add(.load, "Objetivo de carga \(Format.decimal(t.low, digits: 0))–\(Format.decimal(t.high, digits: 0)).")
+            case .within: add(.load, "Ya estás en tu objetivo de carga.")
+            case .above: add(.load, "Has superado tu objetivo: prioriza descansar.")
             }
         }
         if let bedtime {
             if let nowMinutes, bedtime.hasPassed(nowMinutes: nowMinutes) {
-                parts.append("Lo ideal era acostarte a las \(Format.clock(minutes: bedtime.minutes)): acuéstate en cuanto puedas.")
+                add(.bedtime, "Lo ideal era acostarte a las \(Format.clock(minutes: bedtime.minutes)): acuéstate en cuanto puedas.")
             } else {
-                parts.append("Acuéstate a las \(Format.clock(minutes: bedtime.minutes)).")
+                add(.bedtime, "Acuéstate a las \(Format.clock(minutes: bedtime.minutes)).")
             }
         }
-        return parts.joined(separator: " ")
+        return TodayFocus(items: items)
     }
 
     /// De un día que ya ha terminado se cuenta cómo fue: ni consejos, ni «hoy», ni «esta noche».
-    private static func pastText(_ cycle: CycleMetrics) -> String {
-        var parts: [String] = []
+    private static func pastFocus(_ cycle: CycleMetrics) -> TodayFocus {
+        var items: [TodayFocus.Item] = []
         if let zone = cycle.recovery.zone {
-            parts.append("Recuperación \(zone.label.lowercased()).")
+            items.append(.init(kind: .headline, text: "Recuperación \(zone.label.lowercased())."))
         } else if case .calibrating(let n, let needed) = cycle.recovery.status {
-            parts.append("Aún te estábamos conociendo: \(n) de \(needed) noches.")
+            items.append(.init(kind: .headline, text: "Aún te estábamos conociendo: \(n) de \(needed) noches."))
         } else {
-            parts.append("Ese día no hubo recuperación: no llegó \(cycle.sleepSession == nil ? "la noche" : "la VFC de la noche").")
+            items.append(.init(kind: .headline, text: "Ese día no hubo recuperación: no llegó \(cycle.sleepSession == nil ? "la noche" : "la VFC de la noche")."))
         }
         if let strain = cycle.shownStrain {
             var load = "Tu carga fue de \(Format.decimal(strain))"
@@ -63,9 +89,53 @@ public enum TodayRecommendation {
                 }
                 load += ", \(how) de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high)))"
             }
-            parts.append(load + ".")
+            items.append(.init(kind: .load, text: load + "."))
         }
-        return parts.joined(separator: " ")
+        return TodayFocus(items: items)
+    }
+
+    /// Lo que más explica la recuperación de ese día, en una frase corta y sin punto: «Tu VFC está un 12 % más baja de lo habitual y te han
+    /// faltado 1 h 52 min de sueño». `nil` si nada se sale de lo habitual.
+    public static func reason(for cycle: CycleMetrics) -> String? {
+        guard let zone = cycle.recovery.zone else { return nil }
+        // Un día alto se explica por lo que suma y uno bajo, por lo que resta; uno medio, por lo que más pesa.
+        let causes = cycle.recovery.components
+            .filter { abs($0.z) >= 0.5 && (zone == .medium || ($0.contribution > 0) == (zone == .high)) }
+            .sorted { abs($0.contribution) > abs($1.contribution) }
+            .compactMap { cause($0, cycle) }
+        guard let first = causes.first else { return nil }
+        var text = first.text
+        // Lo segundo, sin repetir «está» ni «de lo habitual».
+        if causes.count > 1 { text += " y " + (first.short == nil ? causes[1].text : causes[1].short ?? causes[1].text) }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// Una causa y, si se compara con lo habitual, cómo se dice detrás de otra que también.
+    private static func cause(_ c: RecoveryComponent, _ cycle: CycleMetrics) -> (text: String, short: String?)? {
+        let isPast = !cycle.isOpen, verb = isPast ? "estaba" : "está"
+        func usual(_ what: String, _ difference: String) -> (String, String?) {
+            ("\(what) \(verb) \(difference) de lo habitual", "\(what), \(difference)")
+        }
+        switch c.kind {
+        case .hrv:
+            guard let v = c.value, let b = c.baseline, b > 0, abs(v / b - 1) >= 0.03 else { return nil }
+            return usual("tu VFC", "un \(Int((abs(v / b - 1) * 100).rounded())) % más \(v > b ? "alta" : "baja")")
+        case .restingHR:
+            guard let v = c.value, let b = c.baseline, abs(v - b) >= 1 else { return nil }
+            return usual("tu pulso en reposo", "\(Int(abs(v - b).rounded())) lpm más \(v > b ? "alto" : "bajo")")
+        case .respiratoryRate:
+            let what = isPast ? "respirabas" : "respiras"
+            return ("\(what) más rápido de lo habitual", "\(what) más rápido")
+        case .skinTemp: return usual("tu temperatura", "más alta")
+        case .spo2: return usual("tu SpO₂", "más baja")
+        case .sleep:
+            if c.z > 0 {
+                let enough = (c.value ?? 0) >= 98
+                return ("\(isPast ? "dormiste" : "has dormido") \(enough ? "lo" : "casi todo lo") que necesitabas", nil)
+            }
+            guard let s = cycle.sleep, s.need.totalMin - s.asleepMin >= 10 else { return nil }
+            return ("te \(isPast ? "faltaron" : "han faltado") \(Format.duration(minutes: s.need.totalMin - s.asleepMin)) de sueño", nil)
+        }
     }
 
     /// Como `CycleMetrics.isWaitingForNight(now:)`, con el minuto del día.

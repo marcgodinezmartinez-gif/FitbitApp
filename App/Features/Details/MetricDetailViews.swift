@@ -27,112 +27,163 @@ struct RecoveryDetailView: View {
         ScrollView {
             if let cycle = model.output?.cycle(on: date) {
                 let r = cycle.recovery
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(alignment: .center, spacing: 20) {
-                        RingDial(progress: Double(r.score ?? 0) / 100, color: Palette.recovery(r.zone), lineWidth: 14) {
-                            Text(r.score.map { "\($0)%" } ?? "—").font(.metric(26)).monospacedDigit()
-                        }
-                        .frame(width: 120, height: 120)
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let zone = r.zone {
-                                Label("Recuperación \(zone.label.lowercased())", systemImage: zone.symbol)
-                                    .font(.headline).foregroundStyle(Palette.recovery(zone))
+                VStack(alignment: .leading, spacing: Metrics.gap) {
+                    DialStage(color: Palette.recovery(r.zone), bottomLeading: note(average, "media de 7 días"), bottomTrailing: note(previous, cycle.isOpen ? "ayer" : "el día antes")) {
+                        Dial(progress: r.score.map { Double($0) / 100 }, color: Palette.recovery(r.zone), bezel: DialArc.recovery(r.zone)) { u in
+                            DialCenter(title: "Recuperación", value: r.score.map(Double.init), suffix: "%", unit: u, size: 104) {
+                                if let zone = r.zone {
+                                    Label(zone.label, systemImage: zone.symbol).foregroundStyle(Palette.recovery(zone))
+                                } else {
+                                    Text("sin dato")
+                                }
                             }
-                            Text(statusText(r)).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                            ConfidenceBadge(confidence: r.confidence)
                         }
+                        .accessibilityElement(children: .combine)
                     }
-                    if let t = cycle.target {
-                        InsightCard(text: "Carga objetivo de \(cycle.isOpen ? "hoy" : "ese día"): \(Format.decimal(t.low))–\(Format.decimal(t.high)).",
-                                    symbol: "target", tint: Palette.strain)
-                    }
+                    summary(r, cycle)
                     if !r.components.isEmpty {
-                        Card {
-                            SectionHeader(title: "Qué la explica", trailing: "frente a tu referencia")
-                            ForEach(r.components) { c in
-                                ComponentBar(component: c, isPast: !cycle.isOpen)
+                        Card(spacing: 16) {
+                            SectionHeader(title: r.score.map { "Qué explica tu \($0) %" } ?? "Qué la explica", trailing: "7 noches")
+                            MeasureGrid(columns: 2) {
+                                ForEach(r.components) { ComponentMeasure(component: $0, cycle: cycle) }
                             }
+                            if cycle.health?.vitals.isEmpty == false { BandLegend() }
                         }
                     }
                     Card {
                         SectionHeader(title: "Últimos 30 días")
-                        TrendChart(points: series(model, until: date, days: 30) { $0.recovery.score.map(Double.init) },
-                                   color: Palette.recovery(r.zone), yDomain: 0...100, unit: "%")
-                            .frame(height: 180)
+                        DayBars(points: series(model, until: date, days: 30) { $0.recovery.score.map(Double.init) },
+                                color: { Palette.recovery(score: Int($0.rounded())) }, yDomain: 0...100, unit: "%", yTicks: [34, 67, 100])
                     }
-                    Text("La recuperación compara tu VFC, tu FC en reposo, tu sueño y otros vitales de la noche con tu referencia de las últimas 30–60 noches. No es una medida médica.")
-                        .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    Text("Compara tu VFC, tu FC en reposo, tu sueño y otros vitales de la noche con \(r.baselineNights > 0 ? "tus \(r.baselineNights) noches" : "tus noches") de referencia. No es una medida médica.")
+                        .font(.footnote).foregroundStyle(Palette.textSecondary).padding(.horizontal, 4).padding(.top, 4)
                 }
-                .padding(16)
+                .padding(.horizontal, Metrics.page).padding(.bottom, 24)
             } else {
                 ContentUnavailableView("Sin datos de este día", systemImage: "moon.zzz")
             }
         }
         .screenBackground()
-        .navigationTitle("Recuperación")
+        .detailTitle("Recuperación", date: date)
     }
+
+    @ViewBuilder
+    private func summary(_ r: RecoveryResult, _ cycle: CycleMetrics) -> some View {
+        Card(spacing: 12) {
+            if let reason = TodayRecommendation.reason(for: cycle) {
+                Text(reason + ".").font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(statusText(r)).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            }
+            ConfidenceBadge(confidence: r.confidence)
+            if let t = cycle.target {
+                RowDivider()
+                NavigationLink(value: DetailRoute.strain(date)) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "target").foregroundStyle(Palette.strain).accessibilityHidden(true)
+                        Text("Carga objetivo de \(cycle.isOpen ? "hoy" : "ese día")").foregroundStyle(Palette.textSecondary)
+                        Spacer(minLength: 8)
+                        Text("\(Format.decimal(t.low))–\(Format.decimal(t.high))").metric(17, .semibold)
+                        Chevron()
+                    }
+                    .font(.subheadline)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+            }
+        }
+    }
+
+    private var previous: Int? { model.output?.cycle(on: date.adding(days: -1))?.recovery.score }
+
+    private var average: Int? {
+        let scores = (model.output?.cycles ?? []).filter { $0.date <= date && date.days(since: $0.date) < 7 }.compactMap(\.recovery.score)
+        return scores.count < 3 ? nil : Int((Double(scores.reduce(0, +)) / Double(scores.count)).rounded())
+    }
+
+    private func note(_ score: Int?, _ caption: String) -> DialNote? { score.map { DialNote(value: "\($0) %", caption: caption) } }
 
     private func statusText(_ r: RecoveryResult) -> String {
         switch r.status {
-        case .ok: return "Basada en \(r.baselineNights) noches de referencia."
+        case .ok: return "Todo, en lo habitual en ti."
         case .calibrating(let n, let needed): return "Calibrando: \(n) de \(needed) noches."
         case .insufficient(let reason): return "Sin datos suficientes: \(reason)."
         }
     }
 }
 
-/// Barra divergente de la contribución de un componente.
-struct ComponentBar: View {
+/// Lo que aporta cada constante a la recuperación: su cifra, las últimas noches sobre tu rango y si suma o resta.
+struct ComponentMeasure: View {
     let component: RecoveryComponent
-    let isPast: Bool
+    let cycle: CycleMetrics
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(name).font(.subheadline.weight(.medium))
-                Spacer()
-                Text(TodayRecommendation.explain(component, isPast: isPast)).font(.caption).foregroundStyle(Palette.textSecondary)
-                    .multilineTextAlignment(.trailing)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Image(systemName: effect.symbol).font(.caption2.weight(.heavy)).foregroundStyle(effect.color)
+                Text(effect.name).font(.caption.weight(.medium)).foregroundStyle(Palette.textSecondary)
             }
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.separator).frame(height: 8)
-                    Rectangle().fill(Palette.textSecondary.opacity(0.5)).frame(width: 2, height: 14)
-                        .offset(x: geo.size.width / 2 - 1)
-                    Capsule()
-                        .fill(positive ? Palette.recoveryHigh : Palette.recoveryLow)
-                        .frame(width: barWidth(geo.size.width), height: 8)
-                        .offset(x: barOffset(geo.size.width))
-                }
+            if let vital {
+                Quantity(cycle.vitals?[keyPath: vital.key].map { Format.decimal($0, digits: vital.digits) }, unit: vital.unit, size: 26, weight: .semibold)
+                let status = cycle.health?.vitals.first { $0.kind == vital }
+                BandSparkline(values: nights { $0.vitals?[keyPath: vital.key] }, band: status.map { $0.rangeLow...$0.rangeHigh }, isOut: status?.outOfRange == true, digits: vital.digits)
+                    .frame(height: 50)
+            } else {
+                Quantity(minutes: cycle.sleep?.asleepMin, size: 26, weight: .semibold)
+                Sparkline(values: nights { $0.sleep?.asleepMin }, color: Palette.sleep, bars: true).frame(height: 44).padding(.top, 6)
             }
-            .frame(height: 14)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue("\(effect.name). \(TodayRecommendation.explain(component, isPast: !cycle.isOpen))")
     }
 
-    private var positive: Bool { component.contribution >= 0 }
-
-    /// Ancho proporcional a |z| (saturado en 2,5), sobre la mitad de la barra.
-    private func barWidth(_ full: CGFloat) -> CGFloat {
-        let half: CGFloat = full / 2
-        let fraction: Double = Swift.min(abs(component.z), 2.5) / 2.5
-        return Swift.max(CGFloat(4), half * CGFloat(fraction))
+    private func nights(_ value: (CycleMetrics) -> Double?) -> [Double?] {
+        (0..<7).reversed().map { back in model.output?.cycle(on: cycle.date.adding(days: -back)).flatMap(value) }
     }
 
-    private func barOffset(_ full: CGFloat) -> CGFloat {
-        let half: CGFloat = full / 2
-        return positive ? half : half - barWidth(full)
-    }
-
-    private var name: String {
+    private var vital: VitalKind? {
         switch component.kind {
-        case .hrv: return "VFC"
-        case .restingHR: return "FC en reposo"
-        case .sleep: return "Sueño"
-        case .respiratoryRate: return "Frecuencia respiratoria"
-        case .skinTemp: return "Temperatura"
-        case .spo2: return "SpO₂"
+        case .hrv: return .hrv
+        case .restingHR: return .restingHR
+        case .respiratoryRate: return .respiratoryRate
+        case .skinTemp: return .skinTemp
+        case .spo2: return .spo2
+        case .sleep: return nil
         }
+    }
+
+    private var name: String { vital?.title ?? "Sueño" }
+
+    /// Menos de media desviación no cambia nada que se note.
+    private var effect: (name: String, symbol: String, color: Color) {
+        if abs(component.z) < 0.5 { return ("casi igual", "equal", Palette.textSecondary) }
+        return component.contribution > 0 ? ("suma", "plus", Palette.recoveryHigh) : ("resta", "minus", Palette.recoveryLow)
+    }
+}
+
+/// Qué es la banda gris de las gráficas pequeñas.
+struct BandLegend: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2).fill(Palette.track).frame(width: 16, height: 10)
+                .overlay(alignment: .top) { Palette.band.frame(height: 1) }.overlay(alignment: .bottom) { Palette.band.frame(height: 1) }
+            Text("Tu rango habitual")
+        }
+        .font(.caption).foregroundStyle(Palette.textSecondary)
+        .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// El título de una pantalla de detalle, con el día del que habla debajo.
+    func detailTitle(_ title: String, date: LocalDate) -> some View {
+        navigationTitle(title)
+            .navigationSubtitle("\(Format.weekdayName(date)) \(date.day) \(Format.monthName(date.month).prefix(3))")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -155,53 +206,12 @@ struct SleepDetailView: View {
 
     private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Metrics.gap) {
                 if let cycle = model.output?.cycle(on: date), let s = cycle.sleep {
-                    HStack(spacing: 20) {
-                        RingDial(progress: s.performance / 100, color: Palette.sleep, lineWidth: 14) {
-                            Text("\(Int(s.performance.rounded()))%").font(.metric(26)).monospacedDigit()
-                        }
-                        .frame(width: 120, height: 120)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(Format.duration(minutes: s.asleepMin)).font(.metric(30))
-                            Text("de \(Format.duration(minutes: s.need.totalMin)) que necesitabas").font(.subheadline)
-                                .foregroundStyle(Palette.textSecondary)
-                            Text(bandText(s.band)).font(.caption.weight(.semibold)).foregroundStyle(Palette.sleep)
-                        }
-                    }
-                    if let session = cycle.sleepSession, session.hasStages {
-                        Card {
-                            SectionHeader(title: "Fases",
-                                          trailing: "\(Format.clock(session.start, utcOffsetSeconds: session.utcOffsetSeconds))–\(Format.clock(session.end, utcOffsetSeconds: session.utcOffsetSeconds))")
-                            Hypnogram(stages: session.stages)
-                            HStack {
-                                stage("Profundo", s.deepMin)
-                                stage("REM", s.remMin)
-                                stage("Ligero", s.lightMin)
-                                stage("Despierto", s.wasoMin)
-                            }
-                        }
-                    }
-                    Card {
-                        SectionHeader(title: "Detalle")
-                        row("Suficiencia", Format.percent(s.sufficiency))
-                        row("Eficiencia", Format.percent(s.efficiency))
-                        if let c = s.consistency { row("Constancia", Format.percent(c)) }
-                        row("Sueño reparador", "\(Format.duration(minutes: s.restorativeMin)) (\(Format.percent(s.restorativePct)))")
-                        if let l = s.latencyMin { row("Tardaste en dormirte", Format.duration(minutes: l)) }
-                        row("Despertares", "\(s.awakenings)")
-                        row("Deuda de sueño", s.debtMin >= 1 ? Format.duration(minutes: s.debtMin) : "Ninguna")
-                        if !cycle.naps.isEmpty { row("Siestas", "\(cycle.naps.count)") }
-                    }
-                    Card {
-                        SectionHeader(title: "Por qué necesitabas \(Format.duration(minutes: s.need.totalMin))")
-                        row("Base", Format.duration(minutes: s.need.baseMin))
-                        row("Por la carga de ayer", signedMinutes(s.need.strainAdjMin))
-                        row("Por la deuda", signedMinutes(s.need.debtAdjMin))
-                        if s.need.napCreditMin > 0 { row("Siestas", signedMinutes(-s.need.napCreditMin)) }
-                        SleepBaseProposalView()
-                        NavigationLink { ProfileEditor() } label: { Text("¿La base no es la tuya? Cámbiala").font(.subheadline) }
-                    }
+                    if let session = cycle.sleepSession { hero(session, s) }
+                    if let session = cycle.sleepSession, session.hasStages { SleepStagesCard(session: session, sleep: s) }
+                    quality(s, cycle)
+                    SleepNeedCard(sleep: s)
                 } else {
                     ContentUnavailableView("Sin sueño registrado", systemImage: "moon.zzz",
                                            description: Text(model.output?.cycle(on: date)?.isOpen == false
@@ -213,37 +223,55 @@ struct SleepDetailView: View {
                 SmartAlarmCard()
                 Card {
                     SectionHeader(title: "Últimos 30 días")
-                    TrendChart(points: series(model, until: date, days: 30) { $0.sleep.map { $0.asleepMin / 60 } },
-                               color: Palette.sleep, unit: "h")
-                        .frame(height: 180)
+                    DayBars(points: series(model, until: date, days: 30) { $0.sleep.map { $0.asleepMin / 60 } }, color: { _ in Palette.sleep },
+                            goals: series(model, until: date, days: 30) { $0.sleep.map { $0.need.totalMin / 60 } },
+                            format: { Format.duration(minutes: $0 * 60) }, yTicks: [4, 8])
+                    HStack(spacing: 5) {
+                        Capsule().fill(Palette.textPrimary.opacity(0.55)).frame(width: 14, height: 2)
+                        Text("Lo que necesitabas")
+                    }
+                    .font(.caption).foregroundStyle(Palette.textSecondary)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, Metrics.page).padding(.bottom, 24)
         }
         .screenBackground()
-        .navigationTitle("Sueño")
+        .detailTitle("Sueño", date: date)
     }
 
-    private func stage(_ name: String, _ minutes: Double) -> some View {
-        VStack(spacing: 2) {
-            Text(Format.duration(minutes: minutes)).font(.subheadline.weight(.semibold)).monospacedDigit()
-            Text(name).font(.caption2).foregroundStyle(Palette.textSecondary)
+    private func hero(_ session: SleepSession, _ s: SleepResult) -> some View {
+        let missing = s.need.totalMin - s.asleepMin
+        return DialStage(color: Palette.sleep,
+                         topLeading: DialNote(value: Format.clock(session.start, utcOffsetSeconds: session.utcOffsetSeconds), caption: "te acostaste"),
+                         topTrailing: DialNote(value: "\(Int(s.performance.rounded())) %", caption: "rendimiento"),
+                         bottomLeading: DialNote(value: Format.clock(session.end, utcOffsetSeconds: session.utcOffsetSeconds), caption: "te despertaste"),
+                         bottomTrailing: missing >= 5 ? DialNote(value: DayDial.short(missing), caption: "te faltaron") : DialNote(value: band(s.band), caption: "sueño")) {
+            SleepDial(session: session, sleep: s)
         }
-        .frame(maxWidth: .infinity)
     }
 
-    private func row(_ name: String, _ value: String) -> some View {
-        HStack {
-            Text(name).foregroundStyle(Palette.textSecondary)
-            Spacer()
-            Text(value).monospacedDigit()
+    private func quality(_ s: SleepResult, _ cycle: CycleMetrics) -> some View {
+        Card(spacing: 16) {
+            SectionHeader(title: "Qué explica tu \(Int(s.performance.rounded())) %", trailing: band(s.band))
+            MeasureGrid {
+                percent("Suficiencia", s.sufficiency, "de lo que necesitabas")
+                percent("Eficiencia", s.efficiency, "del rato en la cama")
+                percent("Constancia", s.consistency, "en tus horarios")
+                Measure(name: "En dormirte", value: s.latencyMin.map { "\(Int($0.rounded()))" }, unit: "min") {
+                    TickMeter(progress: (s.latencyMin ?? 0) / 30)
+                }
+                Measure(name: "Despertares", value: "\(s.awakenings)") { TickMeter(progress: Double(s.awakenings) / 10) }
+                Measure(name: "Deuda", value: s.debtMin >= 1 ? DayDial.short(s.debtMin) : "Nada") { TickMeter(progress: s.debtMin / 300) }
+            }
+            if !cycle.naps.isEmpty { DataRow(name: "Siestas", value: "\(cycle.naps.count)") }
         }
-        .font(.subheadline)
     }
 
-    private func signedMinutes(_ m: Double) -> String { (m >= 0 ? "+" : "−") + Format.duration(minutes: abs(m)) }
+    private func percent(_ name: String, _ value: Double?, _ note: String) -> some View {
+        Measure(name: name, value: value.map { "\(Int($0.rounded()))" }, unit: "%", note: note) { TickMeter(progress: (value ?? 0) / 100) }
+    }
 
-    private func bandText(_ b: SleepBand) -> String {
+    private func band(_ b: SleepBand) -> String {
         switch b {
         case .optimal: return "Óptimo"
         case .sufficient: return "Suficiente"
@@ -252,13 +280,71 @@ struct SleepDetailView: View {
     }
 }
 
+/// Las fases de la noche: cuándo fue cada una y cuánto sumó.
+struct SleepStagesCard: View {
+    let session: SleepSession
+    let sleep: SleepResult
+
+    var body: some View {
+        let parts: [(kind: SleepStageKind, minutes: Double)] = [(.deep, sleep.deepMin), (.rem, sleep.remMin), (.light, sleep.lightMin), (.wake, sleep.wasoMin)]
+        let total = Swift.max(1, parts.reduce(0) { $0 + $1.minutes })
+        Card(spacing: 16) {
+            SectionHeader(title: "Fases", trailing: "reparador \(DayDial.short(sleep.restorativeMin)) · \(Format.percent(sleep.restorativePct))")
+            Hypnogram(stages: session.stages)
+            ShareBar(values: parts.map(\.minutes), colors: parts.map { Hypnogram.color($0.kind) })
+            MeasureGrid(columns: 4) {
+                ForEach(parts, id: \.kind) { part in
+                    ShareLegendItem(name: Hypnogram.name(part.kind), value: DayDial.short(part.minutes),
+                                    share: "\(Int((part.minutes / total * 100).rounded())) %", color: Hypnogram.color(part.kind))
+                }
+            }
+        }
+    }
+}
+
+/// Cuánto necesitabas dormir y de qué sale: la base, la carga del día anterior y la deuda.
+struct SleepNeedCard: View {
+    let sleep: SleepResult
+
+    var body: some View {
+        let need = sleep.need
+        let parts: [(name: String, minutes: Double, color: Color)] = [
+            ("Base", need.baseMin, Palette.sleep.opacity(0.45)), ("Por la carga", need.strainAdjMin, Palette.strain), ("Por la deuda", need.debtAdjMin, Palette.sleep),
+        ]
+        Card(spacing: 14) {
+            SectionHeader(title: "Necesitabas \(Format.duration(minutes: need.totalMin))")
+            VStack(alignment: .leading, spacing: 6) {
+                ShareBar(values: parts.map { Swift.max(0, $0.minutes) }, colors: parts.map(\.color), height: 14)
+                // Lo que dormiste, a la misma escala.
+                GeometryReader { geo in
+                    let full = Swift.max(need.totalMin, sleep.asleepMin, 1)
+                    Capsule().fill(Palette.textPrimary).frame(width: geo.size.width * CGFloat(sleep.asleepMin / full), height: 4)
+                }
+                .frame(height: 4)
+                Text("Dormiste \(Format.duration(minutes: sleep.asleepMin))").font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
+            }
+            MeasureGrid {
+                ForEach(parts, id: \.name) { part in
+                    ShareLegendItem(name: part.name, value: part.name == "Base" ? DayDial.short(part.minutes) : signed(part.minutes), color: part.color)
+                }
+            }
+            if need.napCreditMin > 0 { DataRow(name: "Siestas", value: signed(-need.napCreditMin)) }
+            SleepBaseProposalView()
+            RowDivider()
+            NavigationLink { ProfileEditor() } label: { CardLinkLabel(title: "¿La base no es la tuya?") }.buttonStyle(.pressable)
+        }
+    }
+
+    private func signed(_ m: Double) -> String { (m >= 0 ? "+" : "−") + Format.duration(minutes: abs(m)) }
+}
+
 /// Planificador de sueño: hora recomendada para acostarse según el objetivo (doc. 11 §5).
 struct SleepPlannerCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Card {
-            SectionHeader(title: "Planificador de esta noche")
+        Card(spacing: 14) {
+            SectionHeader(title: "Esta noche", symbol: "bed.double.fill", tint: Palette.sleep)
             Picker("Objetivo", selection: Binding(get: { model.settings.plannerGoal }, set: { v in
                 model.updateSettingsEverywhere { $0.plannerGoal = v }
             })) {
@@ -268,27 +354,90 @@ struct SleepPlannerCard: View {
             }
             .pickerStyle(.segmented)
             if let plan = model.bedtimePlan {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Acuéstate a las").foregroundStyle(Palette.textSecondary)
-                    Text(Format.clock(minutes: plan.minutes)).font(.metric(34)).foregroundStyle(Palette.sleep)
+                AdaptiveRow(alignment: .top) {
+                    time("Acuéstate a las", plan.minutes, .leading)
+                    Spacer(minLength: 8)
+                    time("para despertarte a las", model.displayProfile.usualWakeMinutes, .trailing)
                 }
+                NightBars(last: model.output?.current?.sleepSession, bedtime: plan.minutes, wake: model.displayProfile.usualWakeMinutes)
                 Text(detail(plan)).font(.footnote).foregroundStyle(Palette.textSecondary)
             } else {
                 Text(model.isWaitingForNight ? "Se calcula cuando llegue tu noche." : "Hace falta al menos una noche para calcularlo.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    .font(.subheadline).foregroundStyle(Palette.textSecondary)
             }
-            Toggle("Recordármelo 30 min antes", isOn: Binding(get: { model.settings.bedtimeReminder }, set: { v in
+            RowDivider()
+            Toggle("Avisarme 30 min antes", isOn: Binding(get: { model.settings.bedtimeReminder }, set: { v in
                 model.updateSettingsEverywhere { $0.bedtimeReminder = v }
             }))
             .font(.subheadline)
+            .switchTint()
         }
+    }
+
+    private func time(_ caption: String, _ minutes: Int, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 0) {
+            Text(caption).font(.footnote).foregroundStyle(Palette.textSecondary)
+            Text(Format.clock(minutes: minutes)).metric(40, .semibold).contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func detail(_ plan: BedtimePlan) -> String {
         let need = Format.duration(minutes: plan.need.totalMin)
-        let wake = "despertarte a las \(Format.clock(minutes: model.displayProfile.usualWakeMinutes))."
-        return plan.goal == .peak ? "Para dormir las \(need) que necesitas y \(wake)"
-            : "Para dormir \(Format.duration(minutes: plan.sleepMin)) (necesitas \(need)) y \(wake)"
+        return plan.goal == .peak ? "Dormirías las \(need) que necesitas." : "Dormirías \(Format.duration(minutes: plan.sleepMin)) de las \(need) que necesitas."
+    }
+}
+
+/// La última noche y la de hoy, una encima de otra y en la misma escala de horas.
+private struct NightBars: View {
+    let last: SleepSession?
+    let bedtime: Int
+    let wake: Int
+
+    /// Minutos desde el mediodía: una noche no se parte a las doce.
+    private static func sinceNoon(_ minutes: Int) -> Double { Double(((minutes - 720) % 1440 + 1440) % 1440) }
+
+    private var rows: [(name: String, from: Double, to: Double, color: Color)] {
+        var out: [(name: String, from: Double, to: Double, color: Color)] = []
+        if let last {
+            let start = Self.sinceNoon((Int(last.start.timeIntervalSince1970) + last.utcOffsetSeconds) / 60 % 1440)
+            out.append(("Anoche", start, start + last.end.timeIntervalSince(last.start) / 60, Palette.sleep.opacity(0.4)))
+        }
+        let from = Self.sinceNoon(bedtime), to = Self.sinceNoon(wake)
+        out.append(("Hoy", from, to > from ? to : to + 1440, Palette.sleep))
+        return out
+    }
+
+    var body: some View {
+        let rows = rows
+        let low = ((rows.map(\.from).min() ?? 0) / 60).rounded(.down) * 60, high = ((rows.map(\.to).max() ?? 60) / 60).rounded(.up) * 60
+        let hours = Swift.max(1, Int((high - low) / 60)), every = hours > 8 ? 2 : 1
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(rows, id: \.name) { row in
+                HStack(spacing: 8) {
+                    Text(row.name).font(.caption).foregroundStyle(Palette.textSecondary).frame(width: 46, alignment: .leading)
+                    GeometryReader { geo in
+                        let unit = geo.size.width / CGFloat(high - low)
+                        Capsule().fill(Palette.track.opacity(0.6)).frame(height: 12)
+                        Capsule().fill(row.color).frame(width: Swift.max(12, CGFloat(row.to - row.from) * unit), height: 12)
+                            .offset(x: CGFloat(row.from - low) * unit)
+                    }
+                    .frame(height: 12)
+                }
+            }
+            HStack(spacing: 8) {
+                Color.clear.frame(width: 46, height: 1)
+                GeometryReader { geo in
+                    ForEach(Array(stride(from: every, to: hours, by: every)), id: \.self) { i in
+                        Text("\((Int(low / 60) + i + 12) % 24):00").font(.caption2).monospacedDigit().foregroundStyle(Palette.textSecondary).fixedSize()
+                            .position(x: geo.size.width * CGFloat(i) / CGFloat(hours), y: 7)
+                    }
+                }
+                .frame(height: 14)
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityHidden(true)
     }
 }
 
@@ -303,64 +452,73 @@ struct StrainDetailView: View {
     var body: some View {
         ScrollView {
             if let output = model.output, let cycle = output.cycle(on: date) {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 20) {
-                        RingDial(progress: (cycle.shownStrain ?? 0) / 21, color: Palette.strain, lineWidth: 14,
-                                 target: cycle.target.map { ($0.low / 21)...($0.high / 21) }) {
-                            Text(cycle.shownStrain.map { Format.decimal($0) } ?? "—").font(.metric(26)).monospacedDigit()
-                        }
-                        .frame(width: 120, height: 120)
-                        VStack(alignment: .leading, spacing: 6) {
-                            if let t = cycle.target {
-                                Text("Objetivo \(Format.decimal(t.low))–\(Format.decimal(t.high))").font(.headline)
-                            }
-                            if cycle.shownStrain != nil {
-                                if let status = cycle.targetStatus {
-                                    Text(targetText(status, isOpen: cycle.isOpen)).font(.subheadline)
-                                        .foregroundStyle(Palette.textSecondary)
-                                }
-                                ConfidenceBadge(confidence: cycle.strain.confidence)
-                            } else {
-                                Text(DayAnalyzer.unknownLoad(cycle)).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+                VStack(alignment: .leading, spacing: Metrics.gap) {
+                    hero(cycle)
+                    if cycle.shownStrain == nil {
+                        Callout(symbol: "questionmark", title: "No se sabe la carga", message: DayAnalyzer.unknownLoad(cycle))
+                    } else if cycle.strain.confidence != .high {
+                        ConfidenceBadge(confidence: cycle.strain.confidence).padding(.horizontal, 4)
+                    }
+                    if !cycle.activities.isEmpty { ActivitiesCard(activities: cycle.activities) }
+                    Card(spacing: 16) {
+                        SectionHeader(title: "Tiempo en cada zona")
+                        ZoneRows(minutes: cycle.strain.zoneMinutes, zones: cycle.zones)
                     }
                     Card {
-                        SectionHeader(title: "Minutos por zona de FC")
-                        ZoneBar(minutes: cycle.strain.zoneMinutes)
-                    }
-                    Card {
-                        SectionHeader(title: "Frecuencia cardiaca del día")
+                        SectionHeader(title: "Frecuencia cardiaca")
                         if heartRate?.isEmpty == true {
-                            Text(cycle.isOpen ? "Aún no ha llegado nada de hoy." : "La pulsera no envió nada de este día.").font(.footnote)
+                            Text(cycle.isOpen ? "Aún no ha llegado nada de hoy." : "La pulsera no envió nada de este día.").font(.subheadline)
                                 .foregroundStyle(Palette.textSecondary)
                         } else {
                             HeartRateChart(samples: heartRate ?? [], zones: cycle.zones)
                         }
                     }
-                    if !cycle.activities.isEmpty { ActivitiesCard(activities: cycle.activities) }
-                    Card {
-                        SectionHeader(title: "Carga aguda y crónica")
-                        HStack {
-                            metric("Aguda (7 d)", output.acuteLoad)
-                            metric("Crónica (28 d)", output.chronicLoad)
-                        }
-                    }
+                    if cycle.isOpen, let acute = output.acuteLoad, let chronic = output.chronicLoad, chronic > 0 { balance(acute, chronic) }
                     Card {
                         SectionHeader(title: "Últimos 30 días")
-                        TrendChart(points: series(model, until: date, days: 30) { $0.shownStrain }, color: Palette.strain, yDomain: 0...21)
-                            .frame(height: 180)
+                        DayBars(points: series(model, until: date, days: 30) { $0.shownStrain }, color: { _ in Palette.strain }, yDomain: 0...21,
+                                format: { Format.decimal($0) }, yTicks: [7, 14, 21])
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, Metrics.page).padding(.bottom, 24)
                 .task(id: model.dataVersion) { heartRate = dayHR(cycle) }
             } else {
                 ContentUnavailableView("Sin datos de este día", systemImage: "figure.run")
             }
         }
         .screenBackground()
-        .navigationTitle("Carga")
+        .detailTitle("Carga", date: date)
+    }
+
+    private func hero(_ cycle: CycleMetrics) -> some View {
+        let strain = cycle.shownStrain
+        let bezel = cycle.target.map { [DialArc(range: ($0.low / 21)...($0.high / 21), color: Palette.strain)] } ?? []
+        let active = cycle.strain.zoneMinutes.dropFirst(2).reduce(0, +)
+        return DialStage(color: Palette.strain,
+                         bottomLeading: cycle.target.map { DialNote(value: "\(Format.decimal($0.low))–\(Format.decimal($0.high))", caption: "objetivo") },
+                         bottomTrailing: DialNote(value: Format.duration(minutes: Double(active)), caption: "en Z2 o más")) {
+            Dial(progress: strain.map { $0 / 21 }, color: Palette.strain, ticks: 147, major: 21, bezel: bezel) { u in
+                DialCenter(title: "Carga", value: strain, format: { Format.decimal($0) }, unit: u, size: 98) {
+                    Text(cycle.targetStatus.map { targetText($0, isOpen: cycle.isOpen) } ?? "de 21")
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// La carga de la última semana frente a la de las cuatro últimas: subir muy deprisa es lo que más lesiona.
+    private func balance(_ acute: Double, _ chronic: Double) -> some View {
+        let change = Int(((acute / chronic - 1) * 100).rounded())
+        return Card(spacing: 14) {
+            SectionHeader(title: "Tu ritmo de carga")
+            Text(change == 0 ? "Esta semana cargas lo mismo que las últimas cuatro." : "Esta semana cargas un \(abs(change)) % \(change > 0 ? "más" : "menos") que en las últimas cuatro.")
+                .font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            MeasureGrid(columns: 2) {
+                let top = Swift.max(acute, chronic) * 1.1
+                Measure(name: "Última semana", value: Format.decimal(acute, digits: 0), note: "puntos al día") { TickMeter(progress: acute / top, color: Palette.strain) }
+                Measure(name: "Cuatro semanas", value: Format.decimal(chronic, digits: 0), note: "puntos al día") { TickMeter(progress: chronic / top, color: Palette.strain) }
+            }
+        }
     }
 
     private func dayHR(_ cycle: CycleMetrics) -> [HeartRateChart.Sample] {
@@ -372,25 +530,18 @@ struct StrainDetailView: View {
         }
     }
 
-    private func metric(_ name: String, _ value: Double?) -> some View {
-        VStack(alignment: .leading) {
-            Text(value.map { Format.decimal($0) } ?? "—").font(.metric(24)).monospacedDigit()
-            Text(name).font(.caption).foregroundStyle(Palette.textSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func targetText(_ s: TargetBand.Status, isOpen: Bool) -> String {
         switch s {
-        case .below: return isOpen ? "Aún por debajo del objetivo." : "Por debajo del objetivo."
-        case .within: return "Dentro del objetivo."
-        case .above: return isOpen ? "Por encima del objetivo: cuida el descanso." : "Por encima del objetivo."
+        case .below: return isOpen ? "aún bajo tu objetivo" : "bajo tu objetivo"
+        case .within: return "en tu objetivo"
+        case .above: return "sobre tu objetivo"
         }
     }
 }
 
 // MARK: - Salud
 
+/// Estrés, VO₂ máx. y edad fisiológica: lo que no cabe en la noche ni en la carga.
 struct HealthDetailView: View {
     let date: LocalDate
     @Environment(AppModel.self) private var model
@@ -408,77 +559,96 @@ struct HealthDetailView: View {
 
     private var content: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let cycle = model.output?.cycle(on: date) {
+            VStack(alignment: .leading, spacing: Metrics.gap) {
+                let cycle = model.output?.cycle(on: date)
+                if let cycle {
                     if cycle.health?.combinedAlert == true {
-                        InsightCard(text: HealthMonitor.alertMessage(isPast: !cycle.isOpen), symbol: "exclamationmark.triangle",
-                                    tint: Palette.recoveryMedium)
+                        Callout(symbol: "exclamationmark.triangle.fill", title: "Varias constantes, fuera de tu rango",
+                                message: HealthMonitor.alertMessage(isPast: !cycle.isOpen), tint: Palette.recoveryMedium)
                     }
-                    ForEach(vitals, id: \.name) { v in
-                        Card {
-                            SectionHeader(title: v.name, trailing: v.unit)
-                            let pts = series(model, until: date, days: 30) { $0.vitals?[keyPath: v.key] }
-                            let usual = model.usualVital(v.key, before: date)
-                            TrendChart(points: pts, color: v.color, band: band(pts, usual: usual), unit: v.unit)
-                                .frame(height: 140)
-                        }
-                    }
-                    StressCard(cycle: cycle)
+                    StressDetailCard(cycle: cycle)
                 }
+                if let age = model.output?.physioAge { PhysioAgeCard(age: age, real: model.displayProfile.age(on: date)) }
                 VO2MaxCard()
                     .id("vo2")
-                if let pa = model.output?.physioAge {
-                    Card {
-                        SectionHeader(title: "Edad fisiológica", trailing: pa.calibrated ? nil : "estimación preliminar")
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(Format.decimal(pa.estimate)).font(.metric(40)).monospacedDigit()
-                            Text("años").foregroundStyle(Palette.textSecondary)
-                        }
-                        Text("Entre \(Format.decimal(pa.bandLow)) y \(Format.decimal(pa.bandHigh)) años.").font(.footnote)
-                            .foregroundStyle(Palette.textSecondary)
-                        ForEach(pa.factors) { f in
-                            HStack {
-                                Text(f.label).font(.subheadline)
-                                Spacer()
-                                Text(f.value).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                                Text(Format.signed(f.deltaYears, digits: 1)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                                    .foregroundStyle(f.deltaYears <= 0 ? Palette.recoveryHigh : Palette.recoveryMedium)
-                            }
-                        }
-                        if pa.omittedFitness {
-                            Text("Sin VO₂ máx. no se cuenta la forma cardiorrespiratoria. Completa tu cintura y el cuestionario de actividad en Perfil › Tus datos para estimarla.")
-                                .font(.caption).foregroundStyle(Palette.recoveryMedium)
-                        }
-                        Text("Es una estimación de bienestar a partir de tus hábitos y vitales, no una medida médica.")
-                            .font(.caption).foregroundStyle(Palette.textSecondary)
-                    }
-                }
+                if let cycle { VitalsCard(cycle: cycle) }
             }
-            .padding(16)
+            .padding(.horizontal, Metrics.page).padding(.bottom, 24)
         }
         .screenBackground()
-        .navigationTitle("Salud")
+        .detailTitle("Estrés y edad fisiológica", date: date)
+    }
+}
+
+/// El estrés del día: cómo fue por horas y cuánto rato pasaste en cada nivel.
+struct StressDetailCard: View {
+    let cycle: CycleMetrics
+
+    var body: some View {
+        let stress = cycle.stress
+        Card(spacing: 14) {
+            SectionHeader(title: "Estrés", trailing: "en reposo, de 0 a 3")
+            if let average = stress.average, stress.windows.contains(where: { $0.level != nil }) {
+                BigNumber(value: Format.decimal(average), caption: "de media: nivel \(StressCard.level(average))")
+                StressBars(windows: stress.windows, height: 110)
+                let parts: [(name: String, minutes: Int, color: Color)] = [
+                    ("Bajo", stress.minutesLow, Palette.stress.opacity(0.35)), ("Medio", stress.minutesMedium, Palette.stress.opacity(0.65)), ("Alto", stress.minutesHigh, Palette.stress),
+                ]
+                ShareBar(values: parts.map { Double($0.minutes) }, colors: parts.map(\.color))
+                MeasureGrid {
+                    ForEach(parts, id: \.name) { ShareLegendItem(name: $0.name, value: Format.duration(minutes: Double($0.minutes)), color: $0.color) }
+                }
+            } else {
+                Text("Sin datos suficientes en reposo todavía.").font(.subheadline).foregroundStyle(Palette.textSecondary)
+            }
+        }
+    }
+}
+
+/// La edad fisiológica frente a la tuya, y lo que la sube o la baja.
+struct PhysioAgeCard: View {
+    let age: PhysioAgeResult
+    var real: Double?
+
+    var body: some View {
+        let younger = real.map { age.estimate <= $0 }
+        let color = younger == false ? Palette.recoveryMedium : Palette.recoveryHigh
+        Card(spacing: 14) {
+            SectionHeader(title: "Edad fisiológica", trailing: age.calibrated ? nil : "estimación preliminar")
+            BigNumber(value: Format.decimal(age.estimate), unit: "años", caption: comparison)
+            let lows = [age.bandLow, real ?? age.bandLow], highs = [age.bandHigh, real ?? age.bandHigh]
+            ScaleMeter(value: age.estimate, domain: ((lows.min() ?? 0) - 3)...((highs.max() ?? 0) + 3), band: age.bandLow...age.bandHigh,
+                       mark: real.map { ($0, "tu edad, \(Int($0))") }, color: color)
+            let top = Swift.max(1, age.factors.map { abs($0.deltaYears) }.max() ?? 1)
+            ForEach(age.factors) { f in
+                RowDivider()
+                VStack(alignment: .leading, spacing: 6) {
+                    AdaptiveRow {
+                        Text(f.label)
+                        Text(f.value).foregroundStyle(Palette.textSecondary)
+                        Spacer(minLength: 8)
+                        Text("\(Format.signed(f.deltaYears, digits: 1)) años").fontWeight(.semibold).monospacedDigit()
+                    }
+                    .font(.subheadline)
+                    DivergingBar(share: f.deltaYears / top, color: f.deltaYears <= 0 ? Palette.recoveryHigh : Palette.recoveryMedium)
+                }
+                .accessibilityElement(children: .combine)
+            }
+            if age.omittedFitness {
+                Label("Sin VO₂ máx. no se cuenta la forma cardiorrespiratoria. Completa tu cintura y el cuestionario de actividad en Perfil › Tus datos para estimarla.",
+                      systemImage: "exclamationmark.circle.fill")
+                    .font(.footnote).labelStyle(TintedIconLabel(tint: Palette.recoveryMedium))
+            }
+            Text("Es una estimación de bienestar a partir de tus hábitos y vitales, no una medida médica.").font(.footnote).foregroundStyle(Palette.textSecondary)
+        }
     }
 
-    struct VitalSeries {
-        var name: String
-        var unit: String
-        var key: KeyPath<NightlyVitals, Double?>
-        var color: Color
-    }
-
-    private var vitals: [VitalSeries] {
-        [VitalSeries(name: "VFC", unit: "ms", key: \.hrvRmssdAvg, color: Palette.recoveryHigh),
-         VitalSeries(name: "FC en reposo", unit: "lpm", key: \.restingHR, color: Palette.recoveryLow),
-         VitalSeries(name: "Frecuencia respiratoria", unit: "rpm", key: \.respiratoryRate, color: Palette.strain),
-         VitalSeries(name: "SpO₂", unit: "%", key: \.spo2Avg, color: Palette.sleep),
-         VitalSeries(name: "Temperatura de la piel", unit: "°C", key: \.skinTempC, color: Palette.stress)]
-    }
-
-    private func band(_ points: [DayPoint], usual: Double?) -> ClosedRange<Double>? {
-        let values = points.map(\.value)
-        guard let usual, values.count >= 7, let sigma = Stats.robustSigma(values), sigma > 0 else { return nil }
-        return (usual - sigma)...(usual + sigma)
+    private var comparison: String {
+        let range = "entre \(Format.decimal(age.bandLow)) y \(Format.decimal(age.bandHigh))"
+        guard let real else { return range }
+        let gap = age.estimate - real
+        if abs(gap) < 0.5 { return "como tu edad, \(range)" }
+        return "\(Format.decimal(abs(gap))) \(gap < 0 ? "menos" : "más") que tu edad, \(range)"
     }
 }
 
@@ -487,25 +657,23 @@ struct VO2MaxCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Card {
+        Card(spacing: 14) {
             SectionHeader(title: "VO₂ máx.", trailing: sourceText)
-            if let value = value {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(Format.decimal(value)).font(.metric(40)).monospacedDigit()
-                    Text("ml/kg/min").foregroundStyle(Palette.textSecondary)
-                }
-                Text("Referencia para tu edad y sexo: \(Format.decimal(reference)) ml/kg/min · edad de forma física ≈ \(Int(PhysioAgeCalculator.fitnessAge(vo2max: value, sex: model.displayProfile.sex).rounded())) años.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+            if let value {
+                BigNumber(value: Format.decimal(value), unit: "ml/kg/min",
+                          caption: "Forma física de \(Int(PhysioAgeCalculator.fitnessAge(vo2max: value, sex: model.displayProfile.sex).rounded())) años")
+                ScaleMeter(value: value, domain: Swift.min(20, value - 5)...Swift.max(65, value + 5), mark: (reference, "lo normal a tu edad, \(Format.decimal(reference))"),
+                           color: value >= reference ? Palette.recoveryHigh : Palette.recoveryMedium)
                 if model.output?.estimatedVO2 != nil {
-                    Text("Estimación sin ejercicio con tu edad, sexo, cintura, FC en reposo y hábitos de actividad (estudio HUNT). Es orientativa: puede desviarse varios ml/kg/min de una prueba de esfuerzo. Si corres al aire libre con el Apple Watch, se usará su medida.")
-                        .font(.caption).foregroundStyle(Palette.textSecondary)
+                    Text("Estimado sin ejercicio, con tu edad, sexo, cintura, FC en reposo y actividad (estudio HUNT): puede desviarse varios ml/kg/min de una prueba de esfuerzo. Si corres al aire libre con el Apple Watch, se usará su medida.")
+                        .font(.footnote).foregroundStyle(Palette.textSecondary)
                 }
             } else {
                 let missing = NonExerciseVO2.missingInputs(profile: model.displayProfile)
                 Text(missing.isEmpty
                      ? "Aún no hay VO₂ máx.: hace falta tu FC en reposo de las últimas noches."
                      : "No hay VO₂ máx. del Apple Watch ni de Google. Para estimarlo sin ejercicio falta: \(missing.joined(separator: ", ")).")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    .font(.subheadline).foregroundStyle(Palette.textSecondary)
             }
         }
     }
@@ -519,7 +687,7 @@ struct VO2MaxCard: View {
     }
 
     private var sourceText: String? {
-        if model.output?.estimatedVO2 != nil { return "estimado (HUNT)" }
+        if model.output?.estimatedVO2 != nil { return "estimado" }
         return model.output?.primaryVO2?.source.label
     }
 }

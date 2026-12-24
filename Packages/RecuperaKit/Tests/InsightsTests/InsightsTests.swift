@@ -182,6 +182,74 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         #expect(report.runs >= 2)
     }
 
+    /// Hoy enseña por separado el titular y lo que hay que hacer; los *widgets* y los avisos, todo seguido.
+    @Test func todayInPieces() throws {
+        let input = SyntheticData.generate(days: 45, endingAt: now)
+        let out = MetricsEngine.run(input)
+        var day = try #require(out.current)
+        let bed = try #require(plan(input, out))
+        day.recovery.score = 88
+        day.recovery.zone = .high
+        day.strain.strain = 4
+        day.target = TargetBand(low: 10, high: 14, center: 12)
+        let focus = TodayRecommendation.focus(for: day, bedtime: bed, nowMinutes: 480)
+        #expect(focus.headline == "Buen día para apretar")
+        #expect(focus.details.map(\.kind) == [.load, .bedtime])
+        #expect(focus.details.map(\.title) == ["Objetivo de carga 10–14", "Acuéstate a las \(Format.clock(minutes: bed.minutes))"])
+        #expect(focus.text == TodayRecommendation.text(for: day, bedtime: bed, nowMinutes: 480))
+        #expect(focus.text == "Buen día para apretar. Objetivo de carga 10–14. Acuéstate a las \(Format.clock(minutes: bed.minutes)).")
+        // De un día pasado, solo cómo fue.
+        var past = out.cycles[out.cycles.count - 4]
+        past.recovery.zone = .low
+        #expect(TodayRecommendation.focus(for: past, bedtime: bed).headline == "Recuperación baja")
+        #expect(TodayRecommendation.focus(for: past, bedtime: bed).details.allSatisfy { $0.kind == .load })
+    }
+
+    /// Debajo de la recuperación, una frase con lo que más la explica.
+    @Test func reasonForTheRecovery() throws {
+        let out = MetricsEngine.run(SyntheticData.generate(days: 45, endingAt: now))
+        var day = try #require(out.current), past = out.cycles[out.cycles.count - 4]
+        func set(_ zone: RecoveryZone, _ components: [RecoveryComponent], asleep: Double = 435, need: Double = 547) {
+            day.recovery.zone = zone
+            past.recovery.zone = zone
+            day.recovery.components = components
+            past.recovery.components = components
+            day.sleep?.asleepMin = asleep
+            day.sleep?.need = SleepNeedBreakdown(baseMin: need, strainAdjMin: 0, debtAdjMin: 0, napCreditMin: 0)
+            past.sleep = day.sleep
+        }
+        func reasons() -> [String?] { [TodayRecommendation.reason(for: day), TodayRecommendation.reason(for: past)] }
+        let hrv = RecoveryComponent(kind: .hrv, z: -1.4, weight: 0.5, value: 44, baseline: 50)
+        let pulse = RecoveryComponent(kind: .restingHR, z: -1.2, weight: 0.25, value: 55, baseline: 52)
+        let short = RecoveryComponent(kind: .sleep, z: -1, weight: 0.25, value: 79, baseline: 85)
+        let breathing = RecoveryComponent(kind: .respiratoryRate, z: -2.6, weight: 0.35, value: 16.4, baseline: 14.6)
+        set(.low, [hrv, pulse, short])
+        #expect(reasons() == ["Tu VFC está un 12 % más baja de lo habitual y tu pulso en reposo, 3 lpm más alto",
+                              "Tu VFC estaba un 12 % más baja de lo habitual y tu pulso en reposo, 3 lpm más alto"])
+        set(.low, [breathing, short])
+        #expect(reasons() == ["Respiras más rápido de lo habitual y te han faltado 1 h 52 min de sueño",
+                              "Respirabas más rápido de lo habitual y te faltaron 1 h 52 min de sueño"])
+        set(.low, [short, RecoveryComponent(kind: .skinTemp, z: -0.6, weight: 0.3, value: 34, baseline: 33)])
+        #expect(reasons()[0] == "Te han faltado 1 h 52 min de sueño y tu temperatura está más alta de lo habitual")
+        // En un día alto no se cuenta lo que resta, ni en uno bajo lo que suma; y si nada se sale de lo normal, nada.
+        let good = RecoveryComponent(kind: .hrv, z: 1.1, weight: 0.5, value: 57, baseline: 50)
+        let rested = RecoveryComponent(kind: .sleep, z: 1.5, weight: 0.25, value: 100, baseline: 85)
+        set(.high, [good, pulse, rested])
+        #expect(reasons() == ["Tu VFC está un 14 % más alta de lo habitual y has dormido lo que necesitabas",
+                              "Tu VFC estaba un 14 % más alta de lo habitual y dormiste lo que necesitabas"])
+        set(.low, [good, rested])
+        #expect(reasons() == [nil, nil])
+        set(.medium, [RecoveryComponent(kind: .hrv, z: 0.1, weight: 0.5, value: 50.5, baseline: 50)])
+        #expect(reasons() == [nil, nil])
+        day.recovery.zone = nil
+        #expect(TodayRecommendation.reason(for: day) == nil)
+        // Con los datos de ejemplo nunca sale un hueco ni una frase larguísima.
+        for cycle in out.cycles {
+            guard let text = TodayRecommendation.reason(for: cycle) else { continue }
+            #expect(text.count <= 95 && !text.contains("nil") && !text.hasSuffix("."), "\(text)")
+        }
+    }
+
     @Test func catalogHasAboutThirtyQuestions() {
         #expect(JournalCatalog.questions.count >= 28)
         #expect(Set(JournalCatalog.questions.map(\.key)).count == JournalCatalog.questions.count)

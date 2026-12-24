@@ -11,18 +11,18 @@ struct ProposalView: View {
     var onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(Palette.recoveryHigh).accessibilityHidden(true)
-                Text(title).fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: 14) {
+            IconBadge(symbol: symbol, size: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                AdaptiveRow(alignment: .center, spacing: 10) {
+                    Button(accept, action: onAccept).buttonStyle(.primary)
+                    Button("Ahora no", action: onDismiss).buttonStyle(.bordered)
+                }
+                .padding(.top, 8)
             }
-            .font(.subheadline.weight(.semibold))
-            Text(message).font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button(accept, action: onAccept).buttonStyle(.primary)
-                Button("Ahora no", action: onDismiss).buttonStyle(.bordered)
-            }
-            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
     }

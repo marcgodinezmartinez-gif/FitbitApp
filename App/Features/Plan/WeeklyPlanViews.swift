@@ -2,36 +2,15 @@ import SwiftUI
 import MetricsKit
 import Insights
 
-/// Barra de progreso fina con la marca de lo esperado a estas alturas de la semana.
-struct PlanProgressBar: View {
-    var fraction: Double
-    var expected: Double? = nil
-    var tint: Color = Palette.recoveryHigh
+extension WeeklyPlanProgress {
+    /// Verde si vas al día o por delante; amarillo si te estás quedando atrás.
+    var color: Color { overall >= expected ? Palette.recoveryHigh : Palette.recoveryMedium }
 
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.separator)
-                Capsule().fill(tint).frame(width: fillWidth(geo.size.width))
-                if let expected {
-                    Rectangle().fill(Palette.textSecondary).frame(width: 2, height: geo.size.height + 6)
-                        .offset(x: markOffset(geo.size.width, expected))
-                }
-            }
-        }
-        .frame(height: 8)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(Int((fraction * 100).rounded())) por ciento")
-    }
-
-    private func fillWidth(_ full: CGFloat) -> CGFloat {
-        let f = CGFloat(Swift.min(1.0, Swift.max(0.0, fraction)))
-        return Swift.max(CGFloat(8), full * f)
-    }
-
-    private func markOffset(_ full: CGFloat, _ e: Double) -> CGFloat {
-        let x = full * CGFloat(Swift.min(1.0, Swift.max(0.0, e)))
-        return Swift.max(CGFloat(0), x - 1)
+    /// «Vas por delante», «vas al día»…
+    var pace: String {
+        if overall >= 1 { return "Plan cumplido" }
+        let gap = overall - expected
+        return gap >= 0.05 ? "Vas por delante" : (gap >= -0.02 ? "Vas al día" : "Vas algo por detrás")
     }
 }
 
@@ -41,22 +20,21 @@ struct WeeklyPlanCard: View {
 
     var body: some View {
         NavigationLink(value: DetailRoute.weeklyPlan) {
-            Card {
-                HStack(alignment: .firstTextBaseline) {
-                    SectionHeader(title: "Plan semanal")
-                    Text("\(progress.percent) %").font(.metric(22, weight: .semibold)).monospacedDigit()
-                        .foregroundStyle(progress.overall >= progress.expected ? Palette.recoveryHigh : Palette.recoveryMedium)
+            Card(spacing: 12) {
+                SectionHeader(title: "Plan semanal", trailing: "día \(progress.daysElapsed) de 7", opens: true)
+                AdaptiveRow(spacing: 10) {
+                    Quantity("\(progress.percent)", unit: "%", size: 32)
+                    Text(progress.pace).font(.subheadline).foregroundStyle(Palette.textSecondary)
                 }
-                PlanProgressBar(fraction: progress.overall, expected: progress.expected)
+                ProgressMeter(progress: progress.overall, color: progress.color, expected: progress.overall >= 1 ? nil : progress.expected)
                 if let behind = progress.mostBehind {
-                    Text("Lo que más falta: \(behind.title) (\(behind.detail))")
-                        .font(.footnote).foregroundStyle(Palette.textSecondary).lineLimit(2)
-                } else if progress.overall >= 1 {
-                    Text("¡Plan cumplido esta semana!").font(.footnote).foregroundStyle(Palette.recoveryHigh)
+                    Text("Lo que más falta: \(Format.inSentence(behind.title)), \(behind.detail).")
+                        .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
+        .zoomSource(.weeklyPlan)
     }
 }
 
@@ -64,54 +42,58 @@ struct WeeklyPlanCard: View {
 struct WeeklyPlanView: View {
     @Environment(AppModel.self) private var model
     @State private var editing = false
+    @State private var removing = false
     @State private var draftTemplate: WeeklyPlan.Template?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Metrics.gap) {
                 if !model.planAvailable {
                     StateCard(symbol: "hourglass", title: "Disponible tras 7 noches",
                               message: "El plan semanal se activa cuando haya al menos 7 noches con datos: así los objetivos parten de tu realidad.")
                 } else if let progress = model.planProgress {
                     summary(progress)
-                    Card {
+                    Card(spacing: 18) {
                         SectionHeader(title: "Objetivos", trailing: "todos pesan igual")
-                        ForEach(progress.items) { item in
-                            goalRow(item, expected: progress.expected)
-                            if item.id != progress.items.last?.id { Divider().overlay(Palette.separator) }
-                        }
+                        ForEach(progress.items) { goalRow($0, expected: progress.expected) }
                     }
                     if let monday = model.lastWeekStart, let last = model.planProgress(weekStart: monday) {
                         Card {
                             SectionHeader(title: "Semana pasada", trailing: "\(last.percent) %")
-                            PlanProgressBar(fraction: last.overall, tint: Palette.textSecondary)
+                            ProgressMeter(progress: last.overall, color: Palette.textSecondary)
                         }
                     }
-                    Button { editing = true } label: {
-                        Label("Editar el plan", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glass)
-                    Button(role: .destructive) { model.saveWeeklyPlan(WeeklyPlan()) } label: {
-                        Text("Quitar el plan").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Palette.recoveryLow)
-                    .font(.subheadline)
+                    Text("El viernes te avisamos de cómo vas (si el aviso está activado) y el lunes el plan aparece en el informe semanal.")
+                        .font(.footnote).foregroundStyle(Palette.textSecondary).padding(.horizontal, 4)
                 } else {
-                    Text("Elige una plantilla para empezar; luego puedes ajustar cada objetivo.")
-                        .font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    Text("Elige por dónde empezar; luego puedes ajustar cada objetivo.")
+                        .font(.body).foregroundStyle(Palette.textSecondary).padding(.horizontal, 4).padding(.bottom, 4)
                     ForEach(WeeklyPlan.Template.allCases) { t in
-                        Button { draftTemplate = t } label: { templateCard(t) }
-                            .buttonStyle(.plain)
+                        Button { draftTemplate = t } label: { templateCard(t) }.buttonStyle(.pressable)
                     }
                 }
-                Text("El viernes te avisamos de cómo vas (si el aviso está activado) y el lunes el plan aparece en el informe semanal.")
-                    .font(.caption).foregroundStyle(Palette.textSecondary)
             }
-            .padding(16)
+            .padding(.horizontal, Metrics.page).padding(.top, 8).padding(.bottom, 24)
         }
         .screenBackground()
         .navigationTitle("Plan semanal")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if model.planAvailable, model.planProgress != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button { editing = true } label: { Label("Editar el plan", systemImage: "slider.horizontal.3") }
+                        Button(role: .destructive) { removing = true } label: { Label("Quitar el plan", systemImage: "trash") }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
+                    .accessibilityLabel("Opciones del plan")
+                    .confirmationDialog("¿Quitar el plan semanal?", isPresented: $removing, titleVisibility: .visible) {
+                        Button("Quitar el plan", role: .destructive) { withAnimation(.snappy) { model.saveWeeklyPlan(WeeklyPlan()) } }
+                    }
+                }
+            }
+        }
         .sheet(isPresented: $editing) {
             WeeklyPlanEditor(plan: model.weeklyPlan)
         }
@@ -120,47 +102,43 @@ struct WeeklyPlanView: View {
         }
     }
 
+    /// El bisel marca hasta dónde tocaría haber llegado hoy.
     private func summary(_ p: WeeklyPlanProgress) -> some View {
-        HStack(spacing: 20) {
-            RingDial(progress: p.overall, color: Palette.recoveryHigh, lineWidth: 14) {
-                Text("\(p.percent)%").font(.metric(28)).monospacedDigit()
+        let done = p.items.filter(\.isDone).count
+        return DialStage(color: p.color, bottomLeading: DialNote(value: "\(done) de \(p.items.count)", caption: "objetivos cumplidos"),
+                         bottomTrailing: DialNote(value: "\(Int((p.expected * 100).rounded())) %", caption: "tocaría hoy")) {
+            Dial(progress: p.overall, color: p.color, ticks: 140, major: 20, bezel: [DialArc(range: 0...Swift.min(1, p.expected), color: Palette.textSecondary)]) { u in
+                DialCenter(title: "Día \(p.daysElapsed) de 7", value: Double(p.percent), suffix: "%", unit: u, size: 98) { Text(p.pace) }
             }
-            .frame(width: 120, height: 120)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(model.weeklyPlan.template.title).font(.headline)
-                Text("Día \(p.daysElapsed) de 7").font(.subheadline).foregroundStyle(Palette.textSecondary)
-                Text(p.overall >= p.expected ? "Vas por delante de lo previsto." : "A estas alturas lo esperado sería un \(Int((p.expected * 100).rounded())) %.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
-            }
-            Spacer(minLength: 0)
+            .accessibilityElement(children: .combine)
         }
-        .padding(.vertical, 4)
     }
 
     private func goalRow(_ item: WeeklyPlanProgress.Item, expected: Double) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Image(systemName: item.isDone ? "checkmark.circle.fill" : item.goal.kind.symbolName)
-                    .foregroundStyle(item.isDone ? Palette.recoveryHigh : Palette.strain)
-                    .frame(width: 22)
-                Text(item.title).font(.subheadline.weight(.medium))
-                Spacer()
-                Text(item.detail).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary)
+        VStack(alignment: .leading, spacing: 8) {
+            AdaptiveRow {
+                Label(item.title, systemImage: item.isDone ? "checkmark.circle.fill" : item.goal.kind.symbolName)
+                    .labelStyle(TintedIconLabel(tint: item.isDone ? Palette.recoveryHigh : Palette.textSecondary))
+                    .fontWeight(.medium)
+                Spacer(minLength: 8)
+                Text(item.detail).monospacedDigit().foregroundStyle(Palette.textSecondary)
             }
-            PlanProgressBar(fraction: item.fraction, expected: expected, tint: item.isDone ? Palette.recoveryHigh : Palette.strain)
+            .font(.subheadline)
+            ProgressMeter(progress: item.fraction, color: item.isDone ? Palette.recoveryHigh : Palette.strain, expected: item.isDone ? nil : expected)
         }
-        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(item.isDone ? "cumplido" : "")
     }
 
     private func templateCard(_ t: WeeklyPlan.Template) -> some View {
         Card {
-            HStack {
+            HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(t.title).font(.headline)
-                    Text(t.summary).font(.footnote).foregroundStyle(Palette.textSecondary)
+                    Text(t.title).font(.headline).foregroundStyle(Palette.textPrimary)
+                    Text(t.summary).font(.subheadline).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.leading)
                 }
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(Palette.textSecondary)
+                Spacer(minLength: 8)
+                Chevron()
             }
         }
     }
@@ -245,7 +223,7 @@ struct WeeklyPlanEditor: View {
         case .habitDays:
             Picker("Hábito", selection: Binding(get: { goal.wrappedValue.habitKey ?? "alcohol" }, set: { goal.wrappedValue.habitKey = $0 })) {
                 ForEach(JournalCatalog.questions.filter { $0.answerType == .yesNo }) { q in
-                    Text(q.shortLabel.capitalized).tag(q.key)
+                    Text(q.shortLabel).tag(q.key)
                 }
             }
             Picker("Objetivo", selection: Binding(get: { goal.wrappedValue.habitDesired ?? true }, set: { goal.wrappedValue.habitDesired = $0 })) {

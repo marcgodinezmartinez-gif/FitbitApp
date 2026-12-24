@@ -303,7 +303,7 @@ struct RunChartsCard: View {
                             Text(m.label).font(.caption.weight(.semibold))
                                 .padding(.horizontal, 10).padding(.vertical, 6)
                                 .foregroundStyle(metric == m ? Palette.onColor : Palette.textPrimary)
-                                .background(metric == m ? m.color : Palette.surfaceElevated, in: Capsule())
+                                .background(metric == m ? m.color : Palette.nested, in: Capsule())
                         }
                         .buttonStyle(.plain)
                     }

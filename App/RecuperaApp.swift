@@ -22,7 +22,7 @@ struct RecuperaApp: App {
             RootView()
                 .modifier(ScreenshotVariant())
                 .environment(model)
-                .tint(Palette.recoveryHigh)
+                .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
                 .task { await model.bootstrap() }
                 .task { await ScreenshotSignal.watch(model) }
@@ -190,12 +190,5 @@ struct ProfileButton: ViewModifier {
                         }
                 }
             }
-    }
-}
-
-extension View {
-    /// Registra todos los destinos de detalle en una pila de navegación.
-    func detailDestinations() -> some View {
-        navigationDestination(for: DetailRoute.self) { route in DetailDestination(route: route) }
     }
 }

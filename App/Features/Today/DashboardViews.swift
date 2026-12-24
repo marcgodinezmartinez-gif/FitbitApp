@@ -1,34 +1,36 @@
 import SwiftUI
-import Charts
 import MetricsKit
 import Insights
 
 /// «Mi panel»: tarjetas de métricas elegibles y reordenables; cada una abre su tendencia (doc. 11 §4).
 struct DashboardSection: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     let date: LocalDate
     @State private var editing = false
 
     var body: some View {
         let metrics = DayMetric.dashboard(model.settings.dashboardMetrics)
         let cycles = model.output?.cycles ?? []
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Mi panel").font(.title3.weight(.bold))
-                Spacer()
-                Button("Editar") { editing = true }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.recoveryHigh)
+        // Con letra muy grande, una por fila: dos no caben.
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Metrics.gap), count: typeSize.isAccessibilitySize ? 1 : 2)
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            SectionTitle(title: "Mi panel") {
+                Button("Editar") { editing = true }.fontWeight(.semibold).foregroundStyle(Palette.accent)
             }
             if metrics.isEmpty {
-                Text("Elige qué métricas quieres ver aquí.").font(.footnote).foregroundStyle(Palette.textSecondary)
+                Button { editing = true } label: {
+                    Card { CardLinkLabel(title: "Elige qué quieres ver aquí", symbol: "square.grid.2x2") }
+                }
+                .buttonStyle(.pressable)
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            LazyVGrid(columns: columns, spacing: Metrics.gap) {
                 ForEach(metrics) { m in
                     NavigationLink(value: DetailRoute.trend(m)) {
                         DashboardTile(summary: MetricSummary.build(m, cycles: cycles, until: date), date: date, today: cycles.last?.date ?? date)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
+                    .zoomSource(.trend(m))
                 }
             }
         }
@@ -45,26 +47,19 @@ struct DashboardTile: View {
 
     var body: some View {
         let m = summary.metric
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: m.symbolName).font(.caption).foregroundStyle(m.color)
-                Text(m.title).font(.caption.weight(.semibold)).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(summary.latest.map { m.formatted($0) } ?? "—").font(.metric(22)).monospacedDigit()
-                    .foregroundStyle(Palette.textPrimary).lineLimit(1).minimumScaleFactor(0.7)
-                if m != .sleep && !m.unit.isEmpty {
-                    Text(m.unit).font(.caption).foregroundStyle(Palette.textSecondary)
-                }
-            }
-            Sparkline(values: summary.last7, color: m.color)
-                .frame(height: 28)
-            Text(deltaText).font(.caption2).foregroundStyle(deltaColor).lineLimit(1)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(m.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
+            Quantity(summary.latest.map { m.formatted($0) }, unit: m == .sleep || m.unit.isEmpty ? nil : m.unit, size: 26, weight: .semibold)
+            Sparkline(values: summary.last7, color: m.color, bars: m.isCumulative, usual: m.isCumulative ? nil : summary.usual,
+                      barColor: m == .recovery ? { Palette.recovery(score: Int($0.rounded())) } : nil)
+                .frame(height: 34)
+                .padding(.vertical, 4)
+            Text(deltaText).font(.caption).monospacedDigit().foregroundStyle(deltaColor).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .padding(12)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(CardBackground(radius: 22))
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -74,9 +69,9 @@ struct DashboardTile: View {
         guard let d = summary.delta else { return "sin referencia aún" }
         let m = summary.metric
         let scaled = m == .sleep ? d * 60 : d * pow(10.0, Double(m.digits))
-        if scaled.rounded() == 0 { return "igual que lo habitual" }
+        if scaled.rounded() == 0 { return "como siempre" }
         let value = m == .sleep ? Format.signed(d * 60, digits: 0) + " min" : Format.signed(d, digits: m.digits) + (m.unit.isEmpty ? "" : " \(m.unit)")
-        return "\(value) vs. lo habitual"
+        return "\(value) que de costumbre"
     }
 
     private var deltaColor: Color {
@@ -86,30 +81,6 @@ struct DashboardTile: View {
         case false?: return Palette.recoveryMedium
         case nil: return Palette.textSecondary
         }
-    }
-}
-
-/// Mini gráfica de los últimos 7 días.
-struct Sparkline: View {
-    let values: [Double?]
-    let color: Color
-
-    var body: some View {
-        Chart {
-            ForEach(Array(values.enumerated()), id: \.offset) { item in
-                if let v = item.element {
-                    LineMark(x: .value("Día", item.offset), y: .value("Valor", v))
-                        .foregroundStyle(color)
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
-                }
-            }
-        }
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
-        .chartXScale(domain: 0...6)
-        .chartYScale(domain: .automatic(includesZero: false))
-        .accessibilityHidden(true)
     }
 }
 

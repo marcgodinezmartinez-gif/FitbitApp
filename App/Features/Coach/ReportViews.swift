@@ -49,49 +49,6 @@ struct AIReportFooter: View {
     }
 }
 
-/// Resumen matinal redactado (RF-COA-05): sustituye a la recomendación determinista cuando existe.
-struct MorningSummaryCard: View {
-    @Environment(AppModel.self) private var model
-    let report: AIReport
-    let tint: Color
-
-    var body: some View {
-        if let m = report.morning {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "sun.horizon.fill").foregroundStyle(tint).symbolRenderingMode(.hierarchical)
-                    Text(m.titulo).font(.headline).foregroundStyle(Palette.textPrimary)
-                    Spacer(minLength: 0)
-                }
-                Text(m.resumen).font(.body).foregroundStyle(Palette.textPrimary).fixedSize(horizontal: false, vertical: true)
-                Label(m.cargaObjetivo, systemImage: "flame.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
-                    .labelStyle(TintedIconLabel(tint: Palette.strain))
-                // La hora se redactó por la mañana y se adelanta si durante el día cargas más: solo se enseña mientras valga.
-                if let bed = model.bedtimePlan, m.horaAcostarse.contains(Format.clock(minutes: bed.minutes)) {
-                    Label(m.horaAcostarse, systemImage: "bed.double.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
-                        .labelStyle(TintedIconLabel(tint: Palette.sleep))
-                }
-                AIReportFooter(report: report) { await model.writeMorningSummary(force: true) }
-            }
-            .padding(16)
-            .background(Palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Palette.separator, lineWidth: 1))
-        }
-    }
-}
-
-/// Icono coloreado y texto normal.
-struct TintedIconLabel: LabelStyle {
-    var tint: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            configuration.icon.foregroundStyle(tint).frame(width: 20)
-            configuration.title.fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 /// Informe semanal redactado por la IA (RF-COA-06), bajo el informe determinista.
 struct AIWeeklyReportCard: View {
     @Environment(AppModel.self) private var model

@@ -66,7 +66,6 @@ struct TrendsView: View {
                         if points.count >= 2 {
                             TrendChart(points: points, color: metric.color, band: usualBand(points), showAverage: period > 7,
                                        yDomain: metric.domain, unit: metric.unit)
-                                .frame(height: 220)
                             PeriodStatsRow(points: points, metric: metric,
                                            previous: series(model, until: last.adding(days: -period), days: period) { metric.value($0) })
                         } else {
@@ -78,7 +77,8 @@ struct TrendsView: View {
                         .id("weekly")
                     HabitImpactCard(impacts: output.habitImpacts)
                 } else if !model.hasLoaded {
-                    PreparingCard()
+                    Skeleton(height: 320)
+                    Skeleton(height: 260)
                 } else {
                     ContentUnavailableView("Sin datos todavía", systemImage: "chart.xyaxis.line",
                                            description: Text("Las tendencias aparecen cuando haya varias noches sincronizadas."))
@@ -152,7 +152,6 @@ struct MetricTrendView: View {
                         if points.count >= 2 {
                             TrendChart(points: points, color: metric.color, band: usualBand(points), showAverage: period > 7,
                                        yDomain: metric.domain, unit: metric.unit)
-                                .frame(height: 240)
                             PeriodStatsRow(points: points, metric: metric,
                                            previous: series(model, until: last.adding(days: -period), days: period) { metric.value($0) })
                         } else {
