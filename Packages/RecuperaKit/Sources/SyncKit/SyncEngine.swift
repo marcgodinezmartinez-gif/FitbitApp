@@ -56,6 +56,8 @@ public actor SyncEngine {
     let now: @Sendable () -> Date
     let utcOffset: @Sendable () -> Int
     private var lastGoogleRun: Date?
+    /// Tras el último cálculo faltaba la noche de hoy (o sus vitales).
+    private var waitingForNight = false
     private var inFlight: Task<SyncReport, Never>?
     /// Avisos no fatales de la sincronización de Google en curso (datos secundarios que fallaron, puntos ilegibles).
     private var googleWarnings: [String] = []
@@ -93,9 +95,7 @@ public actor SyncEngine {
     private func run(_ reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?) async -> SyncReport {
         let start = now()
         let settings = (try? db.settings()) ?? AppSettings()
-        // Google como mucho una vez por minuto al volver a la app (RF-SYN-03).
-        let googleDue = reason == .backfill || reason == .nightly || reason == .background
-            || lastGoogleRun.map { start.timeIntervalSince($0) >= 60 } ?? true
+        let googleDue = isGoogleDue(reason, at: start)
         async let appleResult = runApple(settings: settings, backfillDays: backfillDays, reason: reason)
         async let googleResult: SourceResult = googleDue ? runGoogle(reason: reason, backfillDays: backfillDays, progress: progress)
             : .skippedResult
@@ -123,6 +123,18 @@ public actor SyncEngine {
         return SyncReport(google: g, apple: a.result, output: output, newWatchWorkoutIDs: a.newIDs, notifications: planned, snapshot: snapshot)
     }
 
+    /// Google, como mucho una vez por minuto al volver a la app (RF-SYN-03). Si lo pides tú, o si falta la noche (vienes de abrir
+    /// Google Health y la estás esperando), basta con que hayan pasado 10 s.
+    private func isGoogleDue(_ reason: SyncReason, at start: Date) -> Bool {
+        switch reason {
+        case .backfill, .nightly, .background:
+            return true
+        case .open, .pull, .healthKitDelivery:
+            guard let last = lastGoogleRun else { return true }
+            return start.timeIntervalSince(last) >= (reason == .pull || waitingForNight ? 10 : 60)
+        }
+    }
+
     // MARK: Recalcular
 
     @discardableResult
@@ -130,6 +142,7 @@ public actor SyncEngine {
         let n = now()
         let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset())
         let out = MetricsEngine.run(input)
+        waitingForNight = out.current?.isWaitingForNight(now: n) ?? false
         try db.saveMetrics(out, computedAt: n)
         return out
     }
@@ -142,14 +155,15 @@ public actor SyncEngine {
 
     func makeSnapshot(_ out: MetricsOutput) -> WidgetSnapshot? {
         guard let cur = out.current, let profile = try? db.profile() else { return nil }
+        // Mientras se espera la noche no se propone hora de acostarse: saldría sin contar con lo que has dormido.
         var bedtime: String?
-        if let need = out.tonightNeed {
+        if let need = out.tonightNeed, !cur.isWaitingForNight(now: now()) {
             bedtime = Format.clock(minutes: SleepCalculator.bedtime(wakeMinutes: profile.usualWakeMinutes, needMin: need.totalMin, goal: .peak,
                                                                     usualEfficiency: out.usualEfficiency, usualLatency: out.usualLatency,
                                                                     params: .default))
         }
         return WidgetSnapshot(date: cur.date.isoString, updatedAt: now(), sleepPerformance: cur.sleep.map { Int($0.performance.rounded()) },
-                              recovery: cur.recovery.score, recoveryZone: cur.recovery.zone?.rawValue, strain: cur.strain.strain,
+                              recovery: cur.recovery.score, recoveryZone: cur.recovery.zone?.rawValue, strain: cur.shownStrain,
                               targetLow: cur.target?.low, targetHigh: cur.target?.high,
                               recommendation: TodayRecommendation.text(for: cur, output: out, profile: profile, nowMinutes: localMinutes()),
                               bedtime: bedtime,

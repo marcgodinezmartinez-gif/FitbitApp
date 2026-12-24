@@ -72,3 +72,70 @@ private func utc(_ s: String) -> Date {
         #expect(Set(JournalCatalog.questions.map(\.key)).count == JournalCatalog.questions.count)
     }
 }
+
+/// Por la mañana, hasta que llega la noche.
+@Suite struct MissingNightTests {
+    let now = ISO8601DateFormatter().date(from: "2026-09-29T06:10:00Z")!   // martes, las 08:10 en UTC+2
+
+    func output(vitalsOnly: Bool = false) -> (MetricsInput, MetricsOutput) {
+        var input = SyntheticData.generate(days: 30, endingAt: now)
+        let today = LocalDate(year: 2026, month: 9, day: 29)
+        input.vitals.removeAll { $0.date == today }
+        if !vitalsOnly {
+            input.sleepSessions.removeAll { $0.wakeDate == today }
+            input.hrFitbit.removeAll { $0.minute > Int(now.timeIntervalSince1970) - 8 * 3600 }
+        }
+        return (input, MetricsEngine.run(input))
+    }
+
+    func note(_ cycle: CycleMetrics, last: String?, at date: Date? = nil) -> MissingNightNote? {
+        MissingNightNote.make(for: cycle, lastUpload: last.map { ISO8601DateFormatter().date(from: $0)! }, now: date ?? now, utcOffsetSeconds: 7200)
+    }
+
+    @Test func saysWhatIsMissingAndWhatToDo() throws {
+        let cur = try #require(output().1.current)
+        let stale = try #require(note(cur, last: "2026-09-28T21:10:00Z"))
+        #expect(stale.title == "Aún no ha llegado tu noche" && stale.offersGoogleHealth)
+        #expect(stale.message == "La pulsera envió datos por última vez ayer a las 23:10. Abre Google Health para que envíe la noche y vuelve: aparecerá aquí sola.")
+        // Hace un momento ya ha enviado: lo que falta es que Google calcule el sueño.
+        let fresh = try #require(note(cur, last: "2026-09-29T05:58:00Z"))
+        #expect(fresh.message.contains("ha enviado datos a las 07:58"))
+        // Envió por la mañana, pero hace ya rato: se vuelve a proponer abrir Google Health.
+        #expect(note(cur, last: "2026-09-29T03:30:00Z")?.message.hasPrefix("La pulsera envió datos por última vez a las 05:30.") == true)
+        #expect(note(cur, last: "2026-09-26T05:58:00Z")?.message.hasPrefix("La pulsera envió datos por última vez el sábado a las 07:58.") == true)
+        #expect(note(cur, last: "2026-09-10T05:58:00Z")?.message.hasPrefix("La pulsera envió datos por última vez el 10 de septiembre.") == true)
+        #expect(note(cur, last: nil)?.message == "Abre Google Health para que envíe la noche y vuelve: aparecerá aquí sola.")
+        // A partir de la una ya no se da por hecho que vaya a llegar.
+        #expect(note(cur, last: nil, at: now.addingTimeInterval(5 * 3600))?.title == "Hoy no ha llegado tu noche")
+    }
+
+    @Test func sleepWithoutVitals() throws {
+        let cur = try #require(output(vitalsOnly: true).1.current)
+        #expect(note(cur, last: nil)?.title == "Falta lo último de tu noche" && note(cur, last: nil)?.offersGoogleHealth == false)
+        #expect(note(cur, last: nil, at: now.addingTimeInterval(4 * 3600))?.title == "Sin recuperación hoy")
+        // Con todo, o en un día pasado, no hay nada que decir.
+        let whole = MetricsEngine.run(SyntheticData.generate(days: 30, endingAt: now))
+        #expect(note(whole.current!, last: nil) == nil)
+        #expect(output().1.cycles.dropLast().allSatisfy { note($0, last: nil) == nil })
+    }
+
+    @Test func theDailyTextWaitsToo() throws {
+        let (input, out) = output()
+        let cur = try #require(out.current)
+        func text(_ minutes: Int) -> String { TodayRecommendation.text(for: cur, output: out, profile: input.profile, nowMinutes: minutes) }
+        #expect(text(8 * 60 + 10) == "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe.")
+        #expect(text(12 * 60 + 59).hasPrefix("Aún no ha llegado") && text(13 * 60).hasPrefix("Hoy no hay recuperación."))
+        // Pasada la medianoche de un día sin noche, tampoco se espera.
+        #expect(text(30).hasPrefix("Hoy no hay recuperación."))
+        let (partialInput, partial) = output(vitalsOnly: true)
+        #expect(TodayRecommendation.text(for: partial.current!, output: partial, profile: partialInput.profile, nowMinutes: 490)
+            .hasPrefix("Tu sueño ya está; faltan la VFC"))
+    }
+
+    @Test func datesOfOldFigures() {
+        let today = LocalDate(year: 2026, month: 9, day: 29)
+        #expect(Format.when(today.adding(days: -1), today: today) == "de ayer")
+        #expect(Format.when(today.adding(days: -3), today: today) == "del sábado")
+        #expect(Format.when(today.adding(days: -20), today: today) == "del 9 de septiembre")
+    }
+}

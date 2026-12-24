@@ -32,7 +32,9 @@ public enum SyntheticData {
             let drank = k % 7 == 5
             // Sueño: de 23:15 ± 30 min a 07:00 ± 20 min.
             let bed = midnight.addingTimeInterval(-45 * 60 + noise(1800))
-            let wake = midnight.addingTimeInterval(7 * 3600 + noise(1200))
+            // La de hoy, desde las 04:00, ya ha llegado: el ejemplo no se queda esperándola.
+            let usual = midnight.addingTimeInterval(7 * 3600 + noise(1200))
+            let wake = k == 0 && now >= midnight.addingTimeInterval(4 * 3600) ? min(usual, now.addingTimeInterval(-600)) : usual
             if wake <= now {
                 var stages: [SleepStageSegment] = []
                 var t = bed

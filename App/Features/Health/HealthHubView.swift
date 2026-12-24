@@ -20,6 +20,8 @@ struct HealthHubView: View {
                     NightVitalsCard(cycle: cycle, extras: extras)
                     DayActivityCard(cycle: cycle, extras: extras)
                     HealthLinksCard(cycle: cycle)
+                } else if !model.hasLoaded {
+                    PreparingCard()
                 } else {
                     ContentUnavailableView("Sin datos todavía", systemImage: "heart.text.square",
                                            description: Text("Conecta tu Fitbit Air en el perfil o prueba el modo demostración."))

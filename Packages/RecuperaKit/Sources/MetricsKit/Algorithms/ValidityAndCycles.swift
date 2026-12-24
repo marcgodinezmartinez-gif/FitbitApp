@@ -116,54 +116,55 @@ public struct Cycle: Hashable, Codable, Sendable, Identifiable {
 }
 
 public enum CycleBuilder {
-    /// Un ciclo va del fin de un sueño principal al fin del siguiente. Si pasan más de 30 h sin sueño
-    /// principal, el ciclo se cierra a las 04:00 locales y siguen ciclos de reserva 04:00–04:00.
+    /// Un ciclo va del fin de un sueño principal al fin del siguiente. Si entre los dos falta alguna noche (más de 30 h), el primero
+    /// se cierra a las 04:00 locales y siguen ciclos de reserva 04:00–04:00; el de antes de la noche siguiente llega hasta que te
+    /// despiertas, para que esas horas no cuenten como un día más. El último ciclo, mientras no llega la noche siguiente, también se
+    /// cierra a las 04:00: por la mañana, lo de ayer no puede pasar por lo de hoy. Cuando llega la noche, todo se rehace con ella.
     public static func cycles(mainSleeps: [SleepSession], firstDay: LocalDate, now: Date, utcOffsetSeconds: Int) -> [Cycle] {
         let sleeps = mainSleeps.filter { $0.end <= now }.sorted { $0.end < $1.end }
-        var out: [Cycle] = []
-
-        func fallback(_ start: Date, _ end: Date?, _ offset: Int) -> Cycle {
-            Cycle(id: "fb-\(Int(start.timeIntervalSince1970))", start: start, end: end, sleepSessionID: nil,
-                  isFallback: true, utcOffsetSeconds: offset)
-        }
-
-        func fillFallbacks(from start: Date, until end: Date?, offset: Int) {
-            var s = start
-            while true {
-                let n = next0400(after: s.addingTimeInterval(3600), offset: offset)
-                if let end, n >= end {
-                    if end > s { out.append(fallback(s, end, offset)) }
-                    return
-                }
-                if end == nil, n > now {
-                    out.append(fallback(s, nil, offset))
-                    return
-                }
-                out.append(fallback(s, n, offset))
-                s = n
-            }
-        }
-
         guard !sleeps.isEmpty else {
             let start = firstDay.startDate(utcOffsetSeconds: utcOffsetSeconds).addingTimeInterval(4 * 3600)
-            fillFallbacks(from: min(start, now), until: nil, offset: utcOffsetSeconds)
-            return out
+            return fallbacks(from: min(start, now), until: nil, now: now, offset: utcOffsetSeconds)
         }
 
+        var out: [Cycle] = []
         for (i, s) in sleeps.enumerated() {
+            var cycle = Cycle(id: "c-\(s.id)", start: s.end, end: nil, sleepSessionID: s.id, isFallback: false,
+                              utcOffsetSeconds: s.utcOffsetSeconds)
             let next = i + 1 < sleeps.count ? sleeps[i + 1].end : nil
-            let limit = next ?? now
-            if limit.timeIntervalSince(s.end) > 30 * 3600 {
-                let close = next0400(after: s.end.addingTimeInterval(12 * 3600), offset: s.utcOffsetSeconds)
-                out.append(Cycle(id: "c-\(s.id)", start: s.end, end: close, sleepSessionID: s.id, isFallback: false,
-                                 utcOffsetSeconds: s.utcOffsetSeconds))
-                fillFallbacks(from: close, until: next, offset: s.utcOffsetSeconds)
-            } else {
-                out.append(Cycle(id: "c-\(s.id)", start: s.end, end: next, sleepSessionID: s.id, isFallback: false,
-                                 utcOffsetSeconds: s.utcOffsetSeconds))
-            }
+            // Las 04:00 del último día, en el huso de ahora: si has viajado, el de aquella noche ya no vale.
+            let offset = next == nil ? utcOffsetSeconds : s.utcOffsetSeconds
+            let close = closing(cycle, offset: offset)
+            let isWhole = next.map { $0.timeIntervalSince(s.end) <= 30 * 3600 || isLastDay(closing: close, until: $0) } ?? (now < close)
+            cycle.end = isWhole ? next : close
+            out.append(cycle)
+            if !isWhole { out += fallbacks(from: close, until: next, now: now, offset: offset) }
         }
         return out
+    }
+
+    /// Cuándo se cierra un día si no llega la noche siguiente: las primeras 04:00 pasadas 12 h desde que te despertaste.
+    public static func closing(_ cycle: Cycle, offset: Int) -> Date {
+        next0400(after: cycle.start.addingTimeInterval((cycle.isFallback ? 1 : 12) * 3600), offset: offset)
+    }
+
+    /// Te despertaste (`wake`) menos de 12 h después de esas 04:00: aún era la noche de ese día, no otro día entero.
+    private static func isLastDay(closing: Date, until wake: Date) -> Bool { wake.timeIntervalSince(closing) < 12 * 3600 }
+
+    /// Días sin noche, de 04:00 a 04:00, desde `start` hasta `end`; sin `end`, hasta hoy, que queda abierto.
+    static func fallbacks(from start: Date, until end: Date?, now: Date, offset: Int) -> [Cycle] {
+        var out: [Cycle] = []
+        var s = start
+        while true {
+            var cycle = Cycle(id: "fb-\(Int(s.timeIntervalSince1970))", start: s, end: nil, sleepSessionID: nil, isFallback: true,
+                              utcOffsetSeconds: offset)
+            let close = closing(cycle, offset: offset)
+            let isLast = end.map { isLastDay(closing: close, until: $0) } ?? (now < close)
+            cycle.end = isLast ? end : close
+            out.append(cycle)
+            if isLast { return out }
+            s = close
+        }
     }
 
     /// Primeras 04:00 locales estrictamente posteriores a `date`.

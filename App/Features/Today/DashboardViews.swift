@@ -26,7 +26,7 @@ struct DashboardSection: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 ForEach(metrics) { m in
                     NavigationLink(value: DetailRoute.trend(m)) {
-                        DashboardTile(summary: MetricSummary.build(m, cycles: cycles, until: date))
+                        DashboardTile(summary: MetricSummary.build(m, cycles: cycles, until: date), date: date)
                     }
                     .buttonStyle(.plain)
                 }
@@ -38,6 +38,8 @@ struct DashboardSection: View {
 
 struct DashboardTile: View {
     let summary: MetricSummary
+    /// El día que se ve: si su dato aún no ha llegado, se enseña el último y se dice de cuándo es.
+    let date: LocalDate
 
     var body: some View {
         let m = summary.metric
@@ -65,6 +67,7 @@ struct DashboardTile: View {
     }
 
     private var deltaText: String {
+        if let latest = summary.latestDate, latest != date { return Format.when(latest, today: date) }
         if summary.inProgress { return "hoy, en curso" }
         guard let d = summary.delta else { return "sin referencia aún" }
         let m = summary.metric
@@ -75,7 +78,7 @@ struct DashboardTile: View {
     }
 
     private var deltaColor: Color {
-        if summary.inProgress { return Palette.textSecondary }
+        if summary.inProgress || summary.latestDate != date { return Palette.textSecondary }
         switch summary.isImprovement {
         case true?: return Palette.recoveryHigh
         case false?: return Palette.recoveryMedium

@@ -196,6 +196,64 @@ struct SlowWatch: AppleHealthProvider {
     }
 }
 
+/// Reloj que se mueve a mano.
+final class ManualClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var date: Date
+    init(_ date: Date) { self.date = date }
+    var now: Date { lock.withLock { date } }
+    func advance(_ seconds: TimeInterval) { lock.withLock { date += seconds } }
+}
+
+@Suite struct MorningSyncTests {
+    /// Las 08:10 (UTC+2) y la noche sin llegar: ni cifras de ayer ni avisos, y Google se vuelve a mirar antes de un minuto.
+    @Test func waitsForTheNightAndLooksAgainSoon() async throws {
+        let clock = ManualClock(ISO8601DateFormatter().date(from: "2026-09-29T06:10:00Z")!)
+        let today = LocalDate(year: 2026, month: 9, day: 29)
+        let db = try AppDatabase.inMemory()
+        var s = AppSettings()
+        s.quietHoursStart = 0
+        s.quietHoursEnd = 0
+        try db.saveSettings(s)
+        let synthetic = SyntheticData.generate(days: 30, endingAt: clock.now, utcOffsetSeconds: 7200)
+        let night = synthetic.sleepSessions.filter { $0.wakeDate == today }
+        #expect(night.count == 1)
+        try db.saveProfile(synthetic.profile)
+        try db.upsertSleepSessions(synthetic.sleepSessions.filter { $0.wakeDate != today })
+        try db.mergeVitals(synthetic.vitals.filter { $0.date != today })
+        try db.upsertHRMinutes(synthetic.hrFitbit.filter { $0.minute < Int(clock.now.timeIntervalSince1970) - 8 * 3600 })
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: CannedTransport([:]),
+                                        tokens: tokens, sleep: { _ in })
+        let engine = SyncEngine(db: db, google: google, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+
+        let first = await engine.sync(.open)
+        #expect(!first.google.skipped && first.output?.current?.missingNight == .all)
+        let snapshot = try #require(first.snapshot)
+        #expect(snapshot.date == "2026-09-29" && snapshot.recovery == nil && snapshot.sleepPerformance == nil && snapshot.strain == nil)
+        #expect(snapshot.bedtime == nil && snapshot.recommendation.hasPrefix("Aún no ha llegado tu noche"))
+        #expect(!first.notifications.contains { $0.id == "NOT-01" })
+        clock.advance(5)
+        #expect(await engine.sync(.open).google.skipped)
+        #expect(await engine.sync(.pull).google.skipped)
+        clock.advance(7)
+        #expect(await engine.sync(.open).google.skipped == false)
+
+        // Llega la noche: cifras, aviso, y Google otra vez como mucho una vez por minuto, salvo que lo pidas tú.
+        try db.upsertSleepSessions(night)
+        try db.mergeVitals(synthetic.vitals.filter { $0.date == today })
+        clock.advance(20)
+        let arrived = await engine.sync(.open)
+        #expect(arrived.snapshot?.recovery != nil && arrived.snapshot?.strain != nil && arrived.snapshot?.bedtime != nil)
+        #expect(arrived.notifications.contains { $0.id == "NOT-01" })
+        clock.advance(20)
+        #expect(await engine.sync(.open).google.skipped)
+        #expect(await engine.sync(.pull).google.skipped == false)
+        clock.advance(61)
+        #expect(await engine.sync(.open).google.skipped == false)
+    }
+}
+
 @Suite struct PlanNotificationTests {
     /// Viernes 2 de octubre de 2026 a las 12:00 UTC (14:00 en UTC+2).
     let friday = ISO8601DateFormatter().date(from: "2026-10-02T12:00:00Z")!

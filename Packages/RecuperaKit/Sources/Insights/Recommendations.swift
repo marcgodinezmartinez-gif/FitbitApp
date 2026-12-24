@@ -6,6 +6,10 @@ public enum TodayRecommendation {
     /// `nowMinutes`: minuto del día local; si la hora de acostarse ya ha pasado, se dice que es hora de dormir.
     public static func text(for cycle: CycleMetrics, output: MetricsOutput, profile: UserProfile, nowMinutes: Int? = nil,
                             params: AlgorithmParams = .default) -> String {
+        // Sin la noche no hay nada que aconsejar todavía: lo único útil es saber cómo traerla.
+        if let nowMinutes, cycle.missingNight == .all, isWaitingForNight(cycle, nowMinutes: nowMinutes) {
+            return "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe."
+        }
         var parts: [String] = []
         switch cycle.recovery.zone {
         case .high?: parts.append("Buen día para apretar.")
@@ -15,7 +19,8 @@ public enum TodayRecommendation {
             if case .calibrating(let n, let needed) = cycle.recovery.status {
                 parts.append("Estamos conociendo tu cuerpo: \(n) de \(needed) noches.")
             } else {
-                parts.append("Aún no hay recuperación de hoy.")
+                parts.append(cycle.missingNight == .vitals ? "Tu sueño ya está; faltan la VFC y el pulso de la noche para tu recuperación."
+                    : "Hoy no hay recuperación.")
             }
         }
         if let t = cycle.target {
@@ -35,6 +40,13 @@ public enum TodayRecommendation {
             }
         }
         return parts.joined(separator: " ")
+    }
+
+    /// Como `CycleMetrics.isWaitingForNight(now:)`, con el minuto del día.
+    private static func isWaitingForNight(_ cycle: CycleMetrics, nowMinutes: Int) -> Bool {
+        let start = Int(cycle.cycle.start.timeIntervalSince1970) + cycle.cycle.utcOffsetSeconds
+        let elapsed = ((nowMinutes - start / 60) % 1440 + 1440) % 1440
+        return cycle.isWaitingForNight(now: cycle.cycle.start.addingTimeInterval(Double(elapsed) * 60))
     }
 
     /// La hora de acostarse ya ha pasado si ahora cae en las 6 h siguientes (cruzando la medianoche: a las 23:48 la de las

@@ -143,11 +143,14 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | Estado | Mensaje de ejemplo | Acción |
 |---|---|---|
 | Calibrando | «Estamos conociendo tu cuerpo: 2 de 4 noches» | Explicación |
-| Esperando sincronización | «Aún no ha llegado tu sueño. La Fitbit Air sincronizó por última vez a las 23:10: abre Google Health para enviar sus datos.» | Botón «Abrir Google Health» (enlace universal documentado `https://www.fitbit.com/in-app/today`; al abrirse, Google Health sincroniza la pulsera si está cerca) |
+| Abriendo la app | «Preparando tu día…» (solo la primera vez: después se enseña al instante lo último que se calculó) | — |
+| Esperando la noche | «Aún no ha llegado tu noche. La pulsera envió datos por última vez ayer a las 23:10. Abre Google Health para que envíe la noche y vuelve: aparecerá aquí sola.» Mientras tanto, sin consejo del día, vitales ni hora de acostarse | Botón «Abrir Google Health» (enlace universal documentado `https://www.fitbit.com/in-app/today`; al abrirse, Google Health sincroniza la pulsera si está cerca) y «Ver ayer» |
+| Falta la VFC de la noche | «Tu sueño ya está. La VFC y el pulso en reposo suelen llegar unos minutos después, y con ellos tu recuperación.» | «Ver ayer» |
+| Dato de otro día en «Mi panel» | «de ayer», «del lunes» en lugar de la diferencia con lo habitual | — |
 | Apple Health sin datos | «No vemos entrenamientos del Apple Watch. Si corres con él, revisa Salud › Compartir › Apps › {app}.» | Ayuda paso a paso (iOS no revela si se denegó el permiso) |
 | Fuentes que no coinciden | «En esta carrera, la FC del Apple Watch y la de la Fitbit Air difieren. Usamos la del Watch.» | Cambiar la preferencia (RF-FUS-07) |
 | Datos antiguos | «Última actualización hace 9 h» | *Pull-to-refresh* |
-| Sin datos | «No llevabas la pulsera esta noche» | — |
+| Sin noche (desde la una) | «Hoy no ha llegado tu noche. Si dormiste con la pulsera, abre Google Health para que la envíe. Si no la llevabas, hoy no hay recuperación.» | Botón «Abrir Google Health» |
 | Confianza baja | «Datos parciales (58 % de la noche)» | Detalle del motivo |
 | Reconectar | «Vuelve a conectar Google Health para seguir recibiendo datos» | Botón de reconexión (1 toque) |
 | Sin conexión | «Sin conexión: mostrando datos guardados» | — |
@@ -215,7 +218,7 @@ Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas
 | Pantalla de bloqueo | Circular (recuperación) y rectangular (tres valores); modo StandBy | F2 |
 | Live Activity / Dynamic Island | Entrenamiento en curso: tiempo, zona, FC en vivo o carga | F3 |
 
-Todos respetan el ajuste de privacidad de la pantalla de bloqueo (RF-WID-04).
+Todos respetan el ajuste de privacidad de la pantalla de bloqueo (RF-WID-04). A las 04:00 las cifras dejan de ser de hoy: hasta que llega la noche enseñan «—» y «Aún no ha llegado tu noche». Las cifras de ejemplo solo salen en la galería de *widgets*.
 
 > **Implementación en la v0.1:** la Live Activity se abre con *Hoy › + › Empezar entrenamiento* y muestra el tipo de actividad, el cronómetro (lo dibuja el sistema, sin actualizaciones) y la carga del día al empezar con su objetivo. La FC en vivo espera al *spike* de la emisión por Bluetooth (RF-ENT-07). Al terminar se valora el RPE y se guarda como actividad manual; si es de fuerza, se abre el registro de series. Si el Apple Watch o la Fitbit ya grabaron esa misma sesión (mismo tipo y solapada al menos a la mitad), el RPE, las notas y las series se anotan en ella en lugar de duplicarla, para no contar dos veces la carga.
 

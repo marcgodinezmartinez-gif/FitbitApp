@@ -49,6 +49,8 @@ struct TodayView: View {
                 }
                 if let cycle = model.displayedCycle, let output = model.output {
                     DayContent(cycle: cycle, output: output, showAnalysis: $showAnalysis)
+                } else if !model.hasLoaded {
+                    PreparingCard()
                 } else if model.output == nil && model.isSyncing {
                     if let p = model.importProgress {
                         ImportProgressCard(progress: p)
@@ -172,6 +174,19 @@ struct TodayView: View {
         if model.isShowingToday { return "Hoy" }
         if date == today.adding(days: -1) { return "Ayer" }
         return "\(Format.weekdayName(date).capitalized) \(date.day)"
+    }
+}
+
+/// Al abrir la app, hasta que termina el primer cálculo: todavía no se sabe si hay datos.
+struct PreparingCard: View {
+    var body: some View {
+        Card {
+            HStack(spacing: 12) {
+                ProgressView()
+                Text("Preparando tu día…").font(.headline)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -308,7 +323,7 @@ struct SourceHeader: View {
                 } else if model.settings.demoMode {
                     Text("demo").foregroundStyle(Palette.textSecondary)
                 } else if let time, ok {
-                    Text(time, format: .dateTime.hour().minute()).foregroundStyle(Palette.textSecondary)
+                    Text(clock(time)).foregroundStyle(Palette.textSecondary)
                 } else {
                     Text(ok ? "—" : "sin conectar").foregroundStyle(Palette.textSecondary)
                 }
@@ -320,6 +335,14 @@ struct SourceHeader: View {
         }
         .buttonStyle(.plain)
     }
+
+    /// «7:45», «ayer 23:10» o «21/12»: sin el día, lo de anoche parecería de hoy.
+    private func clock(_ time: Date) -> String {
+        let hour = time.formatted(.dateTime.hour().minute())
+        if Calendar.current.isDateInToday(time) { return hour }
+        if Calendar.current.isDateInYesterday(time) { return "ayer \(hour)" }
+        return time.formatted(.dateTime.day().month(.defaultDigits))
+    }
 }
 
 struct DayContent: View {
@@ -329,19 +352,18 @@ struct DayContent: View {
     @Binding var showAnalysis: Bool
 
     var body: some View {
+        // Sin la noche, lo que sale de ella (el consejo, los vitales, el estrés, la hora de acostarse) aún no puede decir nada.
+        let waiting = cycle.missingNight == .all && cycle.isWaitingForNight(now: AppModel.now)
         VStack(alignment: .leading, spacing: 20) {
             RingsRow(cycle: cycle)
             if case .calibrating(let n, let needed) = cycle.recovery.status {
                 StateCard(symbol: "hourglass", title: "Estamos conociendo tu cuerpo",
                           message: "Llevamos \(n) de \(needed) noches. La recuperación se afina con cada noche que duermes con la pulsera.")
-            } else if cycle.sleep == nil && cycle.isOpen {
-                StateCard(symbol: "moon.zzz", title: "Aún no ha llegado tu sueño",
-                          message: "Abre Google Health para que la Fitbit Air envíe sus datos y vuelve aquí.",
-                          actionTitle: "Abrir Google Health") {
-                    if let url = URL(string: "https://www.fitbit.com/in-app/today") { UIApplication.shared.open(url) }
-                }
             }
-            if let report = model.morningReport, report.periodStart == cycle.date.isoString, report.morning != nil,
+            if cycle.missingNight != nil, model.importProgress == nil { MissingNightCard(cycle: cycle) }
+            if waiting {
+                EmptyView()
+            } else if let report = model.morningReport, report.periodStart == cycle.date.isoString, report.morning != nil,
                report.recoveryScore == cycle.recovery.score {
                 MorningSummaryCard(report: report, tint: Palette.recovery(cycle.recovery.zone))
             } else {
@@ -350,13 +372,13 @@ struct DayContent: View {
                                                            nowMinutes: (clock.hour ?? 0) * 60 + (clock.minute ?? 0)),
                             symbol: "sparkle", tint: Palette.recovery(cycle.recovery.zone))
             }
-            VitalsCard(cycle: cycle)
-            StressCard(cycle: cycle)
+            if !waiting { VitalsCard(cycle: cycle) }
+            if !waiting || cycle.stress.windows.contains(where: { $0.level != nil }) { StressCard(cycle: cycle) }
             if !cycle.activities.isEmpty { ActivitiesCard(activities: cycle.activities) }
             if model.isShowingToday, let progress = model.planProgress {
                 WeeklyPlanCard(progress: progress)
             }
-            if cycle.isOpen, let bed = model.tonightBedtimeMinutes {
+            if cycle.isOpen, !waiting, let bed = model.tonightBedtimeMinutes {
                 NavigationLink(value: DetailRoute.sleep(cycle.date)) {
                     HStack {
                         Image(systemName: "bed.double.fill").foregroundStyle(Palette.sleep)
@@ -369,16 +391,18 @@ struct DayContent: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button {
-                showAnalysis = true
-            } label: {
-                Label("Analizar mi día", systemImage: "sparkles")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+            if !waiting {
+                Button {
+                    showAnalysis = true
+                } label: {
+                    Label("Analizar mi día", systemImage: "sparkles")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .accessibilityHint("Muestra un resumen de tu día con recomendaciones")
             }
-            .buttonStyle(.glassProminent)
-            .accessibilityHint("Muestra un resumen de tu día con recomendaciones")
             DashboardSection(date: cycle.date)
                 .id("panel")
             NavigationLink(value: DetailRoute.health(cycle.date)) {
@@ -388,6 +412,77 @@ struct DayContent: View {
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(.plain)
+        }
+    }
+}
+
+/// Falta la noche de hoy, o sus vitales: qué pasa y qué puedes hacer. Mientras se ve, vuelve a mirar sola.
+struct MissingNightCard: View {
+    @Environment(AppModel.self) private var model
+    let cycle: CycleMetrics
+
+    var body: some View {
+        switch model.connection.googleStatus {
+        case .active:
+            if let note = MissingNightNote.make(for: cycle, lastUpload: model.connection.deviceLastSyncAt, now: AppModel.now,
+                                                utcOffsetSeconds: TimeZone.current.secondsFromGMT()) {
+                Card {
+                    Label(note.title, systemImage: "moon.zzz").font(.headline).foregroundStyle(Palette.textPrimary)
+                    Text(note.message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        if note.offersGoogleHealth {
+                            Button("Abrir Google Health") {
+                                if let url = URL(string: "https://www.fitbit.com/in-app/today") { UIApplication.shared.open(url) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        Button("Ver ayer") { withAnimation(.snappy) { model.shiftDay(-1) } }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(.top, 4)
+                }
+                .task { await lookAgain() }
+            }
+        case .needsReauth, .revoked:
+            StateCard(symbol: "link", title: "Vuelve a conectar Google Health",
+                      message: "El permiso de Google ha caducado y, sin él, no llegan tus noches. Solo hay que volver a entrar.")
+            sourcesButton
+        case .disconnected:
+            ConnectGoogleCard()
+        }
+    }
+
+    private var sourcesButton: some View {
+        NavigationLink(value: DetailRoute.sources) {
+            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glassProminent)
+    }
+
+    /// La pulsera envía la noche al abrir Google Health, y Google tarda unos minutos en calcular el sueño.
+    private func lookAgain() async {
+        for seconds in [45, 60, 60, 120, 180, 300, 300, 600] {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, model.isWaitingForNight else { return }
+            await model.sync(.open)
+        }
+    }
+}
+
+/// Sin Google Health conectado: cómo conectarlo o probar la app con datos de ejemplo.
+struct ConnectGoogleCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 16) {
+            StateCard(symbol: "link", title: "Conecta tu Fitbit Air",
+                      message: "Vincula Google Health para ver tu sueño, recuperación y carga. También puedes probar la app con datos de demostración.")
+            NavigationLink(value: DetailRoute.sources) {
+                Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            Button("Probar con datos de demostración") { Task { await model.setDemoMode(true) } }
+                .buttonStyle(.glass)
         }
     }
 }
@@ -418,8 +513,8 @@ struct RingsRow: View {
                 }
             }
             NavigationLink(value: DetailRoute.strain(cycle.date)) {
-                ringColumn(title: "CARGA", color: Palette.strain, progress: cycle.strain.strain / 21, size: 96, delay: 0.2,
-                           value: Format.decimal(cycle.strain.strain),
+                ringColumn(title: "CARGA", color: Palette.strain, progress: (cycle.shownStrain ?? 0) / 21, size: 96, delay: 0.2,
+                           value: cycle.shownStrain.map { Format.decimal($0) } ?? "—",
                            caption: cycle.target.map { "obj. \(Format.decimal($0.low))–\(Format.decimal($0.high))" },
                            target: cycle.target.map { ($0.low / 21)...($0.high / 21) })
             }
@@ -552,14 +647,7 @@ struct EmptyToday: View {
     var body: some View {
         VStack(spacing: 16) {
             if model.connection.googleStatus != .active && !model.settings.demoMode {
-                StateCard(symbol: "link", title: "Conecta tu Fitbit Air",
-                          message: "Vincula Google Health para ver tu sueño, recuperación y carga. También puedes probar la app con datos de demostración.")
-                NavigationLink(value: DetailRoute.sources) {
-                    Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                Button("Probar con datos de demostración") { Task { await model.setDemoMode(true) } }
-                    .buttonStyle(.glass)
+                ConnectGoogleCard()
             } else {
                 StateCard(symbol: "moon.zzz", title: "Sin datos todavía",
                           message: "Duerme con la Fitbit Air y sincroniza Google Health. En cuanto haya una noche, verás aquí tu día.")

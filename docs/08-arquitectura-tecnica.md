@@ -105,11 +105,14 @@ sequenceDiagram
 1. Te despiertas; la pulsera sincroniza con la app Google Health y los datos llegan a la nube de Google.
 2. **Opción A — en segundo plano**: una `BGAppRefreshTask` programada para tu hora habitual de despertar descarga el sueño y los vitales, calcula la recuperación y lanza la notificación local «Tu recuperación está lista». iOS decide el momento exacto (funciona mejor si abres la app a diario).
 3. **Opción B — al abrir la app**: refresco inmediato (objetivo ≤ 3 s si los datos ya están en Google).
-4. Si aún no hay sueño en la API: «Esperando sincronización: abre Google Health para enviar los datos de tu pulsera» con acceso directo a esa app.
+4. Si aún no hay sueño en la API: «Aún no ha llegado tu noche», con la hora del último envío de la pulsera y acceso directo a Google Health. Mientras esa tarjeta está a la vista, la app vuelve a mirar sola (a los 45 s y después cada vez más espaciado), y al volver de Google Health mira en cuanto han pasado 10 s. Con la app cerrada, si a la hora de despertar no había llegado, la tarea en segundo plano se repite cada media hora hasta la una de la tarde (iOS decide el momento exacto).
+5. Los *widgets*, las esferas y las complicaciones dejan de enseñar las cifras de ayer a las 04:00 aunque nadie abra la app: cada dato lleva su día.
+
+Al abrir la app se enseña al instante lo último que se calculó (`AppDatabase.lastOutput`), llevado al día de hoy, y se recalcula después.
 
 ### 4.3 Ciclo fisiológico
 
-Como en WHOOP, el día no va de medianoche a medianoche: **un ciclo empieza al despertar del sueño principal y termina al despertar del siguiente**. La recuperación se asocia al inicio del ciclo, la carga se acumula durante todo el ciclo y el sueño que lo inicia pertenece a ese ciclo. Sin sueño principal, ciclo de reserva 04:00–04:00 (ALG-CIC-01).
+Como en WHOOP, el día no va de medianoche a medianoche: **un ciclo empieza al despertar del sueño principal y termina al despertar del siguiente**. La recuperación se asocia al inicio del ciclo, la carga se acumula durante todo el ciclo y el sueño que lo inicia pertenece a ese ciclo. Sin sueño principal, o hasta que llega el de esta noche, ciclo de reserva desde las 04:00 (ALG-CIC-01).
 
 ### 4.4 Estrategia de sincronización
 
@@ -117,7 +120,7 @@ Como en WHOOP, el día no va de medianoche a medianoche: **un ciclo empieza al d
 |---|---|---|
 | Vinculación | 90 días de todos los tipos (FC con `rollUp` de 60 s en tramos de 14 días); continúa en `BGProcessingTask` si se cierra la app | 180 días de entrenamientos con sus muestras |
 | **Al abrir o volver a la app** / *pull-to-refresh* | Últimas 48 h de cada tipo + cualquier hueco desde la última sincronización correcta | Consulta incremental con ancla por tipo (nuevos y borrados), en local |
-| Tarea en segundo plano | `BGAppRefreshTask` matinal | Entrega en segundo plano al guardarse un entrenamiento |
+| Tarea en segundo plano | `BGAppRefreshTask` matinal (cada media hora mientras falte la noche) | Entrega en segundo plano al guardarse un entrenamiento |
 | Nocturno (`BGProcessingTask`, cargando y con Wi-Fi) | Revisión de los últimos 7 días (datos editados o tardíos) y recálculo de líneas base | Revisión de 30 días (borrados perdidos, rutas añadidas después) |
 
 Al abrir, las dos fuentes se sincronizan **en paralelo** (RF-SYN-09): Salud responde en local y se pinta primero; al llegar lo de Google se rehace la fusión de las ventanas afectadas y se recalculan las puntuaciones. La API de Google no tiene *feed* de cambios, así que se re-consultan ventanas recientes; la ingesta es idempotente (RNF-DIS-03). Las cuotas (300 peticiones/min por usuario) quedan muy lejos. `pairedDevices.lastSyncTime` evita consultas inútiles si la pulsera no ha sincronizado.
@@ -172,7 +175,7 @@ flowchart LR
 **Tuberías**
 
 1. **Linux, en cada *push*** (barato y rápido): `swift build` + `swift test` de los paquetes puros (`MetricsKit` y la lógica de `HealthAPI`). También se pueden ejecutar dentro de una sesión de Claude Code.
-2. **macOS (`macos-26`, Xcode 26)** solo a mano o con «[macos]» en el mensaje del commit (tampoco en `main`, para no gastar minutos): genera el proyecto con XcodeGen, compila, ejecuta los tests (unitarios, UI e instantáneas en el simulador) y **adjunta las capturas de pantalla** como artefactos del PR. Así se revisa el diseño desde el navegador o el móvil, en lugar de las vistas previas de Xcode.
+2. **macOS (`macos-26`, Xcode 26)** solo a mano o con «[macos]» en el mensaje del commit (tampoco en `main`, para no gastar minutos): genera el proyecto con XcodeGen, compila, ejecuta los tests (unitarios, UI e instantáneas en el simulador) y **adjunta las capturas de pantalla** como artefactos del PR (y el registro de compilación, con los identificadores de la app y de tu cuenta tapados: `scripts/redact_log.py`). Así se revisa el diseño desde el navegador o el móvil, en lugar de las vistas previas de Xcode.
 3. **TestFlight** (a mano): el archivo se firma «ad hoc», como hace Xcode Cloud, y al exportarlo se le pone la firma de distribución que guarda Apple, con una **clave de API de App Store Connect** (`scripts/testflight_export.sh`). Así no se crea ningún certificado: con la firma de desarrollo, cada máquina nueva de GitHub creaba uno y, al llegar al máximo de la cuenta, Apple ya no dejaba archivar. Antes de subir, `scripts/check_ipa.py` comprueba que la app, los *widgets*, la app del Watch y sus complicaciones conservan HealthKit y el App Group. El número de *build* sale del número de ejecución. Sin la compilación para el simulador (opción del *workflow*), la subida no espera a las capturas y pueden ir a la vez.
 4. **Instalación**: tú eres probador interno de tu propia app ⇒ sin revisión de Apple; la *build* aparece en la app TestFlight minutos después de procesarse. Cada *build* dura 90 días.
 5. **Diagnóstico sin Mac**: informes de fallos y capturas enviadas desde TestFlight, métricas de rendimiento de MetricKit en el propio iPhone y registros locales exportables.

@@ -14,5 +14,9 @@ struct RecuperaWatchApp: App {
         WindowGroup {
             FacesPager()
         }
+        // El iPhone ha mandado datos con la app cerrada: el reloj la despierta un momento para guardarlos y poner al día las complicaciones.
+        .backgroundTask(.watchConnectivity) {
+            await PhoneLink.shared.receivePending()
+        }
     }
 }

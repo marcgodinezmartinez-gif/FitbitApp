@@ -43,7 +43,11 @@ Dos fuentes: **`fitbit`** (Fitbit Air vía Google Health API, llevada 24/7, tamb
 
 ## 1. Ciclo fisiológico (ALG-CIC-01)
 
-Un ciclo va del **fin del sueño principal** de una noche al fin del sueño principal de la siguiente (doc. 08 §4). El ciclo «abierto» es el actual. Si no se detecta sueño principal en 30 h, se crea un ciclo de reserva 04:00–04:00 hora local (`is_fallback = true`). Siestas y actividades pertenecen al ciclo en el que empiezan.
+Un ciclo va del **fin del sueño principal** de una noche al fin del sueño principal de la siguiente (doc. 08 §4). El ciclo «abierto» es el actual. Siestas y actividades pertenecen al ciclo en el que empiezan.
+
+- **Por la mañana, antes de que llegue la noche**: el último ciclo se cierra a las **04:00** hora local (las primeras pasadas 12 h desde que te despertaste, en el huso en el que estás) y empieza el de hoy, de reserva (`is_fallback = true`) y sin cifras. Así, lo de ayer nunca pasa por lo de hoy. Cuando llega la noche, todo se rehace con ella: ayer dura hasta que te has despertado y el de reserva desaparece.
+- **Falta una noche entera** (más de 30 h entre dos sueños principales): ciclos de reserva 04:00–04:00 para los días de en medio. El último dura hasta que te despiertas, para que esas horas no cuenten como un día más en la carga media.
+- **Se espera la noche** hasta la una de la tarde (9 h desde las 04:00); si ha llegado el sueño pero no la VFC, 3 h desde que te despiertas. Después, el día sigue sin recuperación.
 
 ## 2. Líneas base (ALG-BAS-01)
 

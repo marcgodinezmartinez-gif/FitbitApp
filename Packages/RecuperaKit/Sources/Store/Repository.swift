@@ -439,6 +439,18 @@ extension AppDatabase {
         }
     }
 
+    /// Lo último que se calculó, para enseñarlo al instante al abrir la app mientras se recalcula. Sin la FC minuto a minuto.
+    public func lastOutput(limit: Int = 200) throws -> MetricsOutput? {
+        guard let s = try engineSummary() else { return nil }
+        let cycles = try recentCycles(limit: limit)
+        guard !cycles.isEmpty else { return nil }
+        return MetricsOutput(algorithmVersion: s.algorithmVersion, cycles: cycles, fusedActivities: cycles.flatMap(\.activities).map(\.activity),
+                             hrMax: s.hrMax, observedHRMax: s.observedHRMax, acuteLoad: s.acuteLoad, chronicLoad: s.chronicLoad,
+                             habitImpacts: s.habitImpacts, physioAge: s.physioAge, primaryVO2: s.primaryVO2, estimatedVO2: s.estimatedVO2,
+                             agreementSummary: s.agreementSummary, tonightNeed: s.tonightNeed, usualEfficiency: s.usualEfficiency,
+                             usualLatency: s.usualLatency)
+    }
+
     public func cycles(from: LocalDate, to: LocalDate) throws -> [CycleMetrics] {
         try writer.read { db in
             try String.fetchAll(db, sql: "SELECT json FROM cycle_metrics WHERE date >= ? AND date <= ? ORDER BY start_ts",

@@ -7,7 +7,6 @@ import MetricsKit
 struct SnapshotEntry: TimelineEntry {
     var date: Date
     var snapshot: WidgetSnapshot
-    var isPlaceholder = false
 }
 
 enum SnapshotStore {
@@ -26,19 +25,31 @@ enum SnapshotStore {
 
 struct SnapshotProvider: TimelineProvider {
     func placeholder(in context: Context) -> SnapshotEntry {
-        SnapshotEntry(date: Date(), snapshot: .placeholder, isPlaceholder: true)
+        SnapshotEntry(date: Date(), snapshot: .placeholder)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(SnapshotEntry(date: Date(), snapshot: SnapshotStore.load() ?? .placeholder, isPlaceholder: SnapshotStore.load() == nil))
+        // Las cifras de ejemplo, solo en la galería.
+        completion(context.isPreview ? SnapshotEntry(date: Date(), snapshot: SnapshotStore.load() ?? .placeholder) : entry(at: Date()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let snapshot = SnapshotStore.load()
-        let entry = SnapshotEntry(date: Date(), snapshot: snapshot ?? .placeholder, isPlaceholder: snapshot == nil)
+        let now = Date()
+        var entries = [entry(at: now)]
+        // A las 04:00 las cifras dejan de ser de hoy: hasta que llegue la noche, sin cifras.
+        if let change = SnapshotStore.load()?.expires(), change > now { entries.append(entry(at: change)) }
         // La app recarga los widgets al sincronizar; aquí solo se refresca de vez en cuando.
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(3 * 3600))))
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(3 * 3600))))
     }
+
+    private func entry(at date: Date) -> SnapshotEntry {
+        SnapshotEntry(date: date, snapshot: SnapshotStore.load()?.current(at: date) ?? .empty("Abre Recupera para ver aquí tu día."))
+    }
+}
+
+/// «2,6» o «—».
+private func decimal(_ value: Double?) -> String {
+    value.map { String(format: "%.1f", $0).replacingOccurrences(of: ".", with: ",") } ?? "—"
 }
 
 enum WidgetColors {
@@ -102,7 +113,7 @@ struct RingsWidgetView: View {
                     .frame(width: 78, height: 78)
                 HStack(spacing: 10) {
                     small(value: s.sleepPerformance.map { "\($0)%" } ?? "—", title: "Sueño", color: WidgetColors.sleep)
-                    small(value: String(format: "%.1f", s.strain), title: "Carga", color: WidgetColors.strain)
+                    small(value: decimal(s.strain), title: "Carga", color: WidgetColors.strain)
                 }
             }
         }
@@ -114,8 +125,8 @@ struct RingsWidgetView: View {
                      label: s.sleepPerformance.map { "\($0)%" } ?? "—").frame(width: size, height: size)
             MiniRing(progress: Double(s.recovery ?? 0) / 100, color: WidgetColors.recovery(s.recoveryZone), lineWidth: 7,
                      label: s.recovery.map { "\($0)%" } ?? "—").frame(width: size, height: size)
-            MiniRing(progress: s.strain / 21, color: WidgetColors.strain, lineWidth: 7,
-                     label: String(format: "%.1f", s.strain)).frame(width: size, height: size)
+            MiniRing(progress: (s.strain ?? 0) / 21, color: WidgetColors.strain, lineWidth: 7,
+                     label: decimal(s.strain)).frame(width: size, height: size)
         }
     }
 
@@ -146,10 +157,12 @@ struct LockScreenView: View {
         default:
             VStack(alignment: .leading, spacing: 2) {
                 Text("Recupera").font(.headline)
-                if showValues {
+                if s.recovery == nil && s.strain == nil {
+                    Text("Aún no ha llegado tu noche").font(.caption)
+                } else if showValues {
                     Text("Recup. \(s.recovery.map { "\($0)%" } ?? "—") · Sueño \(s.sleepPerformance.map { "\($0)%" } ?? "—")")
                         .font(.caption).monospacedDigit()
-                    Text("Carga \(String(format: "%.1f", s.strain))\(s.bedtime.map { " · cama \($0)" } ?? "")").font(.caption).monospacedDigit()
+                    Text("Carga \(decimal(s.strain))\(s.bedtime.map { " · cama \($0)" } ?? "")").font(.caption).monospacedDigit()
                 } else {
                     Text(s.recovery == nil ? "Sin datos de hoy" : "Tu día está listo").font(.caption)
                 }

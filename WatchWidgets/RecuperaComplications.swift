@@ -26,15 +26,20 @@ struct FaceProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (FaceEntry) -> Void) {
-        let saved = FaceShared.load()?.data
-        completion(FaceEntry(date: Date(), data: saved ?? .demo(), isPlaceholder: saved == nil))
+        // Los datos de ejemplo, solo en la galería.
+        let now = Date()
+        let saved = FaceShared.load()?.data.current(at: now)
+        completion(FaceEntry(date: now, data: saved ?? (context.isPreview ? .demo() : FaceData()), isPlaceholder: saved == nil))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<FaceEntry>) -> Void) {
-        let saved = FaceShared.load()?.data
-        let entry = FaceEntry(date: Date(), data: saved ?? FaceData(), isPlaceholder: false)
+        let data = FaceShared.load()?.data ?? FaceData()
+        // Ahora y cuando cambie algo por la hora: a las 04:00 las cifras dejan de ser de hoy, y a medianoche tocan otra sesión del plan y un
+        // día menos para la carrera.
+        let now = Date()
+        let entries = ([now] + data.changes(after: now)).map { FaceEntry(date: $0, data: data.current(at: $0)) }
         // La app las recarga al recibir datos del iPhone; aquí solo se refrescan de vez en cuando.
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
     }
 }
 

@@ -14,6 +14,8 @@ struct FaceView: View {
 
     var body: some View {
         let style = FaceStyle(design: design, night: night, dimmed: dimmed)
+        // Las cifras de ayer no se enseñan como si fueran de hoy aunque el iPhone aún no haya mandado nada.
+        let data = data.current(at: date, calendar: calendar)
         ZStack {
             FaceBackgroundView(background: design.background, style: style)
             switch design.template {

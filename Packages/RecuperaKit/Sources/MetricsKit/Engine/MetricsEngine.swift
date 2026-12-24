@@ -81,6 +81,42 @@ public struct CycleMetrics: Hashable, Codable, Sendable, Identifiable {
 
     public var id: String { cycle.id }
     public var date: LocalDate { cycle.date }
+
+    /// Lo que falta por llegar de la noche de hoy.
+    public enum MissingNight: Sendable, Hashable {
+        /// La noche entera: la pulsera aún no la ha enviado (o no la llevabas).
+        case all
+        /// Ha llegado el sueño, pero no los vitales con los que se calcula la recuperación.
+        case vitals
+    }
+
+    /// `nil` si no falta nada o si el día ya ha terminado.
+    public var missingNight: MissingNight? {
+        guard isOpen else { return nil }
+        if sleepSession == nil { return .all }
+        if case .insufficient = recovery.status { return .vitals }
+        return nil
+    }
+
+    /// Falta la noche (o los vitales) y aún es pronto para darla por perdida: sin noche, el día empieza a las 04:00 y se espera hasta la
+    /// una de la tarde; los vitales, 3 h desde que te despiertas.
+    public func isWaitingForNight(now: Date) -> Bool {
+        guard let missingNight else { return false }
+        return now.timeIntervalSince(cycle.start) < (missingNight == .all ? 9 : 3) * 3600
+    }
+
+    /// Carga que se puede enseñar: `nil` si no ha llegado nada de hoy (un 0,0 parecería un dato).
+    public var shownStrain: Double? { missingNight == .all && strain.validHours == 0 ? nil : strain.strain }
+
+    /// Un día sin nada todavía.
+    static func empty(_ cycle: Cycle, zones: HRZones) -> CycleMetrics {
+        CycleMetrics(cycle: cycle, sleepSession: nil, sleep: nil, naps: [], vitals: nil, night: nil,
+                     recovery: .insufficient(cycle.end == nil ? waitingReason : "No se detectó sueño principal", nights: 0), strain: .empty,
+                     target: nil, strainMode: .maintain, stress: .empty, health: nil, activities: [], totals: nil, zones: zones,
+                     isOpen: cycle.end == nil)
+    }
+
+    static let waitingReason = "Aún no ha llegado tu noche"
 }
 
 public struct MetricsOutput: Sendable {
@@ -104,8 +140,45 @@ public struct MetricsOutput: Sendable {
     public var usualEfficiency: Double?
     public var usualLatency: Double?
 
+    public init(algorithmVersion: String, cycles: [CycleMetrics], fusedHR: [FusedHRMinute] = [], fusedActivities: [FusedActivity] = [],
+                nights: [NightValues] = [], hrMax: Double, observedHRMax: Double? = nil, acuteLoad: Double? = nil, chronicLoad: Double? = nil,
+                habitImpacts: [HabitImpact] = [], physioAge: PhysioAgeResult? = nil, primaryVO2: VO2MaxValue? = nil, estimatedVO2: Double? = nil,
+                agreementSummary: HRAgreement? = nil, tonightNeed: SleepNeedBreakdown? = nil, usualEfficiency: Double? = nil,
+                usualLatency: Double? = nil) {
+        self.algorithmVersion = algorithmVersion
+        self.cycles = cycles
+        self.fusedHR = fusedHR
+        self.fusedActivities = fusedActivities
+        self.nights = nights
+        self.hrMax = hrMax
+        self.observedHRMax = observedHRMax
+        self.acuteLoad = acuteLoad
+        self.chronicLoad = chronicLoad
+        self.habitImpacts = habitImpacts
+        self.physioAge = physioAge
+        self.primaryVO2 = primaryVO2
+        self.estimatedVO2 = estimatedVO2
+        self.agreementSummary = agreementSummary
+        self.tonightNeed = tonightNeed
+        self.usualEfficiency = usualEfficiency
+        self.usualLatency = usualLatency
+    }
+
     public var current: CycleMetrics? { cycles.last }
     public func cycle(on date: LocalDate) -> CycleMetrics? { cycles.last { $0.date == date } }
+
+    /// Lo mismo, visto en `now`: si el último día ya ha terminado (a las 04:00), lo cierra y empieza el de hoy sin su noche, igual que
+    /// hará el motor al recalcular. Así, mientras se recalcula, lo de ayer no pasa por lo de hoy.
+    public func rolled(to now: Date, utcOffsetSeconds: Int) -> MetricsOutput {
+        guard let last = cycles.last, last.isOpen else { return self }
+        let close = CycleBuilder.closing(last.cycle, offset: utcOffsetSeconds)
+        guard now >= close else { return self }
+        var out = self
+        out.cycles[cycles.count - 1].cycle.end = close
+        out.cycles[cycles.count - 1].isOpen = false
+        out.cycles += CycleBuilder.fallbacks(from: close, until: nil, now: now, offset: utcOffsetSeconds).map { .empty($0, zones: last.zones) }
+        return out
+    }
 }
 
 public enum MetricsEngine {
@@ -222,7 +295,8 @@ public enum MetricsEngine {
                     zHistory.append(RecoveryHistoryPoint(date: date, zHRV: z(.hrv), zRHR: z(.restingHR), zSleep: z(.sleep)))
                 }
             } else if session == nil {
-                recovery = .insufficient(cycle.isFallback ? "No se detectó sueño principal" : "Sin sueño", nights: nights.filter { $0.valid && $0.date < date }.count)
+                let reason = isOpen ? CycleMetrics.waitingReason : (cycle.isFallback ? "No se detectó sueño principal" : "Sin sueño")
+                recovery = .insufficient(reason, nights: nights.filter { $0.valid && $0.date < date }.count)
             } else {
                 recovery = .insufficient("Aún no han llegado los datos de la noche", nights: nights.filter { $0.valid && $0.date < date }.count)
             }

@@ -78,6 +78,12 @@ import Testing
         #expect(cycles.last == out.cycles.last)
         #expect(try db.engineSummary()?.algorithmVersion == "0.1.0")
         #expect(try db.activities().count == out.cycles.flatMap(\.activities).count)
+        // Al abrir la app se enseña esto mientras se recalcula: tiene que ser lo mismo, salvo la FC minuto a minuto.
+        let last = try #require(try db.lastOutput())
+        #expect(last.cycles == out.cycles && last.tonightNeed == out.tonightNeed && last.physioAge == out.physioAge && last.hrMax == out.hrMax)
+        #expect(last.acuteLoad == out.acuteLoad && last.habitImpacts == out.habitImpacts && last.usualLatency == out.usualLatency)
+        #expect(last.fusedActivities == out.cycles.flatMap(\.activities).map(\.activity) && last.fusedHR.isEmpty)
+        #expect(try AppDatabase.inMemory().lastOutput() == nil)
     }
 
     @Test func annotationsSurviveResync() throws {

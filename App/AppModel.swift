@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Observation
 import MetricsKit
 import HealthAPI
@@ -18,6 +19,8 @@ final class AppModel {
 
     var phase: Phase = .loading
     var output: MetricsOutput?
+    /// Ya se ha calculado algo desde que se abrió la app. Antes, que no haya nada que enseñar no quiere decir que no haya datos.
+    private(set) var hasLoaded = false
     var settings = AppSettings()
     var profile = UserProfile()
     var connection = ConnectionState()
@@ -111,6 +114,11 @@ final class AppModel {
         return argument("-RecuperaScreen") ?? "today"
     }
 
+    /// La hora, salvo en la captura de una mañana sin la noche: allí son siempre las 8:10.
+    static var now: Date {
+        screenshotScreen == "waiting" ? Calendar.current.startOfDay(for: Date()).addingTimeInterval(8 * 3600 + 600) : Date()
+    }
+
     static var initialTab: AppTab {
         switch screenshotScreen {
         case "trends"?, "report"?: return .trends
@@ -159,6 +167,7 @@ final class AppModel {
             await loadDemo()
             return
         }
+        if settings.onboardingCompleted, !settings.demoMode { await showLastOutput() }
         phase = settings.onboardingCompleted ? .ready : .onboarding
         if settings.demoMode {
             await loadDemo()
@@ -167,7 +176,26 @@ final class AppModel {
         await recompute()
         startHealthKitDeliveryIfNeeded()
         if phase == .ready { await sync(.open) }
-        BackgroundSync.schedule(usualWakeMinutes: profile.usualWakeMinutes)
+        BackgroundSync.schedule(usualWakeMinutes: profile.usualWakeMinutes, waitingForNight: isWaitingForNight)
+    }
+
+    /// Lo último que se calculó, al instante: calcular con meses de datos tarda unos segundos.
+    private func showLastOutput() async {
+        if output == nil, let db {
+            let saved = await Task.detached(priority: .userInitiated) { try? db.lastOutput() }.value
+            if output == nil { output = saved }
+        }
+        rollDay()
+    }
+
+    /// Si ya es otro día, lo de ayer deja de ser «Hoy» sin esperar a que se recalcule.
+    private func rollDay() {
+        guard let out = output, !settings.demoMode else { return }
+        let rolled = out.rolled(to: Date(), utcOffsetSeconds: TimeZone.current.secondsFromGMT())
+        guard rolled.current?.id != out.current?.id else { return }
+        output = rolled
+        selectedDate = nil
+        dataVersion += 1
     }
 
     func reloadState() {
@@ -183,6 +211,7 @@ final class AppModel {
     /// En segundo plano (`awaitReports`) espera también a los informes de la IA antes de dar la tarea por terminada.
     func sync(_ requested: SyncReason, awaitReports: Bool = false) async {
         guard let syncEngine, !settings.demoMode, !wiping else { return }
+        rollDay()
         // Si la primera importación no llegó a terminar (un error, la app cerrada a medias…), se retoma al volver a la app.
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
         let reason = resume ? SyncReason.backfill : requested
@@ -211,6 +240,8 @@ final class AppModel {
         if let snapshot = report.snapshot { SharedSnapshot.write(snapshot) }
         scheduleBedtimeReminder()
         loadReports()
+        // En segundo plano no hay pantalla que mande lo nuevo al Watch (RecuperaApp).
+        if UIApplication.shared.applicationState != .active { WatchLink.shared.push(model: self) }
         if awaitReports {
             await generateReportsIfNeeded()
         } else {
@@ -309,6 +340,7 @@ final class AppModel {
             dataVersion += 1
             loadReports()
         }
+        hasLoaded = true
     }
 
     // MARK: Conexiones
@@ -402,8 +434,22 @@ final class AppModel {
 
     func loadDemo() async {
         let offset = TimeZone.current.secondsFromGMT()
+        let now = Self.now
+        let waiting = Self.screenshotScreen == "waiting"
+        if waiting {
+            // Captura de una mañana sin la noche: la pulsera no envía nada desde anoche.
+            connection.googleStatus = .active
+            connection.deviceLastSyncAt = Calendar.current.startOfDay(for: now).addingTimeInterval(-50 * 60)
+        }
         let result = await Task.detached(priority: .userInitiated) { () -> (MetricsInput, MetricsOutput) in
-            let input = SyntheticData.generate(days: 90, endingAt: Date(), utcOffsetSeconds: offset)
+            var input = SyntheticData.generate(days: 90, endingAt: now, utcOffsetSeconds: offset)
+            if waiting {
+                let from = now.addingTimeInterval(-8 * 3600)
+                input.sleepSessions.removeAll { $0.end > from }
+                input.vitals.removeAll { $0.date == LocalDate(now, utcOffsetSeconds: offset) }
+                input.hrFitbit.removeAll { $0.minute > from.minuteEpoch }
+                input.fitbitMinutes.removeAll { $0.minute > from.minuteEpoch }
+            }
             return (input, MetricsEngine.run(input))
         }.value
         // Si mientras tanto has salido de la demostración, sus datos no pueden acabar entre los tuyos.
@@ -414,6 +460,7 @@ final class AppModel {
         output = result.1
         weeklyPlan = WeeklyPlan(goals: WeeklyPlan.goals(for: .fitness), template: .fitness, createdAt: Date())
         loadDemoReports()
+        hasLoaded = true
         dataVersion += 1
     }
 
@@ -436,6 +483,11 @@ final class AppModel {
         }
         guard let db else { return nil }
         return try? db.dayExtras(on: date)
+    }
+
+    /// Falta la noche de hoy (o sus vitales) y puede llegar en cualquier momento.
+    var isWaitingForNight: Bool {
+        connection.googleStatus == .active && output?.current?.isWaitingForNight(now: Self.now) == true
     }
 
     var isShowingToday: Bool { selectedDate == nil || selectedDate == output?.current?.date }

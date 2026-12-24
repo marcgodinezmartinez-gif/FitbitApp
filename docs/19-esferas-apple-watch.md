@@ -69,6 +69,8 @@ Leen lo último que mandó el iPhone (App Group del reloj).
 3. Si hay una complicación de Recupera en la esfera y han cambiado los datos (no solo la hora de envío), además se despierta al reloj para actualizarla, dentro del cupo diario de watchOS.
 4. El reloj lo guarda en su App Group (lo leen la app y las complicaciones) y pone encima lo que mide él: pulso, pasos, anillos, batería, rumbo y el tiempo.
 5. Si llega un diseño que esta versión no entiende (una plantilla o un dato más nuevos), se salta o vuelve a lo de fábrica sin perder los demás.
+6. **Nada de ayer pasa por hoy:** las cifras llevan su día y a las 04:00 del siguiente dejan de enseñarse («—») hasta que el iPhone manda las nuevas. El plan va por fecha, con dos semanas por delante: a medianoche cambia solo a la sesión que toca, aunque ese día no abras la app. Sin plan, el dato dice «Sin plan», no «Descanso».
+7. Cuando el iPhone manda algo con la app del reloj cerrada, watchOS la despierta un momento para guardarlo y recargar las complicaciones.
 
 ## 6. En el reloj
 
@@ -81,18 +83,20 @@ Leen lo último que mandó el iPhone (App Group del reloj).
 
 - **Salud (en el reloj):** solo lectura, y solo si alguna esfera enseña el pulso, los pasos o los anillos. Nada sale del reloj.
 - **Ubicación (en el reloj):** solo si alguna esfera enseña el tiempo o la brújula. Se pide en el momento y no se guarda. A Open-Meteo solo van la latitud y la longitud redondeadas a tres decimales (unos 100 m), sin clave ni identificador.
-- **El iPhone:** manda al reloj las cifras del día (recuperación, carga, sueño, variabilidad, reposo, hora de acostarte, entreno de hoy y carrera), nada más.
+- **El iPhone:** manda al reloj las cifras del día (recuperación, carga, sueño, variabilidad, reposo, hora de acostarte, las sesiones de tu plan de las próximas dos semanas y tu carrera), nada más.
 - **«Borrar todos los datos»** en el iPhone también deja al reloj sin esas cifras y quita los entrenos que Recupera haya programado en él.
 
 ## 8. Pruebas
 
-`FaceKitTests` (16 pruebas):
+`FaceKitTests` (20 pruebas):
 
 - plantillas válidas de fábrica;
 - normalización de lo que no cabe;
 - lectura tolerante de diseños más nuevos;
 - ida y vuelta del JSON (sin los datos del reloj);
 - textos en español;
+- cifras que caducan a las 04:00, el plan por fecha y los cambios de las complicaciones a medianoche;
+- datos guardados por versiones anteriores;
 - hora de 12 y 24 horas y agujas;
 - geometría del bisel en el borde de una pantalla de 45 mm;
 - rumbos y el tiempo de Open-Meteo.

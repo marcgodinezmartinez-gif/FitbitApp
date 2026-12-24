@@ -74,13 +74,16 @@ final class WatchLink: NSObject, WCSessionDelegate {
     }
 
     /// Lo que enseñan las esferas y calcula el iPhone: recuperación, carga, sueño, variabilidad, reposo, hora de
-    /// acostarte, el entreno de hoy y tu carrera objetivo.
+    /// acostarte, lo que toca cada día según tu plan y tu carrera objetivo.
     static func faceData(model: AppModel) -> FaceData {
         var d = FaceData(updatedAt: Date())
+        var waiting = false
         if let cur = model.output?.current {
+            waiting = cur.isWaitingForNight(now: Date())
+            d.day = cur.date.isoString
             d.recovery = cur.recovery.score
             d.recoveryZone = cur.recovery.zone?.rawValue
-            d.strain = cur.strain.strain
+            d.strain = cur.shownStrain
             d.strainTargetLow = cur.target?.low
             d.strainTargetHigh = cur.target?.high
             d.sleepPerformance = cur.sleep.map { Int($0.performance.rounded()) }
@@ -88,18 +91,25 @@ final class WatchLink: NSObject, WCSessionDelegate {
             d.hrv = cur.night?.lnRmssd.map { exp($0) }
             d.restingHR = cur.night?.restingHR
         }
-        if let bed = model.tonightBedtimeMinutes { d.bedtime = Format.clock(minutes: bed) }
+        if !waiting, let bed = model.tonightBedtimeMinutes { d.bedtime = Format.clock(minutes: bed) }
         // El plan y la carrera: los de la pestaña Correr si ya se han cargado; si no, los guardados.
         let runs = model.runs
         let plan = runs.plan ?? model.db.flatMap { try? $0.readState(RunsModel.planKey, default: RunsModel.PlanState()) }?.plan
         let goal = (runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race)?.inCurrentZone
-        if let plan, let session = plan.mainSession(on: runs.today) {
-            var done = false
-            if case .done = runs.status(of: session, runs: runs.runDays(model: model)) { done = true }
-            let w = session.workout
-            d.workout = FaceWorkout(title: w.title,
-                                    detail: RunFormat.distance(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60),
-                                    symbol: w.kind.symbol, done: done)
+        // Dos semanas de plan: si un día no abres la app, el reloj sabe igualmente lo que toca.
+        let today = runs.today
+        if let plan, let last = plan.sessions.map(\.date).max(), last >= today {
+            let days = runs.runDays(model: model)
+            d.plan = (0..<14).map { k in
+                let date = today.adding(days: k)
+                guard let session = plan.mainSession(on: date) else { return FacePlanDay(date: date.isoString) }
+                var done = false
+                if k == 0, case .done = runs.status(of: session, runs: days) { done = true }
+                let w = session.workout
+                return FacePlanDay(date: date.isoString, workout: FaceWorkout(
+                    title: w.title, detail: RunFormat.distance(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60),
+                    symbol: w.kind.symbol, done: done))
+            }
         }
         if let goal, goal.date > Date().addingTimeInterval(-86_400) {
             d.race = FaceRace(name: goal.name, date: goal.date, distanceText: RunFormat.distance(goal.distanceM))

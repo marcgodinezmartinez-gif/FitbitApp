@@ -411,8 +411,9 @@ final class RunsModel {
     @MainActor
     func adjustments(model: AppModel) -> [PlanAdjustment] {
         guard let plan, let cycle = model.output?.current else { return [] }
-        // Hasta que no llegan los datos de esta noche no se sabe cómo has recuperado ni si ayer corriste.
-        let fresh = cycle.date == today
+        // Hasta que no llegan los datos de esta noche no se sabe cómo has recuperado ni si ayer corriste. Si a la una no han llegado, el
+        // plan sigue sin ellos.
+        let fresh = cycle.date == today && !cycle.isWaitingForNight(now: Date())
         return PlanAdapter.proposals(plan: plan, runs: runDays(model: model), today: today, recovery: fresh ? cycle.recovery.score : nil,
                                      zone: fresh ? cycle.recovery.zone : nil, vdot: context.vdot,
                                      weekdayName: { Format.weekdayName($0) })

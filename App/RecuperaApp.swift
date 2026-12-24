@@ -40,7 +40,12 @@ struct RecuperaApp: App {
             if phase == .active, model.phase == .ready {
                 Task { await model.sync(.open) }
             }
-            if phase == .background { model.pauseHistoryImport() }
+            if phase == .background {
+                model.pauseHistoryImport()
+                if model.phase == .ready {
+                    BackgroundSync.schedule(usualWakeMinutes: model.profile.usualWakeMinutes, waitingForNight: model.isWaitingForNight)
+                }
+            }
         }
     }
 

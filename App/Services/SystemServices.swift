@@ -23,24 +23,29 @@ enum BackgroundSync {
 
     private static func run(_ task: BGTask, reason: SyncReason, model: AppModel) {
         let work = Task { @MainActor in
+            // iOS puede abrir la app solo para esto, sin pantalla: hay que leer antes los ajustes. Y la siguiente se deja programada ya, por si
+            // corta esta a medias.
+            if model.phase == .loading { model.reloadState() }
+            schedule(usualWakeMinutes: model.profile.usualWakeMinutes)
             await model.sync(reason, awaitReports: true)
             // Por la noche (cargando y con Wi-Fi) avanza también el historial completo.
             if reason == .nightly { await model.importHistoryInBackground(budget: 8 * 60) }
-            schedule(usualWakeMinutes: model.profile.usualWakeMinutes)
+            schedule(usualWakeMinutes: model.profile.usualWakeMinutes, waitingForNight: model.isWaitingForNight)
             task.setTaskCompleted(success: true)
         }
         task.expirationHandler = { work.cancel() }
     }
 
-    /// Programa el refresco 20 min después de la hora habitual de despertar y la revisión de las 3:00.
-    static func schedule(usualWakeMinutes: Int, now: Date = Date()) {
+    /// Programa el refresco 20 min después de la hora habitual de despertar y la revisión de las 3:00. Si falta la noche, el refresco es
+    /// dentro de media hora: así llega sola aunque no abras la app (iOS decide el momento exacto).
+    static func schedule(usualWakeMinutes: Int, waitingForNight: Bool = false, now: Date = Date()) {
         let calendar = Calendar.current
         func next(minutes: Int) -> Date {
             let today = calendar.startOfDay(for: now).addingTimeInterval(TimeInterval(minutes * 60))
             return today > now ? today : today.addingTimeInterval(86_400)
         }
         let refresh = BGAppRefreshTaskRequest(identifier: refreshID)
-        refresh.earliestBeginDate = next(minutes: usualWakeMinutes + 20)
+        refresh.earliestBeginDate = waitingForNight ? now.addingTimeInterval(30 * 60) : next(minutes: usualWakeMinutes + 20)
         try? BGTaskScheduler.shared.submit(refresh)
 
         let nightly = BGProcessingTaskRequest(identifier: nightlyID)

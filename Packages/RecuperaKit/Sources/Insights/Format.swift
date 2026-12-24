@@ -68,6 +68,16 @@ public enum Format {
         ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][max(0, min(11, m - 1))]
     }
 
+    /// De cuándo es un dato, visto desde `today`: «de ayer», «del lunes», «del 3 de diciembre».
+    public static func when(_ d: LocalDate, today: LocalDate) -> String {
+        switch today.days(since: d) {
+        case 0: return "de hoy"
+        case 1: return "de ayer"
+        case 2...6: return "del \(weekdayName(d))"
+        default: return "del \(d.day) de \(monthName(d.month))"
+        }
+    }
+
     public static func longDate(_ d: LocalDate) -> String {
         "\(weekdayName(d).capitalized) \(d.day) de \(monthName(d.month))"
     }

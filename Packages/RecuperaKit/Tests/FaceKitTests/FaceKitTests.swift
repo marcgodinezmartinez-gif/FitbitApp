@@ -63,7 +63,7 @@ import Testing
         let payload = WatchPayload(library: lib, data: data, sentAt: Date(timeIntervalSince1970: 1_790_000_100))
         let back = try #require(WatchPayload.decode(try payload.encoded()))
         #expect(back.library == lib && back.version == WatchPayload.currentVersion)
-        #expect(back.data.recovery == 72 && back.data.workout == data.workout && back.data.race == data.race)
+        #expect(back.data.recovery == 72 && back.data.plan == data.plan && back.data.day == data.day && back.data.race == data.race)
         #expect(back.data.heartRate == nil && back.data.steps == nil && back.data.weather == nil)
         // En el reloj, lo medido allí va encima de lo del iPhone.
         let merged = back.data.merged(withWatch: FaceData(heartRate: 88, steps: 120))
@@ -131,9 +131,71 @@ import Testing
         for c in FaceComplication.allCases where c != .none && c != .date {
             let v = FaceValues.value(c, empty, now: now, calendar: calendar)
             #expect(v != nil, "\(c)")
-            if c == .workout { #expect(v?.text == "Descanso") } else { #expect(v?.text == FaceValues.missing, "\(c)") }
+            #expect(v?.text == FaceValues.missing, "\(c)")
             #expect(v?.unit == nil, "\(c)")
         }
+    }
+
+    /// Por la mañana, hasta que el iPhone manda la noche, el reloj no enseña lo de ayer como si fuera de hoy.
+    @Test func yesterdayIsNotToday() throws {
+        var d = FaceData.demo(now: now, calendar: calendar)
+        #expect(d.day == "2026-09-30")
+        let limit = try #require(d.expires(calendar: calendar))
+        #expect(limit == ISO8601DateFormatter().date(from: "2026-10-01T02:00:00Z")!)   // las 04:00 en Madrid
+        #expect(d.current(at: limit.addingTimeInterval(-60), calendar: calendar) == d)
+        let morning = d.current(at: limit, calendar: calendar)
+        #expect(morning.recovery == nil && morning.recoveryZone == nil && morning.strain == nil && morning.strainTargetLow == nil)
+        #expect(morning.sleepPerformance == nil && morning.sleepMinutes == nil && morning.hrv == nil && morning.restingHR == nil && morning.bedtime == nil)
+        // Lo que no es de ayer sigue: la carrera, el plan y lo que mide el reloj.
+        #expect(morning.race == d.race && morning.plan == d.plan && morning.steps == d.steps && morning.weather == d.weather)
+        #expect(FaceValues.value(.recovery, morning, now: limit, calendar: calendar)?.text == FaceValues.missing)
+        // Datos guardados por la versión anterior, sin el día: cuentan desde que se mandaron.
+        d.day = nil
+        #expect(d.expires(calendar: calendar) == limit)
+        d.updatedAt = ISO8601DateFormatter().date(from: "2026-09-30T00:30:00Z")!   // las 02:30: aún es el día 29
+        #expect(d.expires(calendar: calendar) == ISO8601DateFormatter().date(from: "2026-09-30T02:00:00Z")!)
+        #expect(FaceData().expires(calendar: calendar) == nil)
+    }
+
+    @Test func complicationsChangeAtMidnightAndAtFour() {
+        let d = FaceData.demo(now: now, calendar: calendar)
+        let iso = ISO8601DateFormatter()
+        #expect(d.changes(after: now, calendar: calendar).map { iso.string(from: $0) }
+            == ["2026-09-30T22:00:00Z", "2026-10-01T02:00:00Z", "2026-10-01T22:00:00Z"])
+        // Pasadas las 04:00 ya solo quedan las medianoches.
+        let later = d.expires(calendar: calendar)!
+        #expect(d.changes(after: later, calendar: calendar).map { iso.string(from: $0) } == ["2026-10-01T22:00:00Z", "2026-10-02T22:00:00Z"])
+    }
+
+    /// La sesión del plan va por fecha: a medianoche cambia sola.
+    @Test func planGoesByDate() {
+        func value(_ d: FaceData, _ date: Date) -> FaceValue? { FaceValues.value(.workout, d, now: date, calendar: calendar) }
+        var d = FaceData.demo(now: now, calendar: calendar)
+        d.plan = [FacePlanDay(date: "2026-09-30", workout: FaceWorkout(title: "Series", done: true)),
+                  FacePlanDay(date: "2026-10-01"),
+                  FacePlanDay(date: "2026-10-02", workout: FaceWorkout(title: "Tirada larga", detail: "16 km"))]
+        #expect(value(d, now)?.title == "HECHO" && value(d, now)?.text == "Series")
+        let tomorrow = now.addingTimeInterval(86_400)
+        #expect(value(d, tomorrow)?.text == "Descanso" && value(d, tomorrow)?.detail == "Mañana: Tirada larga")
+        #expect(value(d, now.addingTimeInterval(2 * 86_400))?.text == "Tirada larga")
+        // El plan que llegó no alcanza ese día, o no hay plan: no es un descanso.
+        #expect(value(d, now.addingTimeInterval(3 * 86_400))?.text == FaceValues.missing)
+        d.plan = nil
+        #expect(value(d, now)?.text == "Sin plan")
+    }
+
+    /// El reloj puede abrir con lo que guardó la versión anterior de la app.
+    @Test func oldPayloadsStillOpen() throws {
+        let payload = WatchPayload(library: .starter(now: now), data: .demo(now: now, calendar: calendar), sentAt: now)
+        var json = try #require(try JSONSerialization.jsonObject(with: payload.encoded()) as? [String: Any])
+        var data = try #require(json["data"] as? [String: Any])
+        #expect(data.removeValue(forKey: "day") != nil && data.removeValue(forKey: "plan") != nil)
+        data["workout"] = ["title": "Series", "done": false]
+        json["data"] = data
+        let old = try #require(WatchPayload.decode(try JSONSerialization.data(withJSONObject: json)))
+        #expect(old.data.recovery == 72 && old.data.plan == nil && old.data.day == nil && old.library == payload.library)
+        // Hasta que el iPhone mande el plan nuevo no se dice que no tengas.
+        #expect(FaceValues.value(.workout, old.data, now: now, calendar: calendar)?.text == FaceValues.missing)
     }
 
     @Test func raceDayAndAfter() {

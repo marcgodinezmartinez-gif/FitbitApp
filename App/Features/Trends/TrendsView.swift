@@ -77,6 +77,8 @@ struct TrendsView: View {
                     WeeklyReportCard(output: output, today: last)
                         .id("weekly")
                     HabitImpactCard(impacts: output.habitImpacts)
+                } else if !model.hasLoaded {
+                    PreparingCard()
                 } else {
                     ContentUnavailableView("Sin datos todavía", systemImage: "chart.xyaxis.line",
                                            description: Text("Las tendencias aparecen cuando haya varias noches sincronizadas."))

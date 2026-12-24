@@ -100,11 +100,21 @@ public enum FaceValues {
             return FaceValue(title: d.heading.map { cardinal($0) } ?? "N", text: d.heading.map { "\(Int($0.rounded()) % 360)°" } ?? missing,
                              fraction: d.heading.map { $0.truncatingRemainder(dividingBy: 360) / 360 }, tint: .accent, symbol: "location.north.fill")
         case .workout:
-            guard let w = d.workout else {
-                return FaceValue(title: "HOY", text: "Descanso", detail: "Nada en el plan", tint: .primary, symbol: "leaf.fill")
+            switch d.planned(on: now, calendar: calendar) {
+            case .session(let w):
+                return FaceValue(title: w.done ? "HECHO" : "HOY", text: w.title, detail: w.detail, tint: w.done ? .recoveryHigh : .accent,
+                                 symbol: w.done ? "checkmark.circle.fill" : (w.symbol ?? "figure.run"))
+            case .rest:
+                var detail: String?
+                if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), case .session(let next) = d.planned(on: tomorrow, calendar: calendar) {
+                    detail = "Mañana: \(next.title)"
+                }
+                return FaceValue(title: "HOY", text: "Descanso", detail: detail, tint: .primary, symbol: "leaf.fill")
+            case .noPlan:
+                return FaceValue(title: "HOY", text: "Sin plan", detail: "Créalo en Correr", tint: .primary, symbol: "figure.run")
+            case .unknown:
+                return FaceValue(title: "HOY", text: missing, detail: "Abre Recupera en el iPhone", tint: .primary, symbol: "iphone")
             }
-            return FaceValue(title: w.done ? "HECHO" : "HOY", text: w.title, detail: w.detail, tint: w.done ? .recoveryHigh : .accent,
-                             symbol: w.done ? "checkmark.circle.fill" : (w.symbol ?? "figure.run"))
         case .race:
             guard let race = d.race else { return FaceValue(title: "CARRERA", text: missing, tint: .accent, symbol: "flag.checkered") }
             let days = daysUntil(race.date, from: now, calendar: calendar)

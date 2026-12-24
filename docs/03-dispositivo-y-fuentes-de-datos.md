@@ -99,7 +99,7 @@ Reseñas: [DC Rainmaker, Fitbit Air vs WHOOP](https://www.dcrainmaker.com/2026/0
 | Falta | Efecto |
 |---|---|
 | HRV de la noche | Sin recuperación ese día («Datos insuficientes»); sueño y carga siguen funcionando |
-| Sesión de sueño | Sin sueño ni recuperación; ciclo de reserva 04:00–04:00 |
+| Sesión de sueño | Sin sueño ni recuperación; ciclo de reserva 04:00–04:00 (el de hoy, desde las 04:00 hasta que llega la noche: ALG-CIC-01) |
 | FR, SpO₂ o temperatura | Recuperación calculada sin ese componente y con confianza reducida |
 | FC intradía de un periodo | Carga y estrés parciales con confianza baja; se indica el hueco |
 | Ámbito `.sleep.readonly` denegado | Sin sueño ni recuperación: la app lo explica y ofrece conceder el permiso |

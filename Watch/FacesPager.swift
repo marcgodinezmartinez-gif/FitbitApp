@@ -83,7 +83,7 @@ enum WatchScreenshot {
     }
 
     static var date: Date { ISO8601DateFormatter().date(from: "2026-09-30T08:09:30Z") ?? Date() }
-    static var data: FaceData { .demo(now: date) }
+    static var data: FaceData { .demo(now: date, calendar: calendar) }
 
     static var designs: [FaceDesign] {
         let all = FaceLibrary.starter(now: date).designs

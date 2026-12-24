@@ -103,13 +103,13 @@ Consecuencia de usar `google-wearables`: una actividad que registres **a mano** 
 |---|---|---|
 | **Al abrir la app o volver a ella** (RF-SYN-09) | Consulta incremental con **ancla** por tipo (`HKAnchoredObjectQuery`: nuevos y borrados desde la última vez), en local, ≤ 1 s | Últimas 48 h y huecos (doc. 10 §6), ≤ 3 s si los datos ya están en Google |
 | **Al terminar una carrera** (RF-SYN-11) | Entrega en segundo plano (`HKObserverQuery` de entrenamientos + `enableBackgroundDelivery`): la app se despierta, importa, fusiona y avisa (NOT-12) | — |
-| Mañana | — | `BGAppRefreshTask` de sueño y recuperación |
+| Mañana | — | `BGAppRefreshTask` de sueño y recuperación; si la noche no ha llegado, otra vez cada media hora hasta la una |
 | Noche (cargando) | Revisión de 30 días: borrados que se hubieran perdido y rutas añadidas después | Revisión de 7 días |
 | Primera conexión | 180 días de entrenamientos con sus muestras | 180 días por fases (RF-SYN-01) |
 
 Detalles que condicionan el diseño (documentación de HealthKit):
 
-- **Orden al abrir**: primero Salud (local) y se pinta; Google en paralelo; al llegar, se rehace la fusión de las ventanas afectadas y la pantalla se actualiza con una animación suave. Google, como mucho una vez por minuto (RF-SYN-03); Salud, siempre (es barato).
+- **Orden al abrir**: primero Salud (local) y se pinta; Google en paralelo; al llegar, se rehace la fusión de las ventanas afectadas y la pantalla se actualiza con una animación suave. Google, como mucho una vez por minuto, o cada 10 s si lo pides tú o falta la noche (RF-SYN-03); Salud, siempre (es barato).
 - Las **anclas** se guardan en la BD (`hk_anchors`). Los avisos de borrado son temporales («el sistema puede eliminarlos en cualquier momento»), de ahí la revisión nocturna.
 - Una **ruta** puede añadirse o sustituirse después de guardar el entrenamiento: también se sigue con una consulta con ancla.
 - **iPhone bloqueado**: los datos de Salud están protegidos (`errorDatabaseInaccessible`) y una lectura en segundo plano puede fallar. Se reintenta al desbloquear o al abrir, sin mostrar errores.

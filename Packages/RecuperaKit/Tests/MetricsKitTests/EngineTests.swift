@@ -73,3 +73,149 @@ import Testing
         #expect(out.cycles.last?.isOpen == true)
     }
 }
+
+/// Por la mañana, hasta que llega la noche, lo de ayer no puede pasar por lo de hoy.
+@Suite struct MorningTests {
+    /// Noche de 23:00 a 07:00 que acaba el día `day` de septiembre, en hora local (UTC+2).
+    func night(_ day: Int, wake: String = "07:00", offset: Int = 7200) -> SleepSession {
+        let end = utc("2026-09-\(String(format: "%02d", day))T\(wake)").addingTimeInterval(-Double(offset))
+        return SleepSession(id: "n\(day)", start: end.addingTimeInterval(-8 * 3600), end: end, utcOffsetSeconds: offset, isMainFromSource: true,
+                            stages: [SleepStageSegment(start: end.addingTimeInterval(-8 * 3600), end: end, stage: .light)])
+    }
+
+    func cycles(_ sleeps: [SleepSession], at now: String, offset: Int = 7200) -> [Cycle] {
+        CycleBuilder.cycles(mainSleeps: sleeps, firstDay: LocalDate(year: 2026, month: 9, day: 20), now: utc(now), utcOffsetSeconds: offset)
+    }
+
+    @Test func yesterdayClosesAtFour() throws {
+        let sleeps = [night(28), night(29)]
+        // Las 03:59 del 30: sigue siendo el día 29.
+        let before = cycles(sleeps, at: "2026-09-30T01:59")
+        #expect(before.count == 2 && before[1].end == nil && before[1].date == LocalDate(year: 2026, month: 9, day: 29))
+        // Las 04:00: el 29 se cierra y empieza el 30, sin noche todavía.
+        let after = cycles(sleeps, at: "2026-09-30T02:00")
+        #expect(after.count == 3 && after[1].end == utc("2026-09-30T02:00") && after[1].sleepSessionID == "n29")
+        #expect(after[2].isFallback && after[2].end == nil && after[2].start == utc("2026-09-30T02:00"))
+        #expect(after[2].date == LocalDate(year: 2026, month: 9, day: 30))
+        // Llega la noche del 30: el 29 llega hasta que te despertaste y no queda rastro del día provisional.
+        let arrived = cycles(sleeps + [night(30)], at: "2026-09-30T06:00")
+        #expect(arrived.count == 3 && arrived[1].end == night(30).end && arrived[2].start == night(30).end && !arrived[2].isFallback)
+        #expect(arrived[2].date == LocalDate(year: 2026, month: 9, day: 30))
+    }
+
+    @Test func severalDaysWithoutTheBand() {
+        let out = cycles([night(26)], at: "2026-09-29T10:00")
+        #expect(out.map(\.date.day) == [26, 27, 28, 29])
+        #expect(out.map(\.isFallback) == [false, true, true, true])
+        for (a, b) in zip(out, out.dropFirst()) { #expect(a.end == b.start) }
+        #expect(out.last?.end == nil && out.dropLast().allSatisfy { $0.end != nil })
+        // Y si luego llega la del 29, los días de en medio siguen sin noche: el 28 dura hasta que te despiertas, sin un trozo de día más.
+        let later = cycles([night(26), night(29)], at: "2026-09-29T10:00")
+        #expect(later.map(\.date.day) == [26, 27, 28, 29] && later.map(\.isFallback) == [false, true, true, false])
+        for (a, b) in zip(later, later.dropFirst()) { #expect(a.end == b.start) }
+        #expect(later[2].end == night(29).end)
+        // Una sola noche sin la pulsera, y una noche en blanco que acaba a las 14:00 (31 h despierto): ni un día de más.
+        #expect(cycles([night(26), night(28)], at: "2026-09-28T10:00").map(\.date.day) == [26, 27, 28])
+        #expect(cycles([night(26), night(27, wake: "14:00")], at: "2026-09-27T15:00").map(\.date.day) == [26, 27])
+        // Si te despertaste ya por la tarde, ese día sí cuenta aparte.
+        #expect(cycles([night(26), night(28, wake: "17:00")], at: "2026-09-28T16:00").map(\.date.day) == [26, 27, 28, 28])
+    }
+
+    /// Te levantas a las 16:30: a las 04:00 han pasado menos de 12 h y el día sigue abierto hasta las del día siguiente.
+    @Test func lateWakeUp() {
+        let late = night(29, wake: "16:30")
+        #expect(cycles([late], at: "2026-09-30T02:30").count == 1)
+        #expect(cycles([late], at: "2026-10-01T01:59").count == 1)
+        #expect(cycles([late], at: "2026-10-01T02:00").count == 2)
+    }
+
+    /// Has volado a Nueva York: el día se cierra a las 04:00 de allí.
+    @Test func travelling() {
+        let ny = -4 * 3600
+        #expect(cycles([night(29)], at: "2026-09-30T07:59", offset: ny).count == 1)
+        let after = cycles([night(29)], at: "2026-09-30T08:00", offset: ny)
+        #expect(after.count == 2 && after[1].date == LocalDate(year: 2026, month: 9, day: 30) && after[1].utcOffsetSeconds == ny)
+    }
+
+    /// El motor de principio a fin: sin la noche de hoy, hoy no tiene cifras y ayer queda cerrado con las suyas.
+    @Test func engineWaitsForTheNight() throws {
+        let now = utc("2026-09-29T06:10")   // las 08:10 en UTC+2
+        var input = SyntheticData.generate(days: 40, endingAt: now)
+        let whole = MetricsEngine.run(input)
+        #expect(whole.current?.missingNight == nil && whole.current?.recovery.score != nil)
+        let today = LocalDate(year: 2026, month: 9, day: 29)
+        input.sleepSessions.removeAll { $0.wakeDate == today }
+        input.vitals.removeAll { $0.date == today }
+        input.hrFitbit.removeAll { $0.minute > utc("2026-09-28T22:00").minuteEpoch }
+        input.fitbitMinutes.removeAll { $0.minute > utc("2026-09-28T22:00").minuteEpoch }
+        let out = MetricsEngine.run(input)
+        let cur = try #require(out.current)
+        #expect(cur.cycle.date == today && cur.cycle.isFallback && cur.isOpen)
+        #expect(cur.missingNight == .all && cur.recovery.score == nil && cur.sleep == nil && cur.shownStrain == nil && cur.target == nil)
+        #expect(cur.isWaitingForNight(now: now) && !cur.isWaitingForNight(now: utc("2026-09-29T11:00")))   // hasta las 13:00
+        let yesterday = try #require(out.cycle(on: today.adding(days: -1)))
+        #expect(!yesterday.isOpen && yesterday.recovery.score != nil && yesterday.missingNight == nil)
+        #expect(yesterday.recovery == whole.cycle(on: today.adding(days: -1))?.recovery)
+        // Llega el sueño antes que los vitales: se esperan 3 h desde que te despiertas.
+        var partial = SyntheticData.generate(days: 40, endingAt: now)
+        partial.vitals.removeAll { $0.date == today }
+        let half = try #require(MetricsEngine.run(partial).current)
+        #expect(half.missingNight == .vitals && half.sleep != nil && half.shownStrain != nil)
+        #expect(half.isWaitingForNight(now: half.cycle.start.addingTimeInterval(2.9 * 3600)))
+        #expect(!half.isWaitingForNight(now: half.cycle.start.addingTimeInterval(3 * 3600)))
+    }
+
+    /// Con la app dormida desde anoche: al abrirla, lo calculado se lleva al día de hoy igual que lo haría el motor.
+    @Test func rollingMatchesTheEngine() throws {
+        let night = utc("2026-09-28T21:30")   // las 23:30
+        let saved = MetricsEngine.run(SyntheticData.generate(days: 30, endingAt: night))
+        #expect(saved.rolled(to: utc("2026-09-29T01:59"), utcOffsetSeconds: 7200).cycles == saved.cycles)
+        let morning = utc("2026-09-29T05:40")
+        let rolled = saved.rolled(to: morning, utcOffsetSeconds: 7200)
+        var input = SyntheticData.generate(days: 30, endingAt: night)
+        input.now = morning
+        let engine = MetricsEngine.run(input)
+        #expect(rolled.cycles.map(\.cycle) == engine.cycles.map(\.cycle))
+        let cur = try #require(rolled.current)
+        #expect(cur.missingNight == .all && cur.isWaitingForNight(now: morning) && cur.shownStrain == nil)
+        #expect(cur.recovery.status == .insufficient(reason: "Aún no ha llegado tu noche"))
+        #expect(rolled.cycle(on: LocalDate(year: 2026, month: 9, day: 28))?.recovery == saved.current?.recovery)
+        // Tres días sin abrirla: los de en medio, cerrados y sin noche.
+        let away = saved.rolled(to: utc("2026-10-01T05:40"), utcOffsetSeconds: 7200)
+        #expect(away.cycles.suffix(4).map(\.cycle.date.day) == [28, 29, 30, 1])
+        #expect(away.cycles.suffix(4).map(\.isOpen) == [false, false, false, true])
+    }
+}
+
+@Suite struct WidgetSnapshotTests {
+    var madrid: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Madrid")!
+        return c
+    }
+
+    @Test func figuresAreOnlyForTheirDay() throws {
+        let s = WidgetSnapshot(date: "2026-09-29", updatedAt: utc("2026-09-29T20:00"), sleepPerformance: 92, recovery: 72, recoveryZone: "high",
+                               strain: 8.4, targetLow: 12, targetHigh: 15, recommendation: "Buen día para apretar.", bedtime: "23:10",
+                               showValuesOnLockScreen: true)
+        #expect(s.expires(calendar: madrid) == utc("2026-09-30T02:00"))
+        #expect(s.current(at: utc("2026-09-30T01:59"), calendar: madrid) == s)
+        let morning = s.current(at: utc("2026-09-30T02:00"), calendar: madrid)
+        #expect(morning.recovery == nil && morning.sleepPerformance == nil && morning.strain == nil && morning.bedtime == nil)
+        #expect(morning.recommendation.contains("Aún no ha llegado tu noche") && morning.showValuesOnLockScreen == true)
+        // Fin de mes, y sin fecha (antes de la primera noche) no caduca.
+        var end = s
+        end.date = "2026-12-31"
+        #expect(end.expires(calendar: madrid) == utc("2027-01-01T03:00"))
+        #expect(WidgetSnapshot.empty("x").expires(calendar: madrid) == nil)
+    }
+
+    /// Lo que guardó la versión anterior sigue valiendo.
+    @Test func oldSnapshotsStillOpen() throws {
+        let old = #"{"date":"2026-09-29","updatedAt":1790000000,"strain":8.4,"recommendation":"Hoy toca recuperar.","recovery":40}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let s = try decoder.decode(WidgetSnapshot.self, from: Data(old.utf8))
+        #expect(s.strain == 8.4 && s.recovery == 40 && s.sleepPerformance == nil)
+    }
+}
