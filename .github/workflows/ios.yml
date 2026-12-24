@@ -56,6 +56,13 @@ jobs:
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
           xcodebuild -version
 
+      - name: XcodeGen de la vez anterior (solo en Intel)
+        if: inputs.intel
+        uses: actions/cache@v4
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ runner.arch }}
+
       - name: XcodeGen y configuración
         env:
           APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
@@ -63,9 +70,8 @@ jobs:
           GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
           GOOGLE_REVERSED_CLIENT_ID: ${{ secrets.GOOGLE_REVERSED_CLIENT_ID }}
         run: |
-          brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
           ./scripts/write-secrets-xcconfig.sh
-          xcodegen generate
+          ./scripts/xcodegen.sh
 
       - uses: actions/cache@v4
         with:
@@ -158,14 +164,20 @@ jobs:
             echo "ok=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: XcodeGen de la vez anterior (solo en Intel)
+        if: inputs.intel
+        uses: actions/cache@v4
+        with:
+          path: ~/xcodegen
+          key: xcodegen-${{ runner.arch }}
+
       - name: Xcode, XcodeGen y configuración
         if: steps.check.outputs.ok == 'true'
         run: |
           latest=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
           if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
-          brew list xcodegen > /dev/null 2>&1 || brew install xcodegen
           ./scripts/write-secrets-xcconfig.sh
-          xcodegen generate
+          ./scripts/xcodegen.sh
           mkdir -p ~/private_keys
           key=~/private_keys/AuthKey_${ASC_KEY_ID}.p8
           if [ -n "$ASC_KEY_P8" ]; then
