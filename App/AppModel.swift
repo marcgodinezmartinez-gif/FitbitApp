@@ -77,6 +77,8 @@ final class AppModel {
     @ObservationIgnored private var historyCyclesVersion = -1
     /// Cuántas llamadas a `sync` están esperando.
     @ObservationIgnored private var syncsRunning = 0
+    /// Cuántas se han pedido: la última es la que dice si se sigue buscando tu noche.
+    @ObservationIgnored private var syncCalls = 0
     @ObservationIgnored private var lastHistoryRefresh = Date.distantPast
     /// Último intento fallido de cada informe (no se reintenta antes de 3 h) y si hay uno en curso.
     @ObservationIgnored private var reportFailures: [String: Date] = [:]
@@ -243,6 +245,8 @@ final class AppModel {
         let firstImport = reason == .backfill
         isSyncing = true
         syncsRunning += 1
+        syncCalls += 1
+        let call = syncCalls
         if !quietly { isLookingForNight = connection.googleStatus == .active }
         defer {
             // Si has vuelto a la app con la anterior a medias, la de ahora puede seguir buscando tu noche; y si la que acaba no es la primera
@@ -261,7 +265,7 @@ final class AppModel {
         }
         let started = wipes
         let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler) { [weak self] step in
-            await self?.applyStep(step, started: started)
+            await self?.applyStep(step, call: call, started: started)
         }
         // Si mientras tanto has borrado tus datos, no pueden volver.
         guard started == wipes else { return }
@@ -288,12 +292,13 @@ final class AppModel {
     }
 
     /// Lo que se puede enseñar sin esperar a que termine la sincronización: tu noche en cuanto llega, o un entreno del reloj.
-    private func applyStep(_ step: SyncStep, started: Int) {
+    private func applyStep(_ step: SyncStep, call: Int, started: Int) {
         guard started == wipes, !settings.demoMode else { return }
         if step.nightChecked {
             // Con la última vez que la pulsera envió datos, que es lo que cuenta la tarjeta si la noche no está.
             connection = (try? db?.connection()) ?? connection
-            isLookingForNight = false
+            // Si mientras tanto has vuelto a la app, se va a preguntar otra vez: aún no se puede decir que no ha llegado.
+            if call == syncCalls { isLookingForNight = false }
         }
         if let out = step.output { show(out, notifications: step.notifications, snapshot: step.snapshot) }
     }

@@ -365,7 +365,7 @@ public actor SyncEngine {
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "google_health", kind: reason.rawValue, status: "ok", records: records,
                                      error: googleWarnings.isEmpty ? nil : googleWarnings.joined(separator: "; ")))
             return SourceResult(ok: true, records: records, error: nil, skipped: false)
-        } catch let e as HealthAPIError {
+        } catch let e as HealthAPIError where !Task.isCancelled {
             try? db.updateConnection {
                 if e == .reauthorizationRequired { $0.googleStatus = .needsReauth }
                 $0.lastError = e.errorDescription

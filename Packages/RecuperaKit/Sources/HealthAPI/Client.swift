@@ -144,7 +144,7 @@ public actor GoogleHealthClient {
         // `+` en la query debe ir codificado para Google.
         comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         var attempt = 0
-        var refreshed = false
+        var refreshed = false, mustRefresh = false
         while true {
             // Si se ha cortado la sincronización, ni una petición más.
             try Task.checkCancellation()
@@ -156,13 +156,15 @@ public actor GoogleHealthClient {
                 req.httpBody = body
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             }
-            req.setValue("Bearer \(try await validAccessToken())", forHTTPHeaderField: "Authorization")
             let data: Data
             let resp: HTTPURLResponse
             do {
+                // Dentro de los reintentos: el permiso dura una hora, así que la primera petición de cada mañana es renovarlo.
+                req.setValue("Bearer \(try await validAccessToken(forceRefresh: mustRefresh))", forHTTPHeaderField: "Authorization")
+                mustRefresh = false
                 (data, resp) = try await transport.send(req)
             } catch {
-                if attempt < 4 { await backoff(attempt, retryAfter: nil); continue }
+                if attempt < 4, Self.mayWorkLater(error) { await backoff(attempt, retryAfter: nil); continue }
                 throw error
             }
             requestCount += 1
@@ -171,7 +173,7 @@ public actor GoogleHealthClient {
                 return data
             case 401 where !refreshed:
                 refreshed = true
-                _ = try await validAccessToken(forceRefresh: true)
+                mustRefresh = true
                 continue
             case 401:
                 throw HealthAPIError.reauthorizationRequired
@@ -186,6 +188,13 @@ public actor GoogleHealthClient {
                 throw HealthAPIError.http(status: resp.statusCode, message: Self.errorMessage(data))
             }
         }
+    }
+
+    /// Un corte de red o Google caído. Que falte el permiso o lo haya rechazado no se arregla insistiendo.
+    static func mayWorkLater(_ error: Error) -> Bool {
+        guard let e = error as? HealthAPIError else { return true }
+        if case .http(let status, _) = e { return status == 429 || status >= 500 }
+        return e.isNetwork
     }
 
     /// ≤ 4 peticiones por segundo (RNF-DIS-04).

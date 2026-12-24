@@ -21,6 +21,34 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
+/// Google falla así las primeras veces que se le pide renovar el permiso («cae»: sin red); con el permiso viejo contesta 401.
+struct RenewalTransport: HTTPTransport {
+    actor Log {
+        var items: [String] = []
+        var answers: [String]
+        init(_ answers: [String]) { self.answers = answers }
+        func next(_ what: String) -> String? {
+            items.append(what)
+            return what == "token" && !answers.isEmpty ? answers.removeFirst() : nil
+        }
+    }
+    let log: Log
+    init(_ answers: [String]) { log = Log(answers) }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let renewal = request.url!.path.hasSuffix("token")
+        let auth = request.value(forHTTPHeaderField: "Authorization") ?? ""
+        var status = auth == "Bearer old" ? 401 : 200
+        var body = renewal ? #"{"access_token":"new","expires_in":3600}"# : #"{"healthUserId":"u1"}"#
+        if let failure = await log.next(renewal ? "token" : auth) {
+            guard let code = Int(failure) else { throw HealthAPIError.network("La conexión de red se perdió.") }
+            status = code
+            body = code == 400 ? #"{"error":"invalid_grant"}"# : #"{"error":"server_error"}"#
+        }
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 /// Apunta si, al avisar a Google de que se retira el permiso, aquí aún valía.
 struct RevokeTransport: HTTPTransport {
     actor Log {
@@ -99,6 +127,27 @@ struct RevokeTransport: HTTPTransport {
         #expect(id.healthUserId == "u1")
         #expect(await store.load()?.accessToken == "new")
         #expect(await store.load()?.refreshToken == "rt")
+    }
+
+    /// Renovar el permiso es la primera petición de cada mañana: si se corta la red o Google falla un momento, se insiste. Si Google lo
+    /// ha retirado, no.
+    @Test(arguments: [(["cae"], true, 1), (["503", "cae", "cae"], true, 3), (["cae", "cae", "cae", "cae"], false, 4), (["400"], false, 1)]
+        as [([String], Bool, Int)]) func renewingThePermissionIsRetried(answers: [String], works: Bool, failures: Int) async throws {
+        let transport = RenewalTransport(answers)
+        let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt", expiresAt: .distantPast, scope: nil))
+        let client = GoogleHealthClient(config: config, transport: transport, tokens: store, sleep: { _ in })
+        let id = try? await client.identity()
+        #expect((id?.healthUserId == "u1") == works)
+        #expect(await transport.log.items == Array(repeating: "token", count: works ? failures + 1 : failures) + (works ? ["Bearer new"] : []))
+    }
+
+    /// Lo mismo cuando Google dice a medias que el permiso ya no vale.
+    @Test func renewingAfterA401IsRetriedToo() async throws {
+        let transport = RenewalTransport(["cae"])
+        let store = InMemoryTokenStore(TokenSet(accessToken: "old", refreshToken: "rt", expiresAt: .distantFuture, scope: nil))
+        let client = GoogleHealthClient(config: config, transport: transport, tokens: store, sleep: { _ in })
+        #expect(try await client.identity().healthUserId == "u1")
+        #expect(await transport.log.items == ["Bearer old", "token", "token", "Bearer new"])
     }
 
     /// Al desconectar, aquí deja de valer antes de avisar a Google, que con mala red puede tardar (y no más de 10 s).

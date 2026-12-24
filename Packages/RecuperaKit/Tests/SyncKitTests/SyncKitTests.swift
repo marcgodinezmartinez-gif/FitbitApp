@@ -364,11 +364,41 @@ final class OrderedTransport: HTTPTransport, @unchecked Sendable {
         lock.withLock { log.append(path) }
         if let stopAt, path.hasSuffix(stopAt), lock.withLock({ defer { stopped = true }; return !(stopOnce && stopped) }) {
             reached?.yield()
-            try? await Task.sleep(for: .seconds(20))
+            // Al cortarla acaba en un fallo de red, como con URLSession.
+            do { try await Task.sleep(for: .seconds(20)) } catch { throw HealthAPIError.network("cancelado") }
         }
         let status = statuses.first { path.hasSuffix($0.key) }?.value ?? 200
         let body = responses.first { path.hasSuffix($0.key) }?.value ?? "{}"
         return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
+/// Al renovar el permiso falla unas cuantas veces, luego se queda esperando hasta que la cortan y después va bien.
+actor StoppedRenewalTransport: HTTPTransport {
+    private var left: Int
+    private var stopped = false
+    let reached: AsyncStream<Void>.Continuation
+    let rest: OrderedTransport
+
+    init(failures: Int, reached: AsyncStream<Void>.Continuation, responses: [String: String]) {
+        left = failures
+        self.reached = reached
+        rest = OrderedTransport(responses)
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard request.url!.path.hasSuffix("token") else { return try await rest.send(request) }
+        if left > 0 {
+            left -= 1
+            throw HealthAPIError.network("La conexión de red se perdió.")
+        }
+        if !stopped {
+            stopped = true
+            reached.yield()
+            do { try await Task.sleep(for: .seconds(20)) } catch { throw HealthAPIError.network("cancelado") }
+        }
+        let body = #"{"access_token":"b","expires_in":3600}"#
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 
@@ -398,7 +428,7 @@ actor StepLog {
     ]
 
     /// Una mañana a las 8:10 con un mes de datos y sin la última noche.
-    func engine(_ transport: HTTPTransport, apple: AppleHealthProvider? = nil) throws -> (SyncEngine, AppDatabase) {
+    func engine(_ transport: HTTPTransport, apple: AppleHealthProvider? = nil, permission: Date = .distantFuture) throws -> (SyncEngine, AppDatabase) {
         let db = try AppDatabase.inMemory()
         var s = AppSettings()
         s.quietHoursStart = 0
@@ -411,7 +441,7 @@ actor StepLog {
         try db.mergeVitals(synthetic.vitals.filter { $0.date < today })
         try db.upsertHRMinutes(synthetic.hrFitbit.filter { $0.minute < Int(now.timeIntervalSince1970) - 9 * 3600 })
         try db.setSynced("google", until: lastSync)
-        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: permission, scope: nil))
         let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: tokens,
                                         sleep: { _ in })
         return (SyncEngine(db: db, google: google, apple: apple, now: { now }, utcOffset: { 7200 }), db)
@@ -493,6 +523,24 @@ actor StepLog {
         let again = await engine.sync(.open)
         #expect(!again.google.skipped && again.google.ok)
         #expect(try db.syncedUntil("google") == now)
+    }
+
+    /// Cortarla mientras renueva el permiso tampoco es un fallo, ni aunque fuera ya el último intento.
+    @Test(arguments: [0, 3]) func stoppingWhileRenewingThePermissionIsNotAFailure(failures: Int) async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = StoppedRenewalTransport(failures: failures, reached: signal, responses: Self.responses)
+        let (engine, db) = try engine(transport, permission: .distantPast)
+        let running = Task {
+            defer { signal.finish() }   // si acaba antes de llegar ahí, que falle y no se quede esperando
+            return await engine.sync(.open)
+        }
+        for await _ in reached { break }
+        await engine.stop()
+        let report = await running.value
+        #expect(report.google.cut && report.google.error == "Cortada antes de terminar")
+        #expect(try db.connection().lastError == nil && db.syncedUntil("google") == lastSync)
+        let again = await engine.sync(.open)
+        #expect(again.google.ok && !again.google.skipped && again.output?.current?.recovery.score != nil)
     }
 
     /// Un entreno nuevo del reloj se ve sin esperar a Google.
