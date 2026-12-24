@@ -20,7 +20,7 @@ public enum PlanPhase: String, Codable, Sendable {
         case .build: return "Umbral y series: subir el nivel."
         case .peak: return "Lo más específico para tu carrera."
         case .taper: return "Menos volumen, algo de ritmo: llegar fresco."
-        case .race: return "Poco y suave; el domingo, a disfrutar."
+        case .race: return "Poco y suave; el día de la carrera, a disfrutar."
         }
     }
 }
@@ -60,6 +60,9 @@ public struct PlanWeek: Codable, Sendable, Hashable, Identifiable {
     public var isCutback: Bool
     public var sessions: [PlannedSession]
     public var id: Int { index }
+
+    /// Los km que suman sus sesiones, con los cambios que hayas aceptado (`targetKm` es el objetivo con el que se hizo).
+    public var plannedKm: Double { sessions.reduce(0) { $0 + $1.workout.estimatedMeters } / 1000 }
 }
 
 /// Plan de entrenamiento hacia la carrera objetivo (doc. 18 §7), con entrenos estructurados y tus ritmos del VDOT.
@@ -248,10 +251,15 @@ public enum PlanBuilder {
                         ? WorkoutLibrary.strides(meters: easyKm * 1000, reps: 6, p)
                         : WorkoutLibrary.easy(meters: (isRaceWeek ? min(easyKm, 6) : easyKm) * 1000, p)
                 }
-                if isRaceWeek {
-                    // Semana de la carrera: nada en los dos días anteriores salvo un trote corto la víspera.
-                    let before = raceDay.days(since: date)
-                    if before == 1 { workout = WorkoutLibrary.recovery(minutes: 20, p) } else if before == 2 { workout = nil }
+                // Los días antes de la carrera, que si es en lunes o martes caen en la semana anterior: la víspera, un trote corto; dos
+                // días antes, nada; y en los cinco últimos no hay tirada larga, sino un rodaje.
+                let before = raceDay.days(since: date)
+                if before == 1 {
+                    workout = WorkoutLibrary.recovery(minutes: 20, p)
+                } else if before == 2 {
+                    workout = nil
+                } else if before <= 5, workout?.kind == .long {
+                    workout = WorkoutLibrary.easy(meters: min(easyKm, 8) * 1000, p)
                 }
                 if let workout { sessions.append(PlannedSession(date: date, workout: workout)) }
             }

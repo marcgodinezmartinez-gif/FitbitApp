@@ -63,6 +63,8 @@ public enum PlanAdapter {
     /// Propuestas para hoy, de la más urgente a la menos.
     public static func proposals(plan: TrainingPlan, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone?,
                                  vdot: Double?, weekdayName: (LocalDate) -> String = defaultWeekday) -> [PlanAdjustment] {
+        // El día de la carrera no se toca nada, tampoco los ritmos.
+        guard raceDay(plan) != today else { return [] }
         let p = paces(plan)
         return [
             zone.flatMap { todayProposal(plan: plan, p, runs: runs, today: today, recovery: recovery, zone: $0, weekdayName: weekdayName) },
@@ -74,7 +76,6 @@ public enum PlanAdapter {
     /// Hoy, según la recuperación. Como mucho un cambio al día para cada sesión: una vez aceptado, no se vuelve a recortar.
     static func todayProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone,
                               weekdayName: (LocalDate) -> String) -> PlanAdjustment? {
-        // El día de la carrera no se toca nada.
         guard let session = plan.mainSession(on: today), session.workout.kind != .race, session.adaptedOn != today,
               PlanBuilder.status(of: session, runs: runs, today: today) == .today else { return nil }
         let w = session.workout

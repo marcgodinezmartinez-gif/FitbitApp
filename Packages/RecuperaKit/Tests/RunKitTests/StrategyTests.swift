@@ -47,6 +47,15 @@ import Testing
         #expect(RaceTime.parse("4", meters: 42_195) == 14_400)
         #expect(RaceTime.parse(" 3:29:59 ", meters: 42_195) == 12_599)
         for wrong in ["", "hola", "1:", "1:2:3:4", "0:10", "-45", "5:00:00"] { #expect(RaceTime.parse(wrong, meters: 10_000) == nil, "\(wrong)") }
+        // Con punto o coma son horas y minutos, no hora y pico; también con letras y comillas.
+        for same in ["1.45", "1,45", "1h45", "1 h 45 min", "1h45'", "1:45:00", "1.45.00", "105", "105 min"] {
+            #expect(RaceTime.parse(same, meters: 21_097.5) == 6300, "\(same)")
+        }
+        #expect(RaceTime.parse("3.30", meters: 42_195) == 12_600 && RaceTime.parse("3h", meters: 42_195) == 10_800)
+        for same in ["45.30", "45'30''", "45’30”", "45m30s", "45 min 30 s", "0:45:30"] { #expect(RaceTime.parse(same, meters: 10_000) == 2730, "\(same)") }
+        #expect(RaceTime.parse("1h5", meters: 21_097.5) == 3900)
+        // Ni se adivina «una hora y media» ni valen 75 minutos detrás de una hora.
+        for unclear in ["1.5", "1,5", "1:5", "1:75", "1h75", "h", "'", ".", "45..30", "1e3"] { #expect(RaceTime.parse(unclear, meters: 21_097.5) == nil, "\(unclear)") }
     }
 
     @Test func yourTargetTimeIsWhatIsPaced() throws {

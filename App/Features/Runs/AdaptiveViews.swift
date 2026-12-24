@@ -6,7 +6,8 @@ import RunKit
 // Plan que se adapta a ti y estrategia de carrera (doc. 18 §7–8).
 
 /// Lo que propone el plan hoy: más suave si no has recuperado, recolocar una sesión que te saltaste o ritmos al día.
-/// Nunca cambia nada solo: con «Cambiar» se aplica (y se puede deshacer) y con «Ahora no» se deja.
+/// Nunca cambia nada solo: con «Cambiar» se aplica (y se puede deshacer) y con «Ahora no» se deja. También avisa si el Apple Watch
+/// se ha quedado con lo de antes.
 struct PlanAdjustmentsCard: View {
     @Environment(AppModel.self) private var model
     let runs: RunsModel
@@ -19,22 +20,25 @@ struct PlanAdjustmentsCard: View {
         let today = runs.today
         let list = runs.adjustments(model: model).filter { !todayOnly || $0.affects(today) }
         let change = runs.lastChange.flatMap { $0.day == today && (!todayOnly || $0.affectsToday) ? $0 : nil }
-        if !list.isEmpty || change != nil {
+        let behind = runs.watchChanges(model: model, todayOnly: todayOnly)
+        if !list.isEmpty || change != nil || !behind.isEmpty || message != nil {
             Card {
-                SectionHeader(title: todayOnly ? "Tu plan de hoy" : "Tu plan se adapta")
+                SectionHeader(title: list.isEmpty && change == nil ? "Tu plan en el Watch" : todayOnly ? "Tu plan de hoy" : "Tu plan se adapta")
                 ForEach(list) { a in row(a) }
-                if let change { changed(change) }
+                if let change {
+                    changed(change, behind: behind)
+                } else if !behind.isEmpty {
+                    outdatedWatch(behind)
+                } else if let message {
+                    updatedWatch(message)
+                }
             }
         }
     }
 
     private func row(_ a: PlanAdjustment) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label {
-                Text(a.title).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: symbol(a.kind)).foregroundStyle(color(a.kind))
-            }
+            title(a.title, symbol: symbol(a.kind), color: color(a.kind)).font(.subheadline.weight(.semibold))
             Text(a.reason).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Cambiar") {
@@ -51,49 +55,87 @@ struct PlanAdjustmentsCard: View {
         .padding(.vertical, 2)
     }
 
+    /// El icono, siempre con el mismo ancho para que los títulos queden alineados.
+    private func title(_ text: String, symbol: String, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(color).frame(width: 26).accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// Lo que acabas de cambiar: mandarlo al reloj o volver atrás.
-    private func changed(_ change: RunsModel.PlanChange) -> some View {
+    private func changed(_ change: RunsModel.PlanChange, behind: Set<WatchPlan.Part>) -> some View {
+        notice("Hecho · \(change.text)", symbol: "checkmark.circle.fill", color: Palette.recoveryHigh, detail: message,
+               canSend: !behind.isEmpty || runs.onWatch?.covers(runs.today) != true, canUndo: true) {
+            runs.setLastChange(nil, model: model)
+            runs.ignoreWatchChanges(model: model, todayOnly: todayOnly)
+        }
+    }
+
+    /// El reloj lleva lo de antes de un cambio: sigue saliendo hasta que lo mandes o digas que no hace falta.
+    private func outdatedWatch(_ behind: Set<WatchPlan.Part>) -> some View {
+        let what = behind == [.plan] ? "Tu plan ha cambiado desde que lo mandaste."
+            : behind == [.strategy] ? "Tu estrategia de carrera ha cambiado desde que la mandaste."
+            : "Tu plan y tu estrategia de carrera han cambiado desde que los mandaste."
+        return notice("El Apple Watch no está al día", symbol: "applewatch", color: Palette.recoveryMedium, detail: message ?? what,
+                      canSend: true, canUndo: false) { runs.ignoreWatchChanges(model: model, todayOnly: todayOnly) }
+    }
+
+    /// Mandado: la confirmación se va sola.
+    private func updatedWatch(_ message: String) -> some View {
+        notice("El Apple Watch está al día", symbol: "checkmark.circle.fill", color: Palette.recoveryHigh, detail: message,
+               canSend: false, canUndo: false) {}
+            .task(id: message) {
+                try? await Task.sleep(for: .seconds(10))
+                if !Task.isCancelled { withAnimation(.snappy) { self.message = nil } }
+            }
+    }
+
+    private func notice(_ text: String, symbol: String, color: Color, detail: String?, canSend: Bool, canUndo: Bool,
+                        close: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top) {
-                Label {
-                    Text(change.before == nil ? change.text : "Hecho · \(change.text)").font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.recoveryHigh)
-                }
+                title(text, symbol: symbol, color: color).font(.subheadline)
                 Spacer(minLength: 8)
                 Button {
-                    withAnimation(.snappy) { runs.setLastChange(nil, model: model) }
-                    message = nil
+                    withAnimation(.snappy) {
+                        close()
+                        message = nil
+                    }
                 } label: {
                     Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary)
-                        .frame(width: 32, height: 32).contentShape(Rectangle())
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.top, -12)
+                .padding(.trailing, -12)
                 .accessibilityLabel("Cerrar")
                 .disabled(sending)
             }
-            HStack(spacing: 10) {
-                if WatchWorkouts.isSupported && !change.sent {
-                    Button {
-                        Task { await send() }
-                    } label: {
-                        Label(sending ? "Mandando…" : "Actualizar en el Watch", systemImage: "applewatch")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(sending)
-                }
-                if change.before != nil {
-                    Button("Deshacer") {
-                        withAnimation(.snappy) { runs.undoLastChange(model: model) }
-                        message = nil
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(sending)
-                }
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            .font(.subheadline.weight(.semibold))
-            if let message {
-                Text(message).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if canSend && WatchWorkouts.isSupported || canUndo {
+                HStack(spacing: 10) {
+                    if canSend && WatchWorkouts.isSupported {
+                        Button {
+                            Task { await send() }
+                        } label: {
+                            Label(sending ? "Mandando…" : "Actualizar en el Watch", systemImage: "applewatch")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(sending)
+                    }
+                    if canUndo {
+                        Button("Deshacer") {
+                            withAnimation(.snappy) { runs.undoLastChange(model: model) }
+                            message = nil
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(sending)
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
             }
         }
         .padding(.vertical, 2)
@@ -103,7 +145,8 @@ struct PlanAdjustmentsCard: View {
         sending = true
         defer { sending = false }
         do {
-            message = RunFormat.sentToWatch(try await runs.sendPlanToWatch(model: model))
+            let text = RunFormat.sentToWatch(try await runs.sendPlanToWatch(model: model))
+            withAnimation(.snappy) { message = text }
             Haptics.success()
         } catch {
             message = error.localizedDescription
@@ -267,12 +310,10 @@ struct RaceStrategyView: View {
     }
 
     private func send(_ goal: GoalRace, _ s: RaceStrategy) async {
-        guard let day = runs.raceDay else { return }
         sending = true
         defer { sending = false }
         do {
-            guard !model.settings.demoMode else { throw WatchWorkouts.Failure.demo }
-            try await WatchWorkouts.schedule(s, for: goal, on: day, today: runs.today)
+            try await runs.send(s, for: goal, model: model)
             message = "Listo: el día de la carrera estará en Entreno › Programados del Watch."
             Haptics.success()
         } catch {

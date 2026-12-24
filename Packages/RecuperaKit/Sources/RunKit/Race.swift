@@ -93,7 +93,8 @@ public struct GoalRace: Codable, Sendable, Hashable {
     }
 }
 
-/// Tiempos de carrera escritos a mano: «1:45:30», «45:30» o «45» (minutos).
+/// Tiempos de carrera escritos a mano: «1:45:30», «45:30» o «45» (minutos). También con punto o coma («1.45») y con letras
+/// («1h45», «45 min», «45'30''»).
 public enum RaceTime {
     /// Entre 2:10 y 20:00 por km: fuera de ahí no es un tiempo de carrera.
     public static func isPlausible(_ seconds: Double, meters: Double) -> Bool {
@@ -108,17 +109,39 @@ public enum RaceTime {
 
     /// Los segundos, o `nil` si no se entiende. Con dos cifras manda la distancia: «45:30» en un 10K son 45 min 30 s.
     public static func parse(_ text: String, meters: Double) -> Double? {
-        let parts = text.split(separator: ":", omittingEmptySubsequences: false).map { Double($0.trimmingCharacters(in: .whitespaces)) }
-        let v = parts.compactMap { $0 }
-        guard v.count == parts.count, v.allSatisfy({ $0 >= 0 }) else { return nil }
+        guard let v = numbers(text) else { return nil }
         switch v.count {
         case 1: return plausible(v[0] * 60, meters: meters)
         case 2: return plausible(v[0] * 60 + v[1], meters: meters)
-        case 3:
+        default:
             let seconds = v[0] * 3600 + v[1] * 60 + v[2]
             return isPlausible(seconds, meters: meters) ? seconds : nil
-        default: return nil
         }
+    }
+
+    /// Las cifras (de una a tres), de mayor a menor. Detrás de «:», «.» o «,» tienen que ser dos: «1,5» no se sabe si es 1 h 5 min o
+    /// hora y media.
+    static func numbers(_ text: String) -> [Double]? {
+        var t = text.lowercased().filter { !$0.isWhitespace }.replacingOccurrences(of: "min", with: "m")
+        // La unidad del final sobra; en medio, separa.
+        if let unit = ["''", "’’", "h", "m", "s", "'", "’", "′", "\"", "”", "″"].first(where: t.hasSuffix) { t.removeLast(unit.count) }
+        var parts = [""], afterUnit = [false]
+        for c in t {
+            if ":.,hm'’′".contains(c) {
+                parts.append("")
+                afterUnit.append(!":.,".contains(c))
+            } else {
+                parts[parts.count - 1].append(c)
+            }
+        }
+        guard parts.count <= 3 else { return nil }
+        var numbers: [Double] = []
+        for (i, part) in parts.enumerated() {
+            guard part.count <= 3, part.allSatisfy({ "0"..."9" ~= $0 }), let n = Int(part),
+                  i == 0 || (n < 60 && (part.count == 2 || afterUnit[i])) else { return nil }
+            numbers.append(Double(n))
+        }
+        return numbers
     }
 }
 

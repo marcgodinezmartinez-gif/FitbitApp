@@ -191,6 +191,8 @@ import Testing
         #expect(a.edits.allSatisfy { $0.date > thursday })
         let raceDay = LocalDate(year: 2026, month: 12, day: 20)
         #expect(PlanAdapter.proposals(plan: plan, runs: [RunDay(id: "r", date: raceDay, distanceM: 10_050)], today: raceDay, recovery: 20, zone: .low, vdot: 48).isEmpty)
+        // Ni ritmos nuevos la mañana de la carrera.
+        #expect(PlanAdapter.proposals(plan: plan, runs: [], today: raceDay, recovery: 90, zone: .high, vdot: 48).isEmpty)
     }
 
     /// Al editar la carrera (mismo día y distancia), sus ritmos cambian en lo que queda del plan.

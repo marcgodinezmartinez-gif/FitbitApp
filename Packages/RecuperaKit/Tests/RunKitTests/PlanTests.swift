@@ -110,6 +110,28 @@ import Testing
         }
     }
 
+    /// Caiga en el día que caiga: la víspera, como mucho un trote; dos días antes, nada; y en los cinco últimos, sin tirada larga.
+    @Test(arguments: 0..<7) func theDaysBeforeTheRaceAreEasy(shift: Int) throws {
+        let raceDay = LocalDate(year: 2026, month: 12, day: 14).adding(days: shift)   // de lunes a domingo
+        for meters in [5000.0, 10_000, 21_097.5, 42_195] {
+            let race = GoalRace(name: "", date: raceDay.startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: meters)
+            for days in 3...6 {
+                for long in 1...7 {
+                    let plan = PlanBuilder.build(goal: race, vdot: 45, history: history(weeklyKm: 40, longestKm: 16), today: today,
+                                                 utcOffsetSeconds: 0, daysPerWeek: days, longRunWeekday: long)
+                    #expect(plan.sessions.last?.date == raceDay && plan.sessions.last?.workout.kind == .race)
+                    for s in plan.sessions.dropLast() {
+                        let before = raceDay.days(since: s.date)
+                        let text: Comment = "\(Int(meters)) m, \(days) días, larga \(long): \(s.workout.title) a \(before) días"
+                        #expect(before > 0 && before != 2, text)
+                        #expect(before != 1 || (s.workout.kind == .recovery && s.workout.estimatedSeconds <= 20 * 60), text)
+                        #expect(before > 5 || s.workout.kind != .long, text)
+                    }
+                }
+            }
+        }
+    }
+
     @Test func longPlansStartLaterAndSessionsAreTracked() throws {
         let marathon = GoalRace(name: "Maratón", date: ISO8601DateFormatter().date(from: "2027-05-02T07:00:00Z")!, distanceM: 42_195)
         let plan = PlanBuilder.build(goal: marathon, vdot: 45, history: history(weeklyKm: 40, longestKm: 16), today: today,

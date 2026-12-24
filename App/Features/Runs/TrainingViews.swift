@@ -27,7 +27,7 @@ extension RunFormat {
     /// Lo que se ha mandado del plan al Watch.
     static func sentToWatch(_ n: Int) -> String {
         n == 0 ? "No queda ninguna sesión en las dos próximas semanas."
-            : "\(count(n, "sesión mandada", "sesiones mandadas")) al Watch: están en Entreno › Programados."
+            : "\(count(n, "sesión mandada", "sesiones mandadas")) al Watch: \(n == 1 ? "está" : "están") en Entreno › Programados."
     }
 }
 
@@ -166,6 +166,8 @@ struct GoalRaceEditor: View {
     @State private var date = Calendar.current.date(byAdding: .day, value: 56, to: Date()) ?? Date()
     @State private var preset: Preset = .k10
     @State private var customKm = ""
+    /// La distancia exacta de la que se enseña redondeada (la guardada o la del GPX), mientras no la cambies a mano.
+    @State private var exactKm: (text: String, meters: Double)?
     @State private var gain = 0.0
     @State private var loss = 0.0
     @State private var profile: [CoursePoint]?
@@ -185,13 +187,20 @@ struct GoalRaceEditor: View {
     @State private var confirmDelete = false
 
     private var distanceM: Double? {
-        preset.meters ?? Double(customKm.replacingOccurrences(of: ",", with: ".")).map { $0 * 1000 }
+        if let meters = preset.meters { return meters }
+        if let exactKm, exactKm.text == customKm { return exactKm.meters }
+        return Double(customKm.replacingOccurrences(of: ",", with: ".")).map { $0 * 1000 }
+    }
+
+    private func setCustomDistance(_ meters: Double) {
+        customKm = Format.decimal(meters / 1000, digits: 2)
+        exactKm = (customKm, meters)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Carrera") {
+                Section {
                     TextField("Nombre (p. ej. 10K de Valencia)", text: $name)
                     DatePicker("Salida", selection: $date, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                     Picker("Distancia", selection: $preset) {
@@ -201,6 +210,10 @@ struct GoalRaceEditor: View {
                     if preset == .other {
                         TextField("Km", text: $customKm).keyboardType(.decimalPad)
                     }
+                } header: {
+                    Text("Carrera")
+                } footer: {
+                    Text("Pon la hora de allí: si la carrera es en otro huso, al viajar se mantiene.")
                 }
                 Section {
                     Stepper("Subida: \(Int(gain)) m", value: $gain, in: 0...5000, step: 10)
@@ -252,6 +265,11 @@ struct GoalRaceEditor: View {
                     TextField("h:mm:ss (opcional)", text: $target).keyboardType(.numbersAndPunctuation)
                 } header: {
                     Text("Tu objetivo")
+                } footer: {
+                    // Lo que se ha entendido, para verlo antes de guardar.
+                    if let meters = distanceM, let seconds = RaceTime.parse(target, meters: meters) {
+                        Text("\(RunFormat.time(seconds)), a \(RunFormat.pace(seconds / meters * 1000)) /km.")
+                    }
                 }
                 if let message {
                     Section { Text(message).font(.footnote) }
@@ -293,7 +311,7 @@ struct GoalRaceEditor: View {
         name = g.name
         date = g.date
         preset = Preset.allCases.first { $0.meters.map { abs($0 - g.distanceM) < 1 } ?? false } ?? .other
-        if preset == .other { customKm = Format.decimal(g.distanceM / 1000, digits: 2) }
+        if preset == .other { setCustomDistance(g.distanceM) }
         gain = g.elevationGainM
         loss = g.elevationLossM
         profile = g.profile
@@ -338,7 +356,7 @@ struct GoalRaceEditor: View {
         profile = course.profile.isEmpty ? nil : course.profile
         gain = (course.gainM / 5).rounded() * 5
         loss = (course.lossM / 5).rounded() * 5
-        if preset == .other || distanceM == nil { customKm = Format.decimal(course.distanceM / 1000, digits: 2) }
+        if preset == .other || distanceM == nil { setCustomDistance(course.distanceM) }
         courseInfo = "GPX: \(RunFormat.distance(course.distanceM)), +\(Int(course.gainM)) / −\(Int(course.lossM)) m\(course.profile.isEmpty ? " (sin altitud)" : "")."
         message = nil
     }
@@ -508,8 +526,16 @@ struct PlanSetupSheet: View {
     @State private var longDay = 7
 
     var body: some View {
+        let ready = model.runs.canBuildPlan
         NavigationStack {
             Form {
+                if !ready {
+                    Section {
+                        Label("Hace falta alguna carrera reciente con FC, o una marca de 3 km o más, para saber tus ritmos. En cuanto la tengas, podrás hacer el plan.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                    }
+                }
                 Section {
                     Stepper("Días de carrera a la semana: \(days)", value: $days, in: 3...6)
                     Picker("Tirada larga", selection: $longDay) {
@@ -532,6 +558,7 @@ struct PlanSetupSheet: View {
                         Haptics.success()
                         dismiss()
                     }
+                    .disabled(!ready)
                 }
             }
             .onAppear {
@@ -574,7 +601,7 @@ struct PlanView: View {
                             }
                         }
                     } header: {
-                        Text("Semana \(week.index) · \(week.phase.label) · \(Int(week.targetKm.rounded())) km\(week.isCutback ? " · descarga" : "")")
+                        Text("Semana \(week.index) · \(week.phase.label) · \(Int(week.plannedKm.rounded())) km\(week.isCutback ? " · descarga" : "")")
                     } footer: {
                         if week.index == 1 || week.phase != plan.weeks[max(0, week.index - 2)].phase { Text(week.phase.purpose) }
                     }
@@ -716,8 +743,7 @@ struct WorkoutDetailView: View {
         defer { sending = false }
         let day = date.map { max($0, model.runs.today) } ?? model.runs.today
         do {
-            guard !model.settings.demoMode else { throw WatchWorkouts.Failure.demo }
-            try await WatchWorkouts.schedule(workout, on: day, today: model.runs.today, planned: date == day)
+            try await model.runs.send(workout, on: day, planned: date == day, model: model)
             message = "Listo: en el Watch, en Entreno › Programados (\(day == model.runs.today ? "hoy" : "\(RunFormat.weekday(day)) \(day.day)"))."
             Haptics.success()
         } catch {

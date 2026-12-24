@@ -212,7 +212,7 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 ## 7. Carrera objetivo (`RacePredictor`)
 
-**Lo que pones:** nombre, día y hora (la de allí: si viajas a otro huso, se conserva), distancia, desnivel positivo y negativo o el **GPX del recorrido**, temperatura y humedad, y tu objetivo de tiempo (opcional). El objetivo se lee según la distancia: «1:45» en una media es 1 h 45 min, y «45:30» en un 10K, 45 min 30 s. Si no es un tiempo posible (entre 2:10 y 20:00 /km), lo dice y no lo guarda.
+**Lo que pones:** nombre, día y hora (la de allí: si viajas a otro huso, se conserva), distancia, desnivel positivo y negativo o el **GPX del recorrido**, temperatura y humedad, y tu objetivo de tiempo (opcional). El objetivo se lee según la distancia: «1:45» en una media es 1 h 45 min, y «45:30» en un 10K, 45 min 30 s. También vale con punto, coma o letras («1.45», «1h45», «45 min 30 s»), y debajo sale lo que se ha entendido y a qué ritmo. Si no es un tiempo posible (entre 2:10 y 20:00 /km) o es dudoso («1,5»), lo dice y no lo guarda.
 
 **Predicción:**
 
@@ -250,7 +250,8 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 - Fases: base (40 %), desarrollo (40 %), específica (20 %), afinamiento (una semana; dos para el maratón) y semana de la carrera.
 - Tirada larga: un 28–35 % del volumen, con techo por distancia (14, 18, 21 y 32 km) y **sin subir nunca más de un 10 %** sobre la más larga reciente (§6).
 - Calidad según fase y distancia: cuestas, fartlek y tempo en la base; series a ritmo I y umbral en desarrollo; repeticiones, ritmo de carrera y ritmo M en la específica; tramos cortos a ritmo en el afinamiento. Se alargan semana a semana.
-- La semana de la carrera: nada dos días antes, un trote corto la víspera y, ese día, solo la carrera.
+- **Los días antes de la carrera**, caiga en el día de la semana que caiga: sin tirada larga en los cinco últimos (un rodaje de 8 km como mucho), nada dos días antes, un trote de 20 min la víspera y, ese día, solo la carrera.
+- Hace falta saber tu VDOT (alguna carrera reciente con FC o una marca de 3 km o más). Si no se sabe, lo dice y no crea nada.
 - **Si editas la carrera:** el nombre, el objetivo, el recorrido o el tiempo previsto ponen al día solos los ritmos de carrera de lo que queda. Si cambias el día o la distancia, avisa de que hay que rehacer el plan.
 - Cada sesión se marca como hecha (una carrera ese día con al menos el 70 % de la distancia prevista), a medias, saltada, hoy o pendiente.
 
@@ -267,12 +268,13 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 - **VDOT nuevo** (1 punto o más de diferencia con el del plan): ritmos al día en todo lo que queda por hacer. Se rehace cada entreno con sus mismos números (series, distancias, tiempos), que van en su identificador. Con «Ahora no», no vuelve hasta que tu VDOT cambie otro punto.
 - **El día de la carrera** no propone nada.
 - Tras un cambio, «Actualizar en el Watch» vuelve a mandar las dos próximas semanas, y las esferas enseñan ya la sesión nueva.
+- **Si el Watch se queda atrás, avisa** (`WatchPlan`): la app recuerda lo último que mandó y lo compara con el plan y la carrera de ahora. Da igual por qué ha cambiado: una propuesta aceptada o deshecha, la carrera editada o aplazada, el plan rehecho o tu forma (si el tiempo previsto cambia más de un 2 %). «El Apple Watch no está al día» sale en Correr, también los días siguientes, hasta que lo actualices o lo cierres; en Hoy, solo si cambia lo de hoy.
 
 **Entrenos estructurados:**
 
 - Calentamiento, bloques que se repiten (trabajo y recuperación) y vuelta a la calma, con objetivo de distancia o de tiempo.
 - Cada paso lleva un rango de ritmo (±5 s/km) de tus ritmos del VDOT o una zona de FC; el ritmo de carrera sale de la predicción o de tu objetivo.
-- **En el Watch (WorkoutKit):** «Mandar al Apple Watch» programa el entreno para su día en Entreno › Programados, con avisos de ritmo (rango de velocidad) o de zona. Desde el plan se mandan las sesiones que quedan por hacer en las dos próximas semanas y, el día de la carrera, tu estrategia (§7). Las sesiones del plan van marcadas en su identificador: volver a mandarlo las sustituye todas, también las de días que se han quedado libres, y quita lo ya pasado; borrar el plan las quita del reloj. Un entreno suelto de un día con sesión del plan se sustituye al volver a mandarlo; los de otros días se quedan. En el modo demostración no se manda nada. «Vista previa» enseña cómo quedará en el reloj.
+- **En el Watch (WorkoutKit):** «Mandar al Apple Watch» programa el entreno para su día en Entreno › Programados, con avisos de ritmo (rango de velocidad) o de zona. Desde el plan se mandan las sesiones que quedan por hacer en las dos próximas semanas y, el día de la carrera, tu estrategia (§7), siempre con tu forma de ahora. Si el reloj ya llevaba una estrategia y has aplazado la carrera, pasa al día nuevo aunque falte más de dos semanas. Las sesiones del plan van marcadas en su identificador: volver a mandarlo las sustituye todas, también las de días que se han quedado libres, y quita lo ya pasado; borrar el plan las quita del reloj. Un entreno suelto de un día con sesión del plan se sustituye al volver a mandarlo; los de otros días se quedan. En el modo demostración no se manda nada. «Vista previa» enseña cómo quedará en el reloj.
 - También hay entrenos sueltos con tus ritmos: rodajes, tirada larga, tempo, umbral, series, repeticiones, cuestas, fartlek, progresivo y ritmo M.
 
 ## 9. Segmentos propios (`SegmentMatcher`)

@@ -109,13 +109,18 @@ enum WatchWorkouts {
         return nil
     }
 
+    /// El día de un entreno programado.
+    private static func day(_ c: DateComponents) -> LocalDate? {
+        guard let y = c.year, let m = c.month, let d = c.day else { return nil }
+        return LocalDate(year: y, month: m, day: d)
+    }
+
     /// Quita lo que Recupera tenga programado y cumpla la condición, y lo de días ya pasados: volver a mandar sustituye en vez de
     /// duplicar.
     private static func clear(before today: LocalDate, where replaced: (WorkoutPlan, LocalDate) -> Bool) async {
         let scheduler = WorkoutScheduler.shared
         for item in await scheduler.scheduledWorkouts {
-            guard let y = item.date.year, let m = item.date.month, let d = item.date.day else { continue }
-            let day = LocalDate(year: y, month: m, day: d)
+            guard let day = day(item.date) else { continue }
             if day < today || replaced(item.plan, day) { await scheduler.remove(item.plan, at: item.date) }
         }
     }
@@ -138,23 +143,28 @@ enum WatchWorkouts {
         await WorkoutScheduler.shared.schedule(plan(strategy.workout(for: goal)), at: raceTime(goal, on: date))
     }
 
-    /// Programa las sesiones del plan en vez de las que hubiera y, si se da, la estrategia el día de la carrera. El reloj admite un
-    /// máximo: se mandan las más cercanas. `old`: las que tenía el plan antes, que pudo mandar una versión que no las marcaba.
+    /// Programa las sesiones del plan en vez de las que hubiera y, el día de la carrera, la estrategia. La carrera cuenta si cae antes
+    /// de `last` o si el reloj ya llevaba una estrategia: si la has aplazado, no puede quedarse la de antes. El reloj admite un máximo:
+    /// se mandan las más cercanas. `old`: las que tenía el plan antes, que pudo mandar una versión que no las marcaba. Devuelve lo que
+    /// ha entrado.
     static func schedule(_ sessions: [PlannedSession], replacing old: [PlannedSession],
-                         race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?, today: LocalDate) async throws -> Int {
+                         race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?, through last: LocalDate,
+                         today: LocalDate) async throws -> (sessions: [PlannedSession], strategy: Bool) {
         try await authorize()
         let scheduler = WorkoutScheduler.shared
+        let hasStrategy = (await scheduler.scheduledWorkouts).contains { isStrategy($0.plan) && (day($0.date) ?? today) >= today }
+        let race = race.flatMap { $0.day <= last || hasStrategy ? $0 : nil }
         let days = Set(sessions.map(\.date) + (race.map { [$0.day] } ?? []))
         await clear(before: today) { plan, day in
             isStrategy(plan) ? race != nil : days.contains(day) || isPlanSession(plan) || matches(plan, day, old)
         }
-        var items = sessions.sorted { $0.date < $1.date }.map { (planSession($0.workout), components($0.date)) }
-        if let race { items.append((plan(race.strategy.workout(for: race.goal)), raceTime(race.goal, on: race.day))) }
         let free = WorkoutScheduler.maxAllowedScheduledWorkoutCount - (await scheduler.scheduledWorkouts).count
-        guard items.isEmpty || free > 0 else { throw Failure.full }
-        let sent = items.prefix(max(0, free))
-        for (plan, date) in sent { await scheduler.schedule(plan, at: date) }
-        return sent.count
+        guard free > 0 || (sessions.isEmpty && race == nil) else { throw Failure.full }
+        let sent = Array(sessions.sorted { $0.date < $1.date }.prefix(max(0, free)))
+        for s in sent { await scheduler.schedule(planSession(s.workout), at: components(s.date)) }
+        guard let race, sent.count < free else { return (sent, false) }
+        await scheduler.schedule(plan(race.strategy.workout(for: race.goal)), at: raceTime(race.goal, on: race.day))
+        return (sent, true)
     }
 
     /// Quita del Watch lo que quede del plan y, si ya no hay carrera, su estrategia. Sin permiso no hay nada que quitar.
