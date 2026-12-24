@@ -117,12 +117,12 @@ public actor GoogleHealthClient {
 
     public func isConnected() async -> Bool { await tokens.load() != nil }
 
-    /// Revoca el acceso en Google y borra los *tokens* (RF-CON-03).
+    /// Borra los *tokens* y revoca el acceso en Google (RF-CON-03). En ese orden: con mala red, revocarlo puede tardar.
     public func disconnect() async {
-        if let t = await tokens.load() {
-            _ = try? await transport.send(OAuthFlow.revokeRequest(token: t.refreshToken ?? t.accessToken))
-        }
+        let t = await tokens.load()
         await tokens.clear()
+        guard let t else { return }
+        _ = try? await transport.send(OAuthFlow.revokeRequest(token: t.refreshToken ?? t.accessToken))
     }
 
     func validAccessToken(forceRefresh: Bool = false) async throws -> String {

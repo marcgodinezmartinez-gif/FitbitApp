@@ -442,7 +442,7 @@ struct SourcesView: View {
         defer { working = false }
         do {
             try await model.connectGoogle()
-            message = "Google Health conectado. Importando tu historial…"
+            message = model.history?.isComplete == true ? "Google Health conectado." : "Google Health conectado. Importando tu historial…"
             Haptics.success()
         } catch {
             message = error.localizedDescription

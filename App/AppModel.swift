@@ -14,6 +14,8 @@ import SyncKit
 final class AppModel {
     enum Phase: Equatable {
         case loading, onboarding, ready
+        /// Borrando todos los datos: no se empieza a traer ni a calcular nada, y no hay pantalla que lo pida.
+        case wiping
         case failed(String)
     }
 
@@ -48,7 +50,9 @@ final class AppModel {
     let runs = RunsModel()
     /// Importación del historial completo (todo lo anterior a la primera importación), en segundo plano.
     var history: HistoryImportState?
-    var historyRunning = false
+    /// Importaciones del historial en marcha o esperando turno: la de la noche y la de la app abierta pueden coincidir.
+    private var historyImports = 0
+    var historyRunning: Bool { historyImports > 0 }
     /// Ciclos anteriores a la ventana del motor (tendencias de un año o de siempre), cargados al pedirlos.
     var historyCycles: [CycleMetrics] = []
 
@@ -68,8 +72,7 @@ final class AppModel {
     @ObservationIgnored private var demoStrength: [String: [StrengthSet]] = [:]
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var reportsTask: Task<Void, Never>?
-    /// Mientras se borran los datos no se empieza a traer ni a calcular nada, y lo que empezó antes (`wipes`) ya no vale.
-    @ObservationIgnored private var wiping = false
+    /// Sube al borrar los datos: lo que empezó antes ya no vale.
     @ObservationIgnored private var wipes = 0
     @ObservationIgnored private var historyCyclesVersion = -1
     @ObservationIgnored private var lastHistoryRefresh = Date.distantPast
@@ -194,7 +197,7 @@ final class AppModel {
         guard settings.healthKitEnabled, await healthKit.needsAuthorization() else { return }
         try? await healthKit.requestAuthorization()
         for type in ["workouts", "vo2max"] { try? db?.setAnchor(nil, for: type) }
-        await syncEngine?.resetHistory(google: false, apple: true)
+        await restartHistory(google: false, apple: true)
     }
 
     /// Lo último que se calculó, al instante: calcular con meses de datos tarda unos segundos.
@@ -229,7 +232,7 @@ final class AppModel {
     /// En segundo plano (`awaitReports`) espera también a los informes de la IA antes de dar la tarea por terminada. `quietly`: cuando la
     /// app vuelve a mirar sola si ha llegado la noche, sin decir otra vez que la está buscando.
     func sync(_ requested: SyncReason, awaitReports: Bool = false, quietly: Bool = false) async {
-        guard let syncEngine, !settings.demoMode, !wiping else { return }
+        guard let syncEngine, !settings.demoMode, phase != .wiping else { return }
         rollDay()
         // Si la primera importación no llegó a terminar (un error, la app cerrada a medias…), se retoma al volver a la app.
         let resume = (requested == .open || requested == .pull) && connection.googleStatus == .active && !connection.backfillCompleted
@@ -255,7 +258,7 @@ final class AppModel {
         // Si mientras tanto has borrado tus datos, no pueden volver.
         guard started == wipes else { return }
         show(report.output, notifications: report.notifications, snapshot: report.snapshot)
-        if report.google.cut || (awaitReports && Task.isCancelled) {
+        if report.google.cut || report.apple.cut || (awaitReports && Task.isCancelled) {
             // iOS ha cortado la tarea en segundo plano: lo que ya había llegado está guardado y a la vista, y no hay ningún problema que
             // contar. Si ha sido justo al abrir la app, se empieza otra vez.
             if !awaitReports { await sync(requested, quietly: quietly) }
@@ -309,12 +312,13 @@ final class AppModel {
 
     /// Sigue importando el historial mientras la app está abierta; se para al pasar a segundo plano y se retoma al volver.
     func continueHistoryImport() {
-        guard let syncEngine, !settings.demoMode, !wiping, historyTask == nil else { return }
+        guard let syncEngine, !settings.demoMode, phase != .wiping, historyTask == nil else { return }
         // Primero, la primera importación de Google (180 días); el historial va detrás.
         guard connection.googleStatus != .active || connection.backfillCompleted else { return }
         historyTask = Task { [weak self] in
             await self?.importHistory(engine: syncEngine, budget: .infinity)
-            self?.historyTask = nil
+            // Si la han pausado, `historyTask` puede ser ya la siguiente.
+            if !Task.isCancelled { self?.historyTask = nil }
         }
     }
 
@@ -323,22 +327,32 @@ final class AppModel {
         historyTask = nil
     }
 
+    /// Al vincular una fuente, su historial empieza de nuevo: se suelta la importación en marcha y, tras sincronizar, empieza otra.
+    private func restartHistory(google: Bool, apple: Bool) async {
+        pauseHistoryImport()
+        await syncEngine?.resetHistory(google: google, apple: apple)
+    }
+
     /// Tarea nocturna (cargando y con Wi-Fi): hasta `budget` segundos o que iOS la corte.
     func importHistoryInBackground(budget: TimeInterval) async {
-        guard let syncEngine, !settings.demoMode, historyTask == nil else { return }
+        guard let syncEngine, settings.onboardingCompleted, !settings.demoMode, phase != .wiping, historyTask == nil else { return }
         guard connection.googleStatus != .active || connection.backfillCompleted else { return }
         await importHistory(engine: syncEngine, budget: budget)
     }
 
     private func importHistory(engine: SyncEngine, budget: TimeInterval) async {
-        let before = await engine.historyState()
+        let started = wipes
+        let before = await engine.prepareHistory()
+        guard started == wipes else { return }
         history = before
         guard !before.isComplete else { return }
-        historyRunning = true
-        defer { historyRunning = false }
+        historyImports += 1
+        defer { historyImports -= 1 }
         let state = await engine.importHistory(budget: budget) { [weak self] s, newData in
-            await self?.applyHistoryProgress(s, newData: newData)
+            await self?.applyHistoryProgress(s, newData: newData, started: started)
         }
+        // Si mientras tanto has borrado tus datos, no pueden volver.
+        guard started == wipes, !settings.demoMode else { return }
         history = state
         if state.workouts != before.workouts || state.metricsUntil != before.metricsUntil || state.isComplete {
             historyCyclesVersion = -1
@@ -346,7 +360,8 @@ final class AppModel {
         }
     }
 
-    private func applyHistoryProgress(_ s: HistoryImportState, newData: Bool) {
+    private func applyHistoryProgress(_ s: HistoryImportState, newData: Bool, started: Int) {
+        guard started == wipes, !settings.demoMode else { return }
         history = s
         // Lo que llega se enseña sin esperar al final (como mucho cada 20 s): carreras antiguas, récords y tendencias.
         guard newData, Date().timeIntervalSince(lastHistoryRefresh) > 20 else { return }
@@ -363,9 +378,17 @@ final class AppModel {
     /// Ciclos anteriores a la ventana del motor, para las tendencias largas (una vez por versión de los datos).
     func loadHistoryCycles() async {
         guard !settings.demoMode, let db, historyCyclesVersion != dataVersion else { return }
+        let started = wipes
         historyCyclesVersion = dataVersion
         let before = output?.cycles.first?.cycle.start ?? Date()
-        historyCycles = await Task.detached(priority: .userInitiated) { (try? db.cycleHistory(before: before)) ?? [] }.value
+        let cycles = await Task.detached(priority: .userInitiated) { (try? db.cycleHistory(before: before)) ?? [] }.value
+        guard started == wipes, !settings.demoMode else { return }
+        historyCycles = cycles
+    }
+
+    private func forgetHistoryCycles() {
+        historyCycles = []
+        historyCyclesVersion = -1
     }
 
     private func applyImportProgress(_ p: ImportProgress) {
@@ -381,7 +404,7 @@ final class AppModel {
             await loadDemo()
             return
         }
-        guard let syncEngine, !wiping else { return }
+        guard let syncEngine, phase != .wiping else { return }
         let started = wipes
         if let out = try? await syncEngine.recompute(), !settings.demoMode, started == wipes {
             output = out
@@ -420,10 +443,10 @@ final class AppModel {
     func connectGoogle() async throws {
         guard googleConfig.isConfigured, let syncEngine else { throw HealthAPIError.notConfigured }
         let (code, pkce) = try await auth.authorize(config: googleConfig)
-        try await syncEngine.connectGoogle(code: code, pkce: pkce)
-        await syncEngine.resetHistory(google: true, apple: false)
+        let fromScratch = try await syncEngine.connectGoogle(code: code, pkce: pkce)
+        if fromScratch { await restartHistory(google: true, apple: false) }
         reloadState()
-        await sync(.backfill)
+        await sync(fromScratch ? .backfill : .open)
     }
 
     func disconnectGoogle() async {
@@ -434,7 +457,7 @@ final class AppModel {
     func connectAppleHealth() async throws {
         try await healthKit.requestAuthorization()
         updateSettings { $0.healthKitEnabled = true }
-        await syncEngine?.resetHistory(google: false, apple: true)
+        await restartHistory(google: false, apple: true)
         startHealthKitDeliveryIfNeeded()
         await sync(.open)
     }
@@ -467,6 +490,8 @@ final class AppModel {
             guard UIApplication.shared.applicationState == .background else { return }
             reloadState()
         }
+        // En la bienvenida (la primera vez, o recién borrados los datos) solo se trae algo si lo pides.
+        guard settings.onboardingCompleted else { return }
         await sync(.healthKitDelivery)
     }
 
@@ -539,6 +564,8 @@ final class AppModel {
 
     func setDemoMode(_ on: Bool) async {
         updateSettings { $0.demoMode = on }
+        pauseHistoryImport()
+        forgetHistoryCycles()
         runs.reset()
         selectedDate = nil
         morningReport = nil
@@ -945,21 +972,21 @@ final class AppModel {
 
     /// «Borrar todos los datos» (RF-PRI-02): desconecta Google, vacía la BD, el Llavero y la instantánea de los *widgets*.
     func wipeAll() async {
-        // Antes se corta lo que esté trayendo, calculando o redactando algo: si no, lo escribiría después de borrar.
+        guard phase != .wiping else { return }
         wipes += 1
-        wiping = true
-        defer { wiping = false }
-        let pending = [historyTask, reportsTask].compactMap { $0 }
+        phase = .wiping
+        // Antes se corta lo que esté trayendo, calculando o redactando algo, y no empieza nada más: si no, lo escribiría después de borrar.
         pauseHistoryImport()
         reportsTask?.cancel()
-        for task in pending { await task.value }
+        await coach?.discardPending()
+        await syncEngine?.close()
         await syncEngine?.disconnectGoogle()
-        await syncEngine?.stop()
         output = nil
         runs.reset()
         await runs.finish()
-        try? db?.wipeAll()
+        if let db { await Task.detached(priority: .userInitiated) { try? db.wipeAll() }.value }
         keychain.removeAll()
+        await syncEngine?.reopen()
         DataExport.removeLeftovers()
         URLCache.shared.removeAllCachedResponses()
         SharedSnapshot.clear()
@@ -972,6 +999,9 @@ final class AppModel {
         weeklyAIReport = nil
         weeklyPlan = WeeklyPlan()
         reportFailures = [:]
+        history = nil
+        forgetHistoryCycles()
+        syncMessage = nil
         reloadState()
         try? Self.databaseDirectory().excludeFromBackup(settings.excludeFromICloudBackup)
         // El reloj también se queda sin tus datos.

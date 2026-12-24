@@ -331,11 +331,13 @@ extension CoachEngine {
                                  history: [provider.userTurn(text: prompt)], effort: "low", maxTokens: 4_000,
                                  responseSchema: try JSONValue.parse(schema))
         let response: LLMResponse
+        let started = discarded
         do {
             response = try await provider.complete(request)
         } catch let e as LLMError {
             throw CoachError.provider(e)
         }
+        try checkStillWanted(since: started)
         let served = response.model.isEmpty ? model : response.model
         let cost = ModelCatalog.cost(response.usage, provider: providerID, model: served, on: clock())
         try db.addCoachSpend(day: today.isoString, questions: 0, costUSD: cost)

@@ -75,6 +75,10 @@ struct RootView: View {
         case .failed(let message):
             ContentUnavailableView("No se pudo abrir la app", systemImage: "exclamationmark.triangle", description: Text(message))
                 .screenBackground()
+        case .wiping:
+            ProgressView("Borrando tus datos…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .screenBackground()
         case .onboarding:
             OnboardingView()
         case .ready:

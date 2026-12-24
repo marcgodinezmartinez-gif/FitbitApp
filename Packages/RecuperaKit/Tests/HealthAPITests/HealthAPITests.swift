@@ -21,6 +21,20 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
     }
 }
 
+/// Apunta si, al avisar a Google de que se retira el permiso, aquí aún valía.
+struct RevokeTransport: HTTPTransport {
+    actor Log {
+        var items: [(host: String?, connected: Bool, timeout: TimeInterval)] = []
+        func add(_ r: URLRequest, connected: Bool) { items.append((r.url?.host, connected, r.timeoutInterval)) }
+    }
+    let tokens: TokenStore
+    let log = Log()
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        await log.add(request, connected: tokens.load() != nil)
+        throw HealthAPIError.network("sin conexión")
+    }
+}
+
 @Suite struct OAuthTests {
     @Test func sha256KnownVector() {
         let h = SHA256.hash(Array("abc".utf8)).map { String(format: "%02x", $0) }.joined()
@@ -85,6 +99,17 @@ final class MockTransport: HTTPTransport, @unchecked Sendable {
         #expect(id.healthUserId == "u1")
         #expect(await store.load()?.accessToken == "new")
         #expect(await store.load()?.refreshToken == "rt")
+    }
+
+    /// Al desconectar, aquí deja de valer antes de avisar a Google, que con mala red puede tardar (y no más de 10 s).
+    @Test func disconnectingForgetsTheTokensFirst() async throws {
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let transport = RevokeTransport(tokens: tokens)
+        let client = GoogleHealthClient(config: config, transport: transport, tokens: tokens, sleep: { _ in })
+        await client.disconnect()
+        let seen = await transport.log.items
+        #expect(seen.count == 1 && seen[0].host == "oauth2.googleapis.com" && !seen[0].connected && seen[0].timeout == 10)
+        #expect(await client.isConnected() == false)
     }
 
     @Test func http412MeansNoHealthProfile() async {

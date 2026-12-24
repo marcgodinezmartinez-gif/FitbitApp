@@ -182,10 +182,16 @@ struct SlowWatch: AppleHealthProvider {
         let engine = SyncEngine(db: db, google: nil, apple: slow, now: { now }, utcOffset: { 7200 })
         let running = Task { await engine.sync(.open) }
         for await _ in started { break }
-        await engine.stop()
+        await engine.close()
         #expect(try db.metricsInput(now: now, utcOffsetSeconds: 7200).activities.isEmpty == listens)
+        // Hasta que se termina de borrar no empieza nada, ni un cálculo que estuviera esperando turno.
+        let refused = await engine.sync(.open)
+        #expect(refused.apple.cut && refused.google.cut && refused.output == nil)
+        await #expect(throws: CancellationError.self) { try await engine.recompute() }
         try db.wipeAll()
-        #expect(await running.value.apple.ok != listens)
+        await engine.reopen()
+        let report = await running.value
+        #expect(report.apple.ok != listens && report.apple.cut == listens)
         #expect(try db.metricsInput(now: now, utcOffsetSeconds: 7200).activities.isEmpty)
         // Y el motor sigue sirviendo.
         #expect(await engine.sync(.open).apple.skipped)
@@ -631,6 +637,391 @@ struct FakeHistoryWatch: AppleHealthProvider {
         #expect(try db.cycleHistory(before: now, since: current.cycles.first!.cycle.start).count == current.cycles.filter { !$0.isOpen }.count)
         // Las carreras de hace un año están entre las actividades fusionadas guardadas.
         #expect(try db.oldestDataDate()! < now.addingTimeInterval(-350 * 86_400))
+    }
+}
+
+/// Salud con años de entrenamientos que avisa al empezar cada tramo del historial y no lo entrega hasta que se le dice (o se corta).
+actor HistoryGate {
+    private(set) var ranges: [(from: Date, to: Date)] = []
+    /// Tramos que se estaban leyendo a la vez, como mucho.
+    private(set) var maxAtOnce = 0
+    private var inside = 0
+    private var open = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var arrivals: [CheckedContinuation<Void, Never>] = []
+
+    func enter(_ from: Date, _ to: Date) async {
+        ranges.append((from, to))
+        inside += 1
+        maxAtOnce = max(maxAtOnce, inside)
+        arrivals.forEach { $0.resume() }
+        arrivals = []
+        if !open { await withCheckedContinuation { waiting.append($0) } }
+        inside -= 1
+    }
+
+    /// Espera a que se pida el primer tramo.
+    func reached() async { if ranges.isEmpty { await withCheckedContinuation { arrivals.append($0) } } }
+
+    func release() {
+        open = true
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+}
+
+struct GatedWatch: AppleHealthProvider {
+    let workouts: [ActivitySession]
+    let gate: HistoryGate
+    var isAvailable: Bool { true }
+    func requestAuthorization() async throws {}
+    func importChanges(anchors: AnchorStore, backfillDays: Int) async throws -> AppleHealthImport { AppleHealthImport() }
+    func importHistory(from: Date, to: Date) async throws -> AppleHealthImport {
+        await withTaskCancellationHandler { await gate.enter(from, to) } onCancel: { Task { await gate.release() } }
+        try Task.checkCancellation()
+        return AppleHealthImport(workouts: workouts.filter { $0.start >= from && $0.start < to })
+    }
+    func earliestSampleDate() async -> Date? { workouts.map(\.start).min() }
+}
+
+/// Borrar los datos, vincular una fuente o volver a la app con el historial en marcha.
+@Suite struct HistoryOwnershipTests {
+    let now = ISO8601DateFormatter().date(from: "2026-09-29T19:00:00Z")!
+
+    func run(_ daysAgo: Double) -> ActivitySession {
+        let start = now.addingTimeInterval(-daysAgo * 86_400)
+        return ActivitySession(source: .appleHealth, sourceRecordID: "old-\(Int(daysAgo))", kind: .running, start: start,
+                               end: start.addingTimeInterval(1800), utcOffsetSeconds: 7200, avgHR: 150, distanceM: 6000, hasRoute: false)
+    }
+
+    func database(healthKit: Bool = true, google: Bool = false) throws -> AppDatabase {
+        let db = try AppDatabase.inMemory()
+        var s = AppSettings()
+        s.healthKitEnabled = healthKit
+        try db.saveSettings(s)
+        try db.updateConnection {
+            if healthKit { $0.healthKitConnectedAt = self.now }
+            guard google else { return }
+            $0.googleStatus = .active
+            $0.connectedAt = self.now
+            $0.backfillCompleted = true
+        }
+        return db
+    }
+
+    func google(_ transport: HTTPTransport, connected: Bool = true) -> GoogleHealthClient {
+        let tokens = connected ? TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil) : nil
+        return GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: InMemoryTokenStore(tokens),
+                                  sleep: { _ in })
+    }
+
+    func watchRuns(_ db: AppDatabase) throws -> Int { try db.activityIDs(source: .appleHealth).count }
+
+    /// La de la noche no la empezó la pantalla: al borrar hay que cortarla igual, y no puede empezar otra hasta terminar.
+    @Test func closingStopsTheHistoryWhoeverStartedIt() async throws {
+        let db = try database()
+        let gate = HistoryGate()
+        let engine = SyncEngine(db: db, google: nil, apple: GatedWatch(workouts: [run(200), run(400)], gate: gate), now: { now }, utcOffset: { 7200 })
+        let nightly = Task { await engine.importHistory() }
+        await gate.reached()
+        await engine.close()
+        #expect(await engine.importHistory().workouts == 0)
+        try db.wipeAll()
+        await engine.reopen()
+        _ = await nightly.value
+        #expect(try watchRuns(db) == 0 && (db.connection()) == ConnectionState())
+        #expect(await engine.historyState() == HistoryImportState())
+        // Con todo vacío no hay nada que traer: se da por terminada sin resucitar nada.
+        #expect(await engine.importHistory().workouts == 0)
+        #expect(try watchRuns(db) == 0)
+    }
+
+    /// Sales de la app y vuelves: la nueva espera a que la anterior pare, y ningún tramo se pierde ni se pide a la vez dos veces.
+    @Test func onlyOneImportAtATime() async throws {
+        let db = try database()
+        let gate = HistoryGate()
+        let workouts = [run(200), run(400), run(1100)]
+        let engine = SyncEngine(db: db, google: nil, apple: GatedWatch(workouts: workouts, gate: gate), now: { now }, utcOffset: { 7200 })
+        let first = Task { await engine.importHistory() }
+        await gate.reached()
+        let second = Task { await engine.importHistory() }
+        // Tiempo de sobra para que la segunda pidiera algo, si no esperase su turno.
+        try await Task.sleep(for: .milliseconds(100))
+        first.cancel()
+        let paused = await first.value
+        #expect(!paused.isComplete)
+        let state = await second.value
+        #expect(state.isComplete && state.workouts == 3)
+        #expect(try watchRuns(db) == 3)
+        #expect(await gate.maxAtOnce == 1)
+        let ranges = await gate.ranges
+        #expect(ranges[0] == ranges[1])
+        for (a, b) in zip(ranges.dropFirst(), ranges.dropFirst(2)) { #expect(b.to == a.from) }
+    }
+
+    /// El orden de la bienvenida: Google, y con su historial ya en marcha, Salud. Lo del reloj de hace más de seis meses también se pide.
+    @Test func connectingHealthLaterAsksForItsHistory() async throws {
+        let db = try database(healthKit: false, google: true)
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = OrderedTransport([:], stopAt: "sleep/dataPoints:reconcile", reached: signal)
+        let gate = HistoryGate()
+        await gate.release()
+        let engine = SyncEngine(db: db, google: google(transport), apple: GatedWatch(workouts: [run(200), run(400)], gate: gate), now: { now },
+                                utcOffset: { 7200 })
+        let running = Task { await engine.importHistory() }
+        for await _ in reached { break }
+        // A Salud ya le había tocado: no estaba conectada.
+        #expect(await engine.historyState().appleDone)
+        try db.updateSettings { $0.healthKitEnabled = true }
+        await engine.resetHistory(google: false, apple: true)
+        _ = await running.value
+        let s = await engine.historyState()
+        #expect(!s.appleDone && s.appleStart == nil && s.googleDailyUntil == nil)
+        let next = Task { await engine.importHistory() }
+        for await _ in reached { break }
+        #expect(try watchRuns(db) == 2)
+        #expect(await engine.historyState().appleDone)
+        next.cancel()
+        _ = await next.value
+    }
+
+    /// Instalaciones de antes: el historial figura completo, pero a una fuente no se le llegó a pedir nada.
+    @Test func aSourceThatWasSkippedIsAskedLater() async throws {
+        let db = try database(google: true)
+        var old = HistoryImportState()
+        old.appleDone = true
+        old.googleDailyUntil = now.addingTimeInterval(-900 * 86_400)
+        old.googleDailyDone = true
+        old.googleMinutesDone = true
+        old.metricsDone = true
+        old.workouts = 12
+        try db.writeState("history_import", old)
+        let gate = HistoryGate()
+        await gate.release()
+        let watch = GatedWatch(workouts: [run(30), run(200), run(400)], gate: gate)
+        let engine = SyncEngine(db: db, google: google(CannedTransport([:])), apple: watch, now: { now }, utcOffset: { 7200 })
+        let s = await engine.prepareHistory()
+        #expect(!s.isComplete && s.phase == .apple && s.googleDailyDone && s.googleMinutesDone && !s.metricsDone)
+        let done = await engine.importHistory()
+        #expect(done.isComplete && done.workouts == 14)
+        #expect(try watchRuns(db) == 2)
+        // Ya pedido de verdad: no se repite.
+        #expect(await engine.prepareHistory() == done)
+
+        // Y al revés: primero Salud y después Google.
+        var reverse = done
+        reverse.googleDailyUntil = nil
+        try db.writeState("history_import", reverse)
+        #expect(await engine.prepareHistory().phase == .googleDaily)
+        // Sin entrenamientos en Salud, o sin conectarla, no hay nada que repetir.
+        let empty = SyncEngine(db: db, google: nil, apple: GatedWatch(workouts: [], gate: gate), now: { now }, utcOffset: { 7200 })
+        try db.writeState("history_import", old)
+        #expect(await empty.prepareHistory() == old)
+        try db.updateSettings { $0.healthKitEnabled = false }
+        #expect(await engine.prepareHistory() == old)
+    }
+
+    /// Traer otra vez los mismos entrenamientos al volver a conectar Salud no los cuenta dos veces.
+    @Test func reconnectingDoesNotCountWorkoutsTwice() async throws {
+        let db = try database()
+        let gate = HistoryGate()
+        await gate.release()
+        let engine = SyncEngine(db: db, google: nil, apple: GatedWatch(workouts: [run(200), run(400)], gate: gate), now: { now }, utcOffset: { 7200 })
+        #expect(await engine.importHistory().workouts == 2)
+        await engine.resetHistory(google: false, apple: true)
+        let again = await engine.importHistory()
+        #expect(again.isComplete && again.workouts == 2)
+    }
+
+    static let account = ["token": #"{"access_token":"b","refresh_token":"s","expires_in":3600,"scope":"x"}"#, "identity": #"{"healthUserId":"u1"}"#]
+    static let pkce = PKCE()
+
+    /// Cada siete días caduca el permiso si el proyecto de Google está en «Prueba»: al volver a entrar no se baja todo otra vez.
+    @Test func renewingThePermissionKeepsWhatIsAlreadyThere() async throws {
+        let db = try database(healthKit: false, google: true)
+        let connected = now.addingTimeInterval(-30 * 86_400)
+        try db.updateConnection {
+            $0.googleStatus = .needsReauth
+            $0.connectedAt = connected
+            $0.healthUserId = "u1"
+            $0.grantedScopes = ["x", "y"]
+            $0.lastError = "caducado"
+        }
+        try db.setSynced("google", until: now.addingTimeInterval(-2 * 86_400))
+        let engine = SyncEngine(db: db, google: google(CannedTransport(Self.account), connected: false), apple: nil, now: { now }, utcOffset: { 7200 })
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce) == false)
+        var c = try db.connection()
+        #expect(c.googleStatus == .active && c.connectedAt == connected && c.backfillCompleted && c.lastError == nil)
+
+        // Demasiado tiempo sin conectar para que una sincronización normal llegue a lo último que se trajo: desde el principio.
+        try db.setSynced("google", until: now.addingTimeInterval(-120 * 86_400))
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce))
+        c = try db.connection()
+        #expect(c.connectedAt == now && !c.backfillCompleted)
+
+        // Otra cuenta, un permiso que antes no diste (de eso no hay nada traído), o si la desconectaste tú: también.
+        try db.setSynced("google", until: now)
+        try db.updateConnection { $0.backfillCompleted = true; $0.healthUserId = "u2" }
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce))
+        try db.updateConnection { $0.backfillCompleted = true; $0.grantedScopes = ["y"] }
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce))
+        try db.updateConnection { $0.backfillCompleted = true }
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce) == false)
+        await engine.disconnectGoogle()
+        #expect(try db.connection().googleStatus == .disconnected)
+        #expect(try await engine.connectGoogle(code: "c", pkce: Self.pkce))
+    }
+
+    /// Una sincronización que se cuela mientras se vuelve a conectar solo trae los últimos 90 días: no tapa el hueco de los que hay antes.
+    @Test func theGapIsMeasuredBeforeReconnecting() async throws {
+        let db = try database(healthKit: false, google: true)
+        try db.updateConnection {
+            $0.healthUserId = "u1"
+            $0.grantedScopes = ["x"]
+        }
+        try db.setSynced("google", until: now.addingTimeInterval(-120 * 86_400))
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "identity", reached: signal, responses: Self.account)
+        let engine = SyncEngine(db: db, google: google(transport), apple: nil, now: { now }, utcOffset: { 7200 })
+        let connecting = Task { try await engine.connectGoogle(code: "c", pkce: Self.pkce) }
+        for await _ in reached { break }
+        #expect(await engine.sync(.open).google.ok)
+        #expect(try db.syncedUntil("google") == now)
+        transport.release()
+        #expect(try await connecting.value)
+    }
+
+    /// Restauras la copia en otro iPhone a mitad del historial: sin permiso, Google no contesta. Al volver a entrar sigue por donde iba.
+    @Test func aRestoredCopyGoesOnWhereItWas() async throws {
+        let db = try database(healthKit: false, google: true)
+        let tokens = InMemoryTokenStore(nil)
+        let client = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: CannedTransport([:]), tokens: tokens,
+                                        sleep: { _ in })
+        let engine = SyncEngine(db: db, google: client, apple: nil, now: { now }, utcOffset: { 7200 })
+        let until = now.addingTimeInterval(-500 * 86_400)
+        var daily = HistoryImportState()
+        daily.appleDone = true
+        daily.googleDailyUntil = until
+        var minutes = daily
+        minutes.googleDailyDone = true
+        minutes.googleMinutesStart = now
+        minutes.googleMinutesUntil = until
+        for (saved, phase) in [(daily, HistoryImportState.Phase.googleDaily), (minutes, .googleMinutes)] {
+            await tokens.clear()
+            try db.writeState("history_import", saved)
+            let alone = await engine.importHistory()
+            #expect(alone.isComplete)
+            #expect(await engine.prepareHistory() == alone)
+            await tokens.save(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+            let s = await engine.prepareHistory()
+            #expect(s.phase == phase && !s.googleMinutesDone && !s.metricsDone)
+            #expect(s.googleDailyUntil == until && s.googleMinutesUntil == saved.googleMinutesUntil)
+            #expect(await engine.importHistory().isComplete)
+            #expect(await engine.prepareHistory().isComplete)
+        }
+    }
+
+    /// Con mala red, avisar a Google tarda. Lo que se sincronice mientras tanto (la app repite la que se cortó) ni le pregunta ni pide
+    /// volver a conectar.
+    @Test func disconnectingLeavesNothingAskingToReconnect() async throws {
+        let db = try database(healthKit: false, google: true)
+        try db.updateConnection { $0.lastError = "algo" }
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "revoke", reached: signal)
+        let engine = SyncEngine(db: db, google: google(transport), apple: nil, now: { now }, utcOffset: { 7200 })
+        let leaving = Task { await engine.disconnectGoogle() }
+        for await _ in reached { break }
+        let r = await engine.sync(.open)
+        #expect(r.google.skipped && r.google.error == nil && r.notifications.isEmpty)
+        #expect(try db.connection().googleStatus == .disconnected && (db.connection()).lastError == nil)
+        transport.release()
+        await leaving.value
+        #expect(try db.connection().googleStatus == .disconnected && (db.connection()).lastError == nil)
+    }
+}
+
+/// Lo que se pide con otra sincronización en marcha.
+@Suite struct JoinedSyncTests {
+    let now = ISO8601DateFormatter().date(from: "2026-09-29T19:00:00Z")!
+
+    func engine(_ transport: HTTPTransport, apple: AppleHealthProvider? = nil) throws -> (SyncEngine, AppDatabase) {
+        let db = try AppDatabase.inMemory()
+        try db.updateConnection { $0.googleStatus = .active }
+        try db.setSynced("google", until: now.addingTimeInterval(-3600))
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: tokens, sleep: { _ in })
+        return (SyncEngine(db: db, google: google, apple: apple, now: { now }, utcOffset: { 7200 }), db)
+    }
+
+    /// Conectas Salud mientras Google sigue bajando: lo del reloj llega al acabar, sin tener que volver a abrir la app.
+    @Test func healthConnectedDuringASyncIsReadAfterIt() async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "sleep/dataPoints:reconcile", reached: signal)
+        let workout = try #require(SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200).activities.last { $0.source == .appleHealth })
+        let (engine, db) = try engine(transport, apple: FakeWatch(imp: AppleHealthImport(workouts: [workout])))
+        let first = Task { await engine.sync(.open) }
+        for await _ in reached { break }
+        try db.updateSettings { $0.healthKitEnabled = true }
+        let second = Task { await engine.sync(.open) }
+        transport.release()
+        #expect(await first.value.apple.skipped)
+        let report = await second.value
+        #expect(report.apple.ok && !report.apple.skipped && report.newWatchWorkoutIDs == [workout.id])
+        #expect(try db.recentSyncLog().filter { $0.source == "google_health" }.count == 1)
+    }
+
+    /// La primera importación no se da por hecha porque hubiera una sincronización normal en marcha.
+    @Test func theFirstImportWaitsItsTurn() async throws {
+        let (reached, signal) = AsyncStream<Void>.makeStream()
+        let transport = GateTransport(at: "sleep/dataPoints:reconcile", reached: signal)
+        let (engine, db) = try engine(transport)
+        let first = Task { await engine.sync(.open) }
+        for await _ in reached { break }
+        let second = Task { await engine.sync(.backfill, backfillDays: 180) }
+        transport.release()
+        _ = await (first.value, second.value)
+        #expect(try db.connection().backfillCompleted)
+        #expect(try db.recentSyncLog().filter { $0.source == "google_health" }.map(\.kind).sorted() == ["backfill", "open"])
+    }
+}
+
+/// Google de mentira que retiene la primera petición que acaba así hasta que se le dice.
+final class GateTransport: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var open = false
+    private var waiting: CheckedContinuation<Void, Never>?
+    let at: String
+    let reached: AsyncStream<Void>.Continuation
+    let responses: [String: String]
+
+    init(at: String, reached: AsyncStream<Void>.Continuation, responses: [String: String] = [:]) {
+        self.at = at
+        self.reached = reached
+        self.responses = responses
+    }
+
+    func release() {
+        let next = lock.withLock {
+            open = true
+            defer { waiting = nil }
+            return waiting
+        }
+        next?.resume()
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if request.url!.path.hasSuffix(at) {
+            reached.yield()
+            await withCheckedContinuation { c in
+                let now = lock.withLock {
+                    if !open { waiting = c }
+                    return open
+                }
+                if now { c.resume() }
+            }
+        }
+        let body = responses.first { request.url!.path.hasSuffix($0.key) }?.value ?? "{}"
+        return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 

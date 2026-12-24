@@ -72,7 +72,13 @@ public actor SyncEngine {
     private var lastGoogleRun: Date?
     /// Tras el último cálculo faltaba la noche de hoy (o sus vitales).
     private var waitingForNight = false
-    private var inFlight: Task<SyncReport, Never>?
+    private var inFlight: (reason: SyncReason, task: Task<SyncReport, Never>)?
+    /// La importación del historial en marcha: solo una a la vez, porque leen y guardan el mismo estado.
+    var historyRun: Task<HistoryImportState, Never>?
+    /// Se están borrando los datos: hasta `reopen` no empieza nada.
+    private(set) var isClosed = false
+    /// Se está desconectando Google: lo que empiece mientras tanto ya no le pregunta.
+    private var isLeavingGoogle = false
     /// Avisos no fatales de la sincronización de Google en curso (datos secundarios que fallaron, puntos ilegibles).
     private var googleWarnings: [String] = []
 
@@ -91,21 +97,52 @@ public actor SyncEngine {
     /// lo que ya se puede enseñar antes de que acabe.
     public func sync(_ reason: SyncReason, backfillDays: Int = 90, progress: ImportProgressHandler? = nil,
                      step: SyncStepHandler? = nil) async -> SyncReport {
-        if let inFlight { return await inFlight.value }
+        if let running = inFlight {
+            let r = await finish(running.task)
+            guard !r.google.cut, !r.apple.cut, !Task.isCancelled else { return r }
+            // La que estaba en marcha no traía lo que se pide: la primera importación, o el reloj si has conectado Salud después.
+            if reason == .backfill, running.reason != .backfill {
+                return await sync(reason, backfillDays: backfillDays, progress: progress, step: step)
+            }
+            return r.apple.skipped && readsAppleHealth ? await sync(.healthKitDelivery, step: step) : r
+        }
+        guard !isClosed else {
+            let cut = SourceResult(ok: false, records: 0, error: nil, skipped: true, cut: true)
+            return SyncReport(google: cut, apple: cut, output: nil, newWatchWorkoutIDs: [], notifications: [], snapshot: nil)
+        }
         let task = Task { await self.run(reason, backfillDays: backfillDays, progress: progress, step: reason == .backfill ? nil : step) }
-        inFlight = task
+        inFlight = (reason, task)
+        return await finish(task)
+    }
+
+    private func finish(_ task: Task<SyncReport, Never>) async -> SyncReport {
         let r = await task.value
-        if inFlight == task { inFlight = nil }
+        if inFlight?.task == task { inFlight = nil }
         return r
     }
 
-    /// Corta la sincronización en curso y espera a que pare, para poder borrar los datos sin que nada los vuelva a escribir.
+    /// Corta la sincronización en curso y espera a que pare.
     public func stop() async {
-        while let task = inFlight {
+        while let task = inFlight?.task {
             task.cancel()
-            _ = await task.value
-            if inFlight == task { inFlight = nil }
+            _ = await finish(task)
         }
+    }
+
+    /// Para poder borrar los datos sin que nada los vuelva a escribir: corta la sincronización y el historial, los haya empezado quien los
+    /// haya empezado, espera a que paren y no deja empezar nada más hasta `reopen`.
+    public func close() async {
+        isClosed = true
+        historyRun?.cancel()
+        await stop()
+        await stopHistory()
+    }
+
+    public func reopen() { isClosed = false }
+
+    /// Salud está conectada: hay que leer lo que traiga el reloj.
+    private var readsAppleHealth: Bool {
+        apple?.isAvailable == true && (try? db.settings())?.healthKitEnabled == true
     }
 
     private func run(_ reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?, step: SyncStepHandler?) async -> SyncReport {
@@ -172,6 +209,7 @@ public actor SyncEngine {
 
     @discardableResult
     public func recompute() throws -> MetricsOutput {
+        guard !isClosed else { throw CancellationError() }
         let n = now()
         let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset())
         let out = MetricsEngine.run(input)
@@ -213,6 +251,8 @@ public actor SyncEngine {
         try? db.writeState("notified", raw)
     }
 
+    private static let cutMessage = "Cortada antes de terminar"
+
     // MARK: Apple Health (Apple Watch)
 
     private func runApple(settings: AppSettings, backfillDays: Int, reason: SyncReason,
@@ -240,9 +280,11 @@ public actor SyncEngine {
             if let step, !newIDs.isEmpty, let out = try? recompute() { await step(SyncStep(output: out)) }
             return (SourceResult(ok: true, records: records, error: nil, skipped: false), newIDs)
         } catch {
+            // Como con Google: si la han cortado, no ha fallado nada.
+            let message = Task.isCancelled ? Self.cutMessage : String(describing: error)
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "apple_health", kind: reason.rawValue, status: "error",
-                                     records: 0, error: String(describing: error)))
-            return (SourceResult(ok: false, records: 0, error: String(describing: error), skipped: false), [])
+                                     records: 0, error: message))
+            return (SourceResult(ok: false, records: 0, error: message, skipped: false, cut: Task.isCancelled), [])
         }
     }
 
@@ -262,7 +304,7 @@ public actor SyncEngine {
 
     private func runGoogle(settings: AppSettings, reason: SyncReason, backfillDays: Int, progress: ImportProgressHandler?,
                            step: SyncStepHandler?) async -> SourceResult {
-        guard let google else { return .skippedResult }
+        guard let google, !isLeavingGoogle else { return .skippedResult }
         guard await google.isConnected() else {
             // La copia de iCloud restaurada en otro iPhone trae los datos, pero no el permiso de Google: hay que volver a entrar.
             if (try? db.connection())?.googleStatus == .active { try? db.updateConnection { $0.googleStatus = .needsReauth } }
@@ -311,7 +353,7 @@ public actor SyncEngine {
         } catch {
             // Si la ha cortado iOS (o el borrado de los datos), no hay nada roto que contar: la próxima sigue donde se quedó.
             let cut = Task.isCancelled || error is CancellationError
-            let message = cut ? "Cortada antes de terminar" : String(describing: error)
+            let message = cut ? Self.cutMessage : String(describing: error)
             if !cut { try? db.updateConnection { $0.lastError = message } }
             try? db.log(SyncLogEntry(startedAt: start, finishedAt: now(), source: "google_health", kind: reason.rawValue, status: "error",
                                      records: 0, error: message))
@@ -505,29 +547,55 @@ public actor SyncEngine {
 
     // MARK: Conexión
 
-    public func connectGoogle(code: String, pkce: PKCE) async throws {
+    /// Devuelve si hay que traerlo todo desde el principio. Si solo había caducado el permiso, es la misma cuenta y no concede nada que antes
+    /// faltara, no: lo que ya se trajo sigue valiendo y una sincronización normal pide lo que falta desde la última.
+    @discardableResult
+    public func connectGoogle(code: String, pkce: PKCE) async throws -> Bool {
         guard let google else { throw HealthAPIError.notConfigured }
+        let before = try db.connection()
+        let sinceLast = try db.syncedUntil("google").map { now().timeIntervalSince($0) } ?? .infinity
         let tokens = try await google.exchange(code: code, pkce: pkce)
+        // Una que hubiera empezado sin permiso acabaría diciendo que hay que volver a conectar.
+        await stop()
         let identity = try? await google.identity()
         let settings = try? await google.settings()
+        let sameAccount = before.healthUserId != nil && before.healthUserId == identity?.healthUserId
+        let nothingNew = Set(tokens.grantedScopes).isSubset(of: before.grantedScopes)
+        let goesOn = sameAccount && nothingNew && before.backfillCompleted && sinceLast < Self.normalSyncReach
         try db.updateConnection {
             $0.googleStatus = .active
-            $0.connectedAt = self.now()
+            if !goesOn {
+                $0.connectedAt = self.now()
+                $0.backfillCompleted = false
+            }
             $0.grantedScopes = tokens.grantedScopes
             $0.healthUserId = identity?.healthUserId
             $0.timeZone = settings?.timeZone
             $0.lastError = nil
         }
+        // La próxima pregunta a Google aunque la anterior, sin permiso, sea de hace un momento.
+        lastGoogleRun = nil
         try db.recordPrivacyEvent("vinculación Google Health")
+        return !goesOn
     }
 
+    /// Hasta dónde llega hacia atrás una sincronización normal (90 días), con margen.
+    private static let normalSyncReach: TimeInterval = 80 * 86_400
+
     public func disconnectGoogle() async {
-        await google?.disconnect()
+        // Lo que esté en marcha no puede seguir pidiendo, ni darla otra vez por conectada al terminar. Y revocar el permiso puede tardar: antes
+        // queda dicho que está desconectada, para que nadie pida volver a conectar.
+        isLeavingGoogle = true
+        defer { isLeavingGoogle = false }
+        await stop()
+        await stopHistory()
         try? db.updateConnection {
             $0.googleStatus = .disconnected
             $0.healthUserId = nil
             $0.grantedScopes = []
+            $0.lastError = nil
         }
+        await google?.disconnect()
         try? db.recordPrivacyEvent("desvinculación Google Health")
     }
 }

@@ -21,6 +21,8 @@ public struct HistoryImportState: Codable, Sendable, Hashable {
     public var googleMinutesStart: Date?
     public var googleMinutesUntil: Date?
     public var googleMinutesDone = false
+    /// Desde qué fase se quedó Google sin preguntar, por no estar conectado cuando le tocó.
+    public var googleMissed: Phase?
     public var metricsStart: Date?
     public var metricsUntil: Date?
     public var metricsDone = false
@@ -81,6 +83,44 @@ public struct HistoryImportState: Codable, Sendable, Hashable {
         }
     }
 
+    /// Se dio por terminada sin pedirle nada: no estaba conectada cuando le tocó.
+    var appleSkipped: Bool { appleDone && appleStart == nil }
+    /// Lo mismo con Google, y desde qué fase. Antes no se apuntaba: se nota en que no llegó a pedirse ni el primer tramo.
+    var googlePending: Phase? { googleMissed ?? (googleDailyDone && googleDailyUntil == nil ? .googleDaily : nil) }
+
+    /// Google vuelve a estar conectado: sigue por donde iba, y al final se recalcula.
+    mutating func resumeGoogle() {
+        if googlePending == .googleDaily { googleDailyDone = false }
+        googleMinutesDone = false
+        googleMissed = nil
+        restart(google: false, apple: false)
+    }
+
+    /// El historial de esas fuentes, y el recálculo, desde el principio.
+    mutating func restart(google: Bool, apple: Bool) {
+        if google {
+            googleDailyUntil = nil
+            googleEmptyChunks = 0
+            googleDailyDone = false
+            googleMinutesStart = nil
+            googleMinutesUntil = nil
+            googleMinutesDone = false
+            googleMissed = nil
+        }
+        if apple {
+            appleStart = nil
+            appleUntil = nil
+            appleEarliest = nil
+            appleDone = false
+        }
+        metricsStart = nil
+        metricsUntil = nil
+        metricsDone = false
+        finishedAt = nil
+        lastError = nil
+        failures = 0
+    }
+
     mutating func noteOldest(_ date: Date?) {
         guard let date else { return }
         oldestData = min(oldestData ?? date, date)
@@ -108,34 +148,60 @@ extension SyncEngine {
     }
 
     /// Al volver a vincular una fuente, su historial (y el recálculo) empiezan de nuevo.
-    public func resetHistory(google: Bool, apple: Bool) {
+    public func resetHistory(google: Bool, apple: Bool) async {
+        // La que esté en marcha leyó el estado al empezar y lo guarda entero tras cada tramo: pisaría este.
+        while historyRun != nil { await stopHistory() }
         var s = historyState()
-        if google {
-            s.googleDailyUntil = nil
-            s.googleEmptyChunks = 0
-            s.googleDailyDone = false
-            s.googleMinutesStart = nil
-            s.googleMinutesUntil = nil
-            s.googleMinutesDone = false
-        }
-        if apple {
-            s.appleStart = nil
-            s.appleUntil = nil
-            s.appleEarliest = nil
-            s.appleDone = false
-        }
-        s.metricsStart = nil
-        s.metricsUntil = nil
-        s.metricsDone = false
-        s.finishedAt = nil
-        s.failures = 0
+        s.restart(google: google, apple: apple)
         try? db.writeState(Self.historyKey, s)
     }
 
+    /// Por dónde seguir. Una fuente que no estaba conectada cuando le tocó se dio por terminada sin preguntarle: si ahora sí lo está, le
+    /// toca a ella.
+    public func prepareHistory() async -> HistoryImportState {
+        let s = historyState()
+        guard historyRun == nil else { return s }
+        var google = false, apple = false
+        if s.appleSkipped, let watch = self.apple, watch.isAvailable, (try? db.settings())?.healthKitEnabled == true {
+            apple = await watch.earliestSampleDate() != nil
+        }
+        if s.googlePending != nil, let client = self.google { google = await client.isConnected() }
+        // Mientras se preguntaba puede haber empezado otra importación, o haberse vinculado una fuente.
+        guard google || apple, historyRun == nil, historyState() == s else { return historyState() }
+        var fresh = s
+        if apple { fresh.restart(google: false, apple: true) }
+        if google { fresh.resumeGoogle() }
+        try? db.writeState(Self.historyKey, fresh)
+        return fresh
+    }
+
+    func stopHistory() async {
+        while let task = historyRun {
+            task.cancel()
+            _ = await task.value
+            if historyRun == task { historyRun = nil }
+        }
+    }
+
     /// Importa el historial completo hacia atrás, tramo a tramo, hasta terminar, agotar `budget` segundos o cancelarse la
-    /// tarea. Guarda el estado tras cada tramo y avisa a `progress` (con `newData` si han llegado datos que enseñar).
+    /// tarea. Guarda el estado tras cada tramo y avisa a `progress` (con `newData` si han llegado datos que enseñar). Si ya hay una en
+    /// marcha (la de la noche, o la de antes de salir de la app, que está acabando su tramo), espera a que termine.
     public func importHistory(budget: TimeInterval = .infinity,
                               progress: (@Sendable (HistoryImportState, _ newData: Bool) async -> Void)? = nil) async -> HistoryImportState {
+        while let other = historyRun {
+            _ = await other.value
+            if historyRun == other { historyRun = nil }
+        }
+        guard !Task.isCancelled, !isClosed else { return historyState() }
+        let task = Task { await self.runHistory(budget: budget, progress: progress) }
+        historyRun = task
+        let state = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
+        if historyRun == task { historyRun = nil }
+        return state
+    }
+
+    private func runHistory(budget: TimeInterval,
+                            progress: (@Sendable (HistoryImportState, _ newData: Bool) async -> Void)?) async -> HistoryImportState {
         var state = historyState()
         guard !state.isComplete else { return state }
         let clock = Date()
@@ -249,8 +315,9 @@ extension SyncEngine {
             }
             let lower = max(floor.addingTimeInterval(-day), upper.addingTimeInterval(-Self.appleChunkDays * day))
             let imp = try await apple.importHistory(from: lower, to: upper)
+            let workoutsBefore = (try? db.activityIDs(source: .appleHealth).count) ?? 0
             try saveApple(imp)
-            s.workouts += imp.workouts.count
+            s.workouts += max(0, ((try? db.activityIDs(source: .appleHealth).count) ?? 0) - workoutsBefore)
             s.appleUntil = lower
             if lower <= floor { s.appleDone = true }
             s.noteOldest(imp.workouts.map(\.start).min())
@@ -260,6 +327,7 @@ extension SyncEngine {
             guard let google, await google.isConnected() else {
                 s.googleDailyDone = true
                 s.googleMinutesDone = true
+                s.googleMissed = .googleDaily
                 return false
             }
             guard conn.backfillCompleted else { throw HistoryImportError.waitingForFirstImport }
@@ -279,6 +347,7 @@ extension SyncEngine {
         case .googleMinutes:
             guard let google, await google.isConnected() else {
                 s.googleMinutesDone = true
+                s.googleMissed = .googleMinutes
                 return false
             }
             let start = s.googleMinutesStart ?? (conn.connectedAt ?? now()).addingTimeInterval(-Self.firstImportDays * day)

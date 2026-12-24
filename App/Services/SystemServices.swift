@@ -28,6 +28,7 @@ enum BackgroundSync {
             // iOS puede abrir la app solo para esto, sin pantalla: hay que leer antes los ajustes. Y la siguiente se deja programada ya, por si
             // corta esta a medias.
             if model.phase == .loading { model.reloadState() }
+            guard model.settings.onboardingCompleted else { return end.finish(success: true) }
             schedule(usualWakeMinutes: model.profile.usualWakeMinutes)
             await model.sync(reason, awaitReports: true)
             // Por la noche (cargando y con Wi-Fi) avanza también el historial completo.

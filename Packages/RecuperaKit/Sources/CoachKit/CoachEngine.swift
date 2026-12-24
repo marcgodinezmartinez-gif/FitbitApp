@@ -138,6 +138,8 @@ public actor CoachEngine {
     let keys: @Sendable (String) -> String?
     let makeProvider: @Sendable (String, String) -> any LLMProvider
     let clock: @Sendable () -> Date
+    /// Sube al borrar los datos.
+    private(set) var discarded = 0
 
     public init(db: AppDatabase, keys: @escaping @Sendable (String) -> String?,
                 makeProvider: @escaping @Sendable (String, String) -> any LLMProvider = CoachEngine.defaultProvider,
@@ -150,6 +152,14 @@ public actor CoachEngine {
 
     public static func defaultProvider(_ id: String, _ key: String) -> any LLMProvider {
         id == "gemini" ? GeminiProvider(apiKey: key) : AnthropicProvider(apiKey: key)
+    }
+
+    /// Se van a borrar los datos: lo que la IA conteste a algo pedido antes ya no se guarda.
+    public func discardPending() { discarded += 1 }
+
+    /// Tras esperar a la IA: si mientras tanto se han borrado los datos (`started`, lo que valía `discarded` al preguntar), no se sigue.
+    func checkStillWanted(since started: Int) throws {
+        guard discarded == started else { throw CancellationError() }
     }
 
     /// «Probar conexión» con una clave y un modelo (RF-COA-21).
@@ -299,6 +309,7 @@ public actor CoachEngine {
                   emit: @escaping @Sendable (CoachEvent) -> Void) async throws -> (CoachMessageRecord, LLMResponse)? {
         var dataUsed: [CoachDataRef] = []
         var proposal: GoalProposal?
+        let started = discarded
         for _ in 0..<Self.maxSteps {
             try Task.checkCancellation()
             let request = LLMRequest(model: thread.model, system: context.system, tools: context.tools,
@@ -316,8 +327,10 @@ public actor CoachEngine {
                     }
                 }
             } catch let e as LLMError {
+                try checkStillWanted(since: started)
                 throw CoachError.provider(e)
             }
+            try checkStillWanted(since: started)
             guard let r = response else { throw CoachError.provider(.protocolError("sin respuesta")) }
             let servedModel = r.model.isEmpty ? thread.model : r.model
             let cost = ModelCatalog.cost(r.usage, provider: thread.provider, model: servedModel, on: clock())

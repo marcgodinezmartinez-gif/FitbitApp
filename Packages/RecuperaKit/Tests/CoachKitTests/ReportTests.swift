@@ -5,6 +5,53 @@ import Testing
 @testable import MetricsKit
 @testable import Store
 
+/// Una IA que no contesta hasta que se le dice.
+struct GatedProvider: LLMProvider {
+    actor Gate {
+        private var arrived = 0
+        private var open = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var watchers: [(count: Int, c: CheckedContinuation<Void, Never>)] = []
+
+        func enter() async {
+            arrived += 1
+            for w in watchers where arrived >= w.count { w.c.resume() }
+            watchers.removeAll { arrived >= $0.count }
+            if !open { await withCheckedContinuation { waiting.append($0) } }
+        }
+
+        func reached(_ count: Int) async {
+            if arrived < count { await withCheckedContinuation { watchers.append((count, $0)) } }
+        }
+
+        func release() {
+            open = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    let text: String
+    let gate = Gate()
+    var id: String { "anthropic" }
+
+    func stream(_ request: LLMRequest) -> AsyncThrowingStream<LLMStreamEvent, Error> {
+        AsyncThrowingStream { c in
+            Task {
+                await gate.enter()
+                c.yield(.completed(LLMResponse(turn: NativeTurn(role: .assistant, content: .string(text)), text: text, toolCalls: [], stop: .endTurn,
+                                               usage: TokenUsage(inputTokens: 1000, outputTokens: 1000), model: request.model)))
+                c.finish()
+            }
+        }
+    }
+
+    func userTurn(text: String) -> NativeTurn { NativeTurn(role: .user, content: .string(text)) }
+    func toolResultsTurn(_ outputs: [ToolOutput]) -> NativeTurn { NativeTurn(role: .tool, content: .null) }
+    func toolCalls(in turn: NativeTurn) -> [ToolCall] { [] }
+    func testConnection(model: String) async throws {}
+}
+
 @Suite struct AIReportTests {
     let now = utc("2026-09-29T19:00")
 
@@ -105,6 +152,31 @@ import Testing
         #expect(body["generationConfig"]?["responseMimeType"]?.stringValue == "application/json")
         #expect(body["tools"] == nil)
         #expect(db.aiReport(.weekly, periodStart: monday)?.weekly == w)
+    }
+
+    /// Borras tus datos mientras la IA redacta: lo que conteste después ya no se guarda, ni el gasto.
+    @Test func whatTheAIAnswersAfterWipingIsDropped() async throws {
+        let db = try AppDatabase.inMemory()
+        try db.updateSettings { $0.coachEnabled = true }
+        let provider = GatedProvider(text: Self.morningJSON)
+        let fixedNow = now
+        let engine = CoachEngine(db: db, keys: { _ in "k" }, makeProvider: { _, _ in provider }, clock: { fixedNow })
+        let snapshot = makeSnapshot(now: now)
+        let today = snapshot.output.current!.date
+        let report = Task { try await engine.morningSummary(snapshot: snapshot) }
+        let analysis = Task { try await engine.analyzeDay(today, snapshot: snapshot) }
+        await provider.gate.reached(2)
+        await engine.discardPending()
+        try db.wipeAll()
+        await provider.gate.release()
+        await #expect(throws: CancellationError.self) { try await report.value }
+        await #expect(throws: CancellationError.self) { try await analysis.value }
+        #expect(db.aiReport(.morning, periodStart: today) == nil)
+        #expect(try db.dayAnalyses(date: today.isoString).isEmpty && db.threads().isEmpty)
+        #expect(try db.coachSpend(fromDay: "2026-01-01").costUSD == 0)
+        // Lo que se pida después, sí.
+        try db.updateSettings { $0.coachEnabled = true }
+        #expect(try await engine.morningSummary(snapshot: snapshot).morning != nil)
     }
 
     @Test func invalidOrUnsafeResponsesAreNotSaved() async throws {

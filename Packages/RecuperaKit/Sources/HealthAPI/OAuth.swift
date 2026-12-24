@@ -139,8 +139,11 @@ public enum OAuthFlow {
         formRequest(OAuthConfig.tokenEndpoint, ["client_id": config.clientID, "grant_type": "refresh_token", "refresh_token": refreshToken])
     }
 
+    /// Con mala red no puede tener esperando a quien se desconecta o borra sus datos.
     public static func revokeRequest(token: String) -> URLRequest {
-        formRequest(OAuthConfig.revocationEndpoint, ["token": token])
+        var r = formRequest(OAuthConfig.revocationEndpoint, ["token": token])
+        r.timeoutInterval = 10
+        return r
     }
 
     static func formRequest(_ url: URL, _ fields: [String: String]) -> URLRequest {

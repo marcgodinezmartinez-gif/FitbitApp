@@ -56,7 +56,9 @@ final class RunsModel {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var refreshAgain = false
-    /// Quien espera a que acabe el cálculo en marcha (`finish`).
+    /// Búsquedas de tus pasadas por un segmento recién creado.
+    @ObservationIgnored private var scans = 0
+    /// Quien espera a que acabe lo que está en marcha (`finish`).
     @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
     var today: LocalDate { LocalDate(Date(), utcOffsetSeconds: TimeZone.current.secondsFromGMT()) }
@@ -78,8 +80,7 @@ final class RunsModel {
         defer {
             refreshing = false
             isLoading = false
-            waiting.forEach { $0.resume() }
-            waiting = []
+            wakeWaiting()
         }
         repeat {
             refreshAgain = false
@@ -128,11 +129,18 @@ final class RunsModel {
         } while refreshAgain
     }
 
-    /// Espera a que acabe el cálculo en marcha: guarda resúmenes y segmentos, y al borrar los datos no puede hacerlo después.
+    /// Espera a que acabe lo que esté en marcha: guarda resúmenes y segmentos, y al borrar los datos no puede hacerlo después.
     @MainActor
     func finish() async {
-        guard refreshing else { return }
+        guard refreshing || scans > 0 else { return }
         await withCheckedContinuation { waiting.append($0) }
+    }
+
+    @MainActor
+    private func wakeWaiting() {
+        guard !refreshing, scans == 0 else { return }
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 
     var offset: Int { TimeZone.current.secondsFromGMT() }
@@ -518,6 +526,11 @@ final class RunsModel {
         }
         guard let db = model.db else { return nil }
         try? db.saveSegment(segment, id: segment.id)
+        scans += 1
+        defer {
+            scans -= 1
+            wakeWaiting()
+        }
         await refreshSegments(model: model, runs: Array(runsByID.values))
         return segment
     }

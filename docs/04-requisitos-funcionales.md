@@ -350,9 +350,11 @@ Y puede cambiar el objetivo a 85 % o 70 % y la hora se recalcula al instante
 ```gherkin
 Dado que tengo datos importados, diario y conversaciones del Coach en el iPhone
 Cuando elijo «Borrar todos los datos» y confirmo con Face ID
-Entonces el token de Google se revoca y se elimina del Llavero
+Entonces la app corta lo que esté trayendo, calculando o redactando, y dice «Borrando tus datos…»
+Y el token de Google se elimina del Llavero y se revoca
 Y la base de datos local, la instantánea de los widgets y las conversaciones se eliminan
-Y la app vuelve a la pantalla de bienvenida
+Y la app vuelve a la pantalla de bienvenida, donde no trae nada hasta que lo pidas
+Y ningún dato de antes vuelve a aparecer, tampoco lo que ya se había pedido y llega después
 ```
 
 **RF-DIA-06 · Impacto de hábitos**
