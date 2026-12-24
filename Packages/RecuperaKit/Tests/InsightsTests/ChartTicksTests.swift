@@ -76,4 +76,12 @@ import MetricsKit
         #expect(LocalDate(year: 2026, month: 1, day: 14).start(in: madrid) == date("2026-01-14 00:00"))
         #expect(LocalDate(year: 2026, month: 7, day: 14).start(in: madrid, minute: 435) == date("2026-07-14 07:15"))
     }
+
+    /// Corres 40 min con el Watch: la línea de la pulsera se corta ahí, y un cuarto de hora sin dato no la corta.
+    @Test func linesStopWhereThereIsNothing() {
+        let minutes = [0, 5, 10, 25, 65, 70, 200]
+        let parts = ChartLines.stretches(minutes, maxGap: 900) { Date(timeIntervalSince1970: Double($0) * 60) }
+        #expect(parts == [[0, 5, 10, 25], [65, 70], [200]])
+        #expect(ChartLines.stretches([Int](), maxGap: 900) { _ in Date() }.isEmpty)
+    }
 }

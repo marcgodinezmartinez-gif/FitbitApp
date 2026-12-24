@@ -165,6 +165,12 @@ struct HeartRateChart: View {
     var zones: HRZones?
     var compareSources = false
 
+    /// Una línea por fuente y rato seguido: sin la pulsera, o corriendo con el Watch, no se une lo de antes con lo de después.
+    private var lines: [(id: String, samples: [Sample])] {
+        Dictionary(grouping: samples, by: \.source).values.flatMap { ChartLines.stretches($0, maxGap: 15 * 60, time: \.time) }
+            .map { (id: $0[0].id, samples: $0) }.sorted { ($0.samples[0].time, $0.id) < ($1.samples[0].time, $1.id) }
+    }
+
     /// Eje ajustado a lo que hay (de 10 en 10 lpm) en vez de 0–200: en un día tranquilo la curva ocupaba una franja.
     var domain: ClosedRange<Double> {
         guard let lo = samples.map(\.bpm).min(), let hi = samples.map(\.bpm).max() else { return 40...180 }
@@ -182,10 +188,12 @@ struct HeartRateChart: View {
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 3]))
                 }
             }
-            ForEach(samples) { s in
-                LineMark(x: .value("Hora", s.time), y: .value("lpm", s.bpm), series: .value("Fuente", s.source.label))
-                    .foregroundStyle(by: .value("Fuente", s.source.label))
-                    .interpolationMethod(.monotone)
+            ForEach(lines, id: \.id) { line in
+                ForEach(line.samples) { s in
+                    LineMark(x: .value("Hora", s.time), y: .value("lpm", s.bpm), series: .value("Tramo", line.id))
+                        .foregroundStyle(by: .value("Fuente", s.source.label))
+                        .interpolationMethod(.monotone)
+                }
             }
         }
         .chartForegroundStyleScale(["Apple Watch": Palette.recoveryLow, "Fitbit Air": Palette.fitbit, "Manual": Palette.textSecondary])

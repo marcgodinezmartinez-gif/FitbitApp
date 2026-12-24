@@ -1,6 +1,17 @@
 import Foundation
 import MetricsKit
 
+public enum ChartLines {
+    /// Los puntos en tramos seguidos: donde faltan más de `maxGap` segundos, la línea se corta en vez de inventarse lo de en medio.
+    public static func stretches<T>(_ points: [T], maxGap: TimeInterval, time: (T) -> Date) -> [[T]] {
+        var out: [[T]] = []
+        for p in points {
+            if let last = out.last?.last, time(p).timeIntervalSince(time(last)) <= maxGap { out[out.count - 1].append(p) } else { out.append([p]) }
+        }
+        return out
+    }
+}
+
 /// Marcas del eje de fechas de una gráfica: pocas, en sitios redondos (horas en punto, lunes, principios de mes) y ninguna pegada a un borde,
 /// donde su etiqueta, que va centrada, saldría cortada.
 public enum ChartTicks {
