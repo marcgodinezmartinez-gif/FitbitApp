@@ -90,6 +90,6 @@ Detalle en [14-plan-de-proyecto-y-riesgos.md](14-plan-de-proyecto-y-riesgos.md);
 | D-3 | Nombre de la app | Pendiente (sin «WHOOP», «Fitbit» ni «Google» en el nombre) | 11 |
 | D-4 | Deportes principales | Carrera, ciclismo, fuerza y caminar | 04, 05 |
 | D-7 | Modo de la app en Google Cloud: *Testing* (reconectar cada 7 días) o producción sin verificar (aviso de «app no verificada» una vez) | Producción sin verificar, tras comprobarlo en el *spike* | 10 |
-| D-11 | Si los ≈ 200 minutos mensuales de macOS del plan gratuito de GitHub se quedan cortos: hacer público el repositorio, pagar minutos o pasar a Xcode Cloud | Empezar con el plan gratuito y ahorrar minutos (doc. 08 §6) | 08, 15 |
+| D-11 | Si los ≈ 200 minutos mensuales de macOS del plan gratuito de GitHub se quedan cortos: hacer público el repositorio, pagar minutos o pasar a Xcode Cloud | **Decidido: repositorio público**, con minutos sin límite (doc. 08 §6) | 08, 15 |
 | D-12 | Proveedor por defecto del Coach | El que gane la suite de evaluación del doc. 13 §7 con tus preguntas (Claude o Gemini) | 06 |
 | D-15 | ¿Adelantar el Apple Watch y el análisis del día a F1? | Mantenerlos en F2: F1 ya funciona solo con la Fitbit, que llevas también al correr y registra el pulso de tus carreras (D-16), y sale antes | 01, 14 |

@@ -126,7 +126,7 @@ La estética es un objetivo de primer nivel (el motivo principal para no usar la
 | RNF-MAN-04 | Versionado semántico de la app y de `algorithm_version`, con *changelog* de algoritmos visible en «Cómo calculamos»; número de *build* automático en CI. | S | F2 |
 | RNF-MAN-05 | Decisiones de arquitectura como ADR en `docs/adr/`. | S | F0 |
 | RNF-MAN-06 | Proyecto de Xcode **generado con XcodeGen** desde `project.yml` (sin Mac no se puede editar el proyecto en Xcode); el `.xcodeproj` no se versiona. | M | F0 |
-| RNF-MAN-07 | Uso eficiente de los ≈ 200 minutos mensuales de macOS del plan gratuito: todo lo posible en Linux, caché de dependencias y macOS solo para PR de interfaz, `main` y lanzamientos manuales; aviso cuando quede < 25 % del cupo. | S | F0 |
+| RNF-MAN-07 | Uso eficiente de macOS en CI: todo lo posible en Linux, caché de dependencias y macOS solo a mano. Con el repositorio público los minutos no tienen límite; en uno privado serían ≈ 200 al mes. | S | F0 |
 
 ## 11. Energía y datos (ENE)
 

@@ -47,7 +47,7 @@ En [appstoreconnect.apple.com](https://appstoreconnect.apple.com):
 2. **Clave de API para GitHub**: *Usuarios y acceso* → *Integraciones* → *App Store Connect API* (la primera vez, *Solicitar acceso*) → *Claves del equipo* → **+** → nombre «GitHub», acceso **Admin** → *Generar*.
    - **Descarga el archivo `.p8`**: solo se puede descargar una vez; guárdalo bien.
    - Apunta el **Key ID** (en la tabla) y el **Issuer ID** (encima de la tabla).
-   - Por qué Admin: la compilación en la nube crea sola los certificados y perfiles de firma.
+   - Por qué Admin: la compilación crea sola los perfiles y firma con el certificado de distribución que guarda Apple; con otro acceso no la deja.
 3. **Grupo de pruebas** (se puede hacer después de la primera subida): tu app → *TestFlight* → *Pruebas internas* → **+** → grupo «Yo» → añádete y activa la distribución automática.
 
 ## Parte C · Google Cloud (≈ 15 min)
@@ -91,11 +91,11 @@ En modo *Prueba*, Google pide volver a conectar cada 7 días (un toque en la app
 
 ## Parte E · Compilar y subir a TestFlight (≈ 30 min de espera)
 
-1. *Actions* → **iOS** → *Run workflow* → deja la rama que sale (`claude/whoop-like-fitbit-air-app-q7no7j`, la única del repositorio) → marca **«Firmar y subir a TestFlight»** → *Run workflow*.
-2. En ≈ 5 min compila, firma y sube la app. Después, el paso **Estado de TestFlight** (en Linux) espera a que Apple procese la *build* (10–30 min; te llega un email) y la añade a tu grupo interno. Cuando todo esté en verde, ya puedes instalarla.
+1. *Actions* → **iOS** → *Run workflow* → en *Use workflow from*, elige la rama **`main`** (la que sale puede ser una antigua) → marca **«Firmar y subir a TestFlight»** → *Run workflow*.
+2. En 10–25 min compila, hace las capturas, firma y sube la app (sin capturas ni simulador, en ≈ 10). Después, el paso **Estado de TestFlight** (en Linux) espera a que Apple procese la *build* (10–30 min; te llega un email) y la añade a tu grupo interno. Cuando todo esté en verde, ya puedes instalarla.
 3. Si su resumen dice ⚠️ «aún no está lista», espera el email de Apple y lanza *Actions* → **Estado de TestFlight** → *Run workflow*.
 
-Cada subida gasta ≈ 6 min de los ≈ 200 minutos de macOS gratis al mes (la espera va en Linux).
+Con el repositorio público, los minutos de GitHub Actions no tienen límite (doc. 08 §6).
 
 ## Parte F · En tu iPhone (≈ 5 min)
 
@@ -123,7 +123,8 @@ Cada subida gasta ≈ 6 min de los ≈ 200 minutos de macOS gratis al mes (la es
 |---|---|
 | «Comprobar configuración» con ❌ | Corrige lo que indica esa línea y vuelve a lanzarlo |
 | «Estado de TestFlight» con ⚠️ o ❌ | Haz lo que indica su resumen; si Apple no acepta la *build*, el motivo llega por email |
-| El *workflow* iOS falla en «Archivar» | Casi siempre es un App ID o una capacidad; ejecuta «Comprobar configuración» y, si todo sale ✅, pásame el error |
+| El *workflow* iOS falla al archivar o al exportar | Casi siempre es un App ID o una capacidad; ejecuta «Comprobar configuración» y, si todo sale ✅, pásame el error |
+| «Choose a certificate to revoke… maximum number of certificates» | Estás compilando una versión antigua: elige la rama `main`. Los certificados «Created via API» que quedaron no se usan; si algún día trabajas con Xcode en un Mac y no te deja crear el tuyo, revócalos en *developer.apple.com* → *Certificates* (lo ya subido a TestFlight sigue funcionando) |
 | Google: «Acceso bloqueado» | Tu Gmail no está en *Usuarios de prueba* (C4) o entraste con otra cuenta |
 | Google: «Error 400: redirect_uri_mismatch» | El cliente no es de tipo iOS o su *bundle ID* no coincide (C6) |
 | La app dice «Configura primero la app Google Health» | Abre Google Health en el iPhone y termina su configuración |

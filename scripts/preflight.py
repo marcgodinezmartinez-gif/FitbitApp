@@ -30,6 +30,10 @@ def fail(text):
     results.append(("❌", text))
 
 
+def note(text):
+    results.append(("ℹ️", text))
+
+
 def env(name):
     return (os.environ.get(name) or "").strip()
 
@@ -216,6 +220,16 @@ if token and bundle_ok:
                     ok("Grupo interno de TestFlight creado.")
                 else:
                     warn("Aún no hay grupo interno de TestFlight: créalo y añádete (se puede hacer tras la primera subida).")
+
+    # Los que creó la compilación hasta diciembre de 2026, uno por archivo. Solo se cuentan: su nombre puede ser el tuyo y estos
+    # registros son públicos.
+    certificates = call("Certificados", "/v1/certificates", {"fields[certificates]": "certificateType,displayName,name", "limit": 200})
+    if certificates is not None:
+        items = [c.get("attributes", {}) for c in certificates.get("data", [])]
+        leftover = sum(c.get("certificateType") in ("DEVELOPMENT", "IOS_DEVELOPMENT")
+                       and "Created via API" in f"{c.get('displayName')} {c.get('name')}" for c in items)
+        note(f"Certificados en tu cuenta de Apple: {len(items)}, de ellos {leftover} de desarrollo que creó la compilación antigua"
+             + (". Ya no se usan ni estorban para subir a TestFlight (doc. 17, «Si algo falla»)." if leftover else "."))
 
 lines = [f"{mark} {text}" for mark, text in results]
 failed = any(mark == "❌" for mark, _ in results)

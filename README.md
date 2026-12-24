@@ -16,7 +16,7 @@ Especificación completa de requisitos para construir una **app personal para iP
 7. **Coach IA con Claude o Gemini** y **tu propia clave** (pago por uso): con una pregunta al día, ≈ 2,7 $/mes con Claude Opus 5.5 o ≈ 0,5–1 $/mes con Gemini. Con Gemini, **solo clave de nivel de pago** (en el gratuito Google puede usar y revisar tus datos).
 8. **Para uso personal** apenas aplica normativa (RGPD, producto sanitario, tiendas); sí las **condiciones de la Google Health API** y del proveedor de IA, que se cumplen con poco esfuerzo.
 9. Plan: **F0** preparación y tubería TestFlight (2 sem) → **F1** MVP con Hoy/Sueño/Recuperación/Carga (6) → **F2** paridad con WHOOP, Apple Watch, análisis del día y *widgets* (9) → **F3** hábitos, edad fisiológica y Coach (7).
-10. **Coste nuevo obligatorio: 0 €/mes** (el Apple Developer Program ya lo tienes; ≈ 200 min/mes de compilación macOS gratis en GitHub).
+10. **Coste nuevo obligatorio: 0 €/mes** (el Apple Developer Program ya lo tienes; compilar en GitHub es gratis por ser público el repositorio).
 
 ## Documentos
 
@@ -116,7 +116,7 @@ project.yml               proyecto de Xcode generado con XcodeGen
 **Compilar la app sin Mac** (GitHub Actions, macOS 26 con Xcode 26). Guía completa, paso a paso: [doc. 17](docs/17-puesta-en-marcha.md).
 
 1. Guarda los secretos del [doc. 15 §4](docs/15-entorno-y-prerrequisitos.md#4-configuración-y-secretos) en *Settings › Secrets and variables › Actions* y compruébalos con el *workflow* **Comprobar configuración** (Linux, no gasta minutos de macOS). Sin secretos la app compila igualmente con valores de ejemplo y funciona en **modo demostración**.
-2. Lanza el *workflow* **iOS** a mano (*Actions › iOS › Run workflow*) o incluye `[macos]` en el mensaje de un commit. Los minutos de macOS cuentan ×10, por eso no se ejecuta en cada *push*.
+2. Lanza el *workflow* **iOS** a mano (*Actions › iOS › Run workflow*) o incluye `[macos]` en el mensaje de un commit. Tarda unos minutos, por eso no se ejecuta en cada *push*.
 3. Para instalarla, lanza el mismo *workflow* marcando **«Firmar y subir a TestFlight»** (necesita la clave de API de App Store Connect y el App ID con HealthKit y App Groups). El mismo *workflow* espera a que Apple procese la *build* y la añade a tu grupo interno; después aparece en la app TestFlight de tu iPhone.
 
 **Compilar en un Mac** (si algún día tienes uno): `scripts/write-secrets-xcconfig.sh && xcodegen generate && open Recupera.xcodeproj`.
@@ -127,7 +127,7 @@ project.yml               proyecto de Xcode generado con XcodeGen
 
 1. Fitbit Air emparejada con la app **Google Health** y llevándola día y noche; iPhone con **iOS 26** o posterior y la app **TestFlight**; y, para correr, el **Apple Watch** grabando tus carreras (app Entreno).
 2. En tu cuenta de **Apple Developer**: App ID (con HealthKit para el Apple Watch), ficha en App Store Connect, tú como probador interno y una clave de API para el CI.
-3. **Tubería sin Mac** en GitHub Actions: un *merge* a `main` genera una *build* en TestFlight ([doc. 08 §6](docs/08-arquitectura-tecnica.md#6-compilación-pruebas-e-instalación-sin-mac-github-actions--testflight)).
+3. **Tubería sin Mac** en GitHub Actions: se lanza a mano y deja la *build* en TestFlight ([doc. 08 §6](docs/08-arquitectura-tecnica.md#6-compilación-pruebas-e-instalación-sin-mac-github-actions--testflight)).
 4. Proyecto gratuito de **Google Cloud** con la Google Health API y un cliente OAuth de tipo iOS ([doc. 10 §2](docs/10-integracion-google-health-api.md#2-alta-del-proyecto-f0-gratis)), y una página de privacidad sencilla (GitHub Pages).
 5. Hacer el ***spike* de datos** con tu cuenta (hito H0) antes de construir nada más.
 6. Para F3: clave de **Claude** o de **Gemini** (esta, con facturación activada) con límite de gasto.

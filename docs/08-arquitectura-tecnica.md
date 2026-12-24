@@ -165,7 +165,7 @@ flowchart LR
     GH --> L["CI Linux · cada push<br/>tests de MetricsKit y HealthAPI"]
     GH --> M["CI macOS (macos-26, Xcode 26)<br/>XcodeGen · build · tests ·<br/>capturas de instantáneas"]
     M --> ART["Capturas de pantalla<br/>adjuntas al PR"]
-    M -- "merge a main<br/>o lanzamiento manual" --> TF["Firma en la nube<br/>+ subida a TestFlight"]
+    M -- "a mano" --> TF["Firma en la nube<br/>+ subida a TestFlight"]
     TF --> IPH["App TestFlight<br/>en tu iPhone"]
 ```
 
@@ -173,13 +173,13 @@ flowchart LR
 
 1. **Linux, en cada *push*** (barato y rápido): `swift build` + `swift test` de los paquetes puros (`MetricsKit` y la lógica de `HealthAPI`). También se pueden ejecutar dentro de una sesión de Claude Code.
 2. **macOS (`macos-26`, Xcode 26)** solo a mano o con «[macos]» en el mensaje del commit (tampoco en `main`, para no gastar minutos): genera el proyecto con XcodeGen, compila, ejecuta los tests (unitarios, UI e instantáneas en el simulador) y **adjunta las capturas de pantalla** como artefactos del PR. Así se revisa el diseño desde el navegador o el móvil, en lugar de las vistas previas de Xcode.
-3. **TestFlight** (al hacer *merge* a `main` o a mano): archivo firmado en la nube con una **clave de API de App Store Connect** (firma gestionada por Xcode desde la línea de comandos) y subida a TestFlight; alternativa: fastlane [verificar el método en F0]. El número de *build* sale del número de ejecución.
+3. **TestFlight** (a mano): el archivo se firma «ad hoc», como hace Xcode Cloud, y al exportarlo se le pone la firma de distribución que guarda Apple, con una **clave de API de App Store Connect** (`scripts/testflight_export.sh`). Así no se crea ningún certificado: con la firma de desarrollo, cada máquina nueva de GitHub creaba uno y, al llegar al máximo de la cuenta, Apple ya no dejaba archivar. Antes de subir, `scripts/check_ipa.py` comprueba que la app, los *widgets*, la app del Watch y sus complicaciones conservan HealthKit y el App Group. El número de *build* sale del número de ejecución. Sin la compilación para el simulador (opción del *workflow*), la subida no espera a las capturas y pueden ir a la vez.
 4. **Instalación**: tú eres probador interno de tu propia app ⇒ sin revisión de Apple; la *build* aparece en la app TestFlight minutos después de procesarse. Cada *build* dura 90 días.
 5. **Diagnóstico sin Mac**: informes de fallos y capturas enviadas desde TestFlight, métricas de rendimiento de MetricKit en el propio iPhone y registros locales exportables.
 
-**Configuración inicial (todo en la web, sin Mac)**: identificador de la app y capacidades (App Groups para los *widgets*, HealthKit con entrega en segundo plano, AlarmKit [verificar requisitos]) en *Certificates, Identifiers & Profiles*; ficha de la app en App Store Connect; tú como probador interno; clave de API de App Store Connect con el rol mínimo que permita firmar y subir [verificar si la firma en la nube exige rol Admin]; secretos en GitHub Actions (doc. 15 §4).
+**Configuración inicial (todo en la web, sin Mac)**: identificador de la app y capacidades (App Groups para los *widgets*, HealthKit con entrega en segundo plano, AlarmKit [verificar requisitos]) en *Certificates, Identifiers & Profiles*; ficha de la app en App Store Connect; tú como probador interno; clave de API de App Store Connect con acceso Admin (lo exige la firma en la nube); secretos en GitHub Actions (doc. 15 §4).
 
-**Minutos de CI** (el repositorio es **privado**): el plan gratuito de GitHub incluye 2 000 minutos al mes y los de macOS cuentan ×10, es decir, **≈ 200 minutos de macOS** (unas 10–15 compilaciones completas). Reglas: todo lo posible en Linux; macOS solo para PR de interfaz y `main`; caché de paquetes. Si no llega:
+**Minutos de CI:** el repositorio es **público** (D-11) y en las máquinas normales de GitHub los minutos no tienen límite. Aun así, todo lo posible va en Linux y macOS se lanza solo a mano, porque tarda. En uno privado, el plan gratuito incluye 2 000 minutos al mes y los de macOS cuentan ×10, es decir, **≈ 200 minutos de macOS** (unas 10–15 compilaciones completas). Las opciones eran:
 
 | Opción | Coste | Nota |
 |---|---|---|

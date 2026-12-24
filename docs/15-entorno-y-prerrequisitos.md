@@ -15,7 +15,7 @@ Todo lo necesario **antes de escribir la primera línea de código** (fase F0) p
 |---|---|---|---|---|
 | 1 | Cuenta de Google (la de la Fitbit Air) | Fuente de datos | 0 € | F0 |
 | 2 | **Apple Developer Program** ✅ (ya lo tienes) | App ID y capacidades (incluida **HealthKit** con entrega en segundo plano, para el Apple Watch), App Store Connect, **TestFlight**, clave de API para firmar y subir desde CI | 99 $/año (ya pagado) | F0 |
-| 3 | **GitHub** (este repositorio, privado) | Código, PR, **GitHub Actions** (Linux y `macos-26` con Xcode 26) | 0 € con ≈ 200 min/mes de macOS (doc. 08 §6) | F0 |
+| 3 | **GitHub** (este repositorio, público) | Código, PR, **GitHub Actions** (Linux y `macos-26` con Xcode 26) | 0 €, sin límite de minutos por ser público (doc. 08 §6) | F0 |
 | 4 | **Proyecto de Google Cloud** con la Google Health API, *Branding*/*Audience*/*Data Access* y **cliente OAuth de tipo iOS** | Leer los datos de la pulsera (doc. 10 §2) | 0 € (en principio sin facturación [verificar]) | F0 |
 | 5 | Página de privacidad (p. ej. GitHub Pages) | Consentimiento de Google y declaración de *Limited Use* (RL-42) | 0 € | F0 |
 | 6a | **Consola de Anthropic** (Claude): clave de API + límite de gasto | Coach IA con Claude | Pago por uso (doc. 06 §8) | F3 |
@@ -87,6 +87,6 @@ El *workflow* **Comprobar configuración** (`preflight.yml`, en Linux) revisa to
 | Servidor, base de datos, Google Health Premium | **0 €** (no se usan) |
 | Google Cloud y Google Health API | 0 € |
 | Apple Developer Program (TestFlight) | 99 $/año (ya lo tienes) |
-| GitHub Actions | 0 € dentro del cupo gratuito (≈ 200 min/mes de macOS); si no llega, ver D-11 |
+| GitHub Actions | 0 €, sin límite de minutos por ser público el repositorio (D-11) |
 | Coach IA | Pago por uso: con Gemini ≈ 0,5–1 $/mes y con Claude Opus 5.5 ≈ 2,7 $/mes haciendo una pregunta al día (doc. 06 §8) |
 | **Coste nuevo obligatorio** | **0 €/mes** |

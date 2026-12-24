@@ -73,9 +73,9 @@ Probabilidad (P) e impacto (I): A alta, M media, B baja.
 |---|---|---|---|---|---|
 | RSK-01 | La API no expone algún dato clave de la Fitbit Air o lo hace con menor granularidad | B | A | *Spike* en F0 (la documentación ya lo confirma) | Degradar la métrica (doc. 03 §6) |
 | RSK-02 | Caducidad del *refresh token* a los 7 días en modo *Testing* | A | M | Pasar la app de Google a *In production* sin verificar tras validarlo (D-7) | Reconexión guiada en 1 toque (RF-CON-04) |
-| RSK-03 | Se agotan los ≈ 200 minutos mensuales de macOS del plan gratuito de GitHub | M | M | Todo lo posible en Linux, caché, macOS solo para interfaz y `main` (RNF-MAN-07) | Repositorio público, minutos de pago o Xcode Cloud (D-11) |
+| RSK-03 | Se agotan los ≈ 200 minutos mensuales de macOS del plan gratuito de GitHub | M | M | Todo lo posible en Linux, caché, macOS solo a mano (RNF-MAN-07) | **Resuelto:** repositorio público, sin límite de minutos (D-11) |
 | RSK-04 | Sin Mac: ciclo de prueba de interfaz más lento y sin depurador ni Instruments | A | M | Capturas automáticas en cada PR, TestFlight en ≈ 20–30 min, registros locales, informes de TestFlight y MetricKit | Mac alquilado por horas para depuraciones puntuales |
-| RSK-15 | La firma en la nube o la subida a TestFlight desde CI falla por configuración | M | M | Montarla en F0 con una app mínima (E0) y documentarla en un ADR | fastlane como alternativa |
+| RSK-15 | La firma en la nube o la subida a TestFlight desde CI falla por configuración | M | M | Firma sin certificados de desarrollo y comprobación de los permisos antes de subir (doc. 08 §6); «Comprobar configuración» revisa la cuenta | fastlane como alternativa |
 | RSK-05 | iOS no ejecuta la tarea en segundo plano a tiempo | M | B | Refresco rápido al abrir (≤ 3 s) como camino principal | Abrir la app al despertar |
 | RSK-06 | Latencia: la pulsera no sincroniza hasta que se abre Google Health | M | M | Mensaje y atajo «Abrir Google Health» | — |
 | RSK-07 | API nueva con cambios de contrato | M | M | Adaptador aislado + tests de contrato (doc. 13 §4) | Parche rápido del adaptador |

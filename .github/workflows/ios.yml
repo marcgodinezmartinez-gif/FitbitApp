@@ -1,7 +1,7 @@
 name: iOS
 
-# Los minutos de macOS cuentan ×10 en un repositorio privado (≈ 200 al mes): esta compilación solo se lanza a mano,
-# o con «[macos]» en el mensaje del commit, también en main (doc. 08 §6).
+# Solo se lanza a mano o con «[macos]» en el mensaje del commit, también en main (doc. 08 §6): compilar tarda, y casi todo lo
+# demás se comprueba en Linux.
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +9,10 @@ on:
         description: "Firmar y subir a TestFlight"
         type: boolean
         default: false
+      simulator:
+        description: "Compilar antes para el simulador (sin esto no hay capturas; la subida no espera)"
+        type: boolean
+        default: true
       screenshots:
         description: "Capturas de pantalla en el simulador (modo demostración)"
         type: boolean
@@ -27,8 +31,8 @@ on:
       - ".github/workflows/ios.yml"
 
 concurrency:
-  # Por tipo de evento: un push sin [macos] no cancela una compilación lanzada a mano.
-  group: ios-${{ github.ref }}-${{ github.event_name }}
+  # Por tipo de evento: un push sin [macos] no cancela una compilación lanzada a mano, ni unas capturas, una subida.
+  group: ios-${{ github.ref }}-${{ github.event_name }}-${{ inputs.testflight }}
   cancel-in-progress: true
 
 env:
@@ -36,7 +40,7 @@ env:
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[macos]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.simulator) || contains(github.event.head_commit.message, '[macos]')
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -106,7 +110,7 @@ jobs:
 
   testflight:
     needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    if: ${{ !cancelled() && !failure() && github.event_name == 'workflow_dispatch' && inputs.testflight }}
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
@@ -160,40 +164,28 @@ jobs:
           body=$(printf '%s' "$pem" | sed -e 's/-----BEGIN PRIVATE KEY-----//' -e 's/-----END PRIVATE KEY-----//' | tr -d ' \n\r\t')
           { echo "-----BEGIN PRIVATE KEY-----"; printf '%s' "$body" | fold -w 64; echo; echo "-----END PRIVATE KEY-----"; } > "$key"
 
-      - name: Archivar (firma gestionada en la nube)
+      # Firma ad hoc, como hace Xcode Cloud. Con la de desarrollo, cada máquina nueva crea un certificado en la cuenta de Apple y,
+      # al llegar al máximo (una decena), ya no deja archivar. La de distribución la pone la exportación.
+      - name: Archivar
         if: steps.check.outputs.ok == 'true'
         run: |
           set -o pipefail
           xcodebuild archive \
             -project Recupera.xcodeproj -scheme Recupera -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/Recupera.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
 
-      - name: Subir a TestFlight
+      - name: Exportar y comprobar los permisos
         if: steps.check.outputs.ok == 'true'
         run: |
-          cat > ExportOptions.plist <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
-            <key>signingStyle</key><string>automatic</string>
-            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
-            <key>manageAppVersionAndBuildNumber</key><false/>
-          </dict>
-          </plist>
-          PLIST
-          xcodebuild -exportArchive \
-            -archivePath build/Recupera.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath build/export \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath ~/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          scripts/testflight_export.sh export build/Recupera.xcarchive build/export
+          python3 scripts/check_ipa.py build/export ${{ github.run_number }}
+
+      - name: Subir a TestFlight
+        if: steps.check.outputs.ok == 'true'
+        run: scripts/testflight_export.sh upload build/Recupera.xcarchive build/upload
 
       - name: Resumen de errores
         if: failure()
@@ -202,7 +194,7 @@ jobs:
   # Espera en Linux a que Apple procese la build y la añade a tus grupos internos de TestFlight.
   testflight-status:
     needs: testflight
-    if: needs.testflight.outputs.uploaded == 'true'
+    if: ${{ !cancelled() && needs.testflight.result == 'success' && needs.testflight.outputs.uploaded == 'true' }}
     uses: ./.github/workflows/testflight-status.yml
     with:
       build: ${{ github.run_number }}
