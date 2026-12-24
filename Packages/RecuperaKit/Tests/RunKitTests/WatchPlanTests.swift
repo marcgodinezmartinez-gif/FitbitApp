@@ -142,6 +142,25 @@ import Testing
         #expect(changes(try sent(plan, target), plan, target, vdot: 50).isEmpty)
     }
 
+    /// Con el plan rehecho y una forma casi igual, un trote por pulso se ve igual en el reloj: el ritmo que la app le calcula no se manda.
+    @Test func aPaceTheWatchDoesNotShowIsNotAChange() throws {
+        func plan(_ workout: (PaceSet) -> StructuredWorkout, vdot: Double) -> TrainingPlan {
+            var plan = self.plan(for: race)
+            for w in plan.weeks.indices {
+                for i in plan.weeks[w].sessions.indices { plan.weeks[w].sessions[i].workout = workout(PaceSet(vdot: vdot)) }
+            }
+            return plan
+        }
+        func jog(_ p: PaceSet) -> StructuredWorkout { WorkoutLibrary.recovery(minutes: 30, p) }
+        func run(_ p: PaceSet) -> StructuredWorkout { WorkoutLibrary.easy(meters: 8000, p) }
+        let watch = try sent(plan(jog, vdot: 45), race)
+        #expect(jog(PaceSet(vdot: 45)) != jog(PaceSet(vdot: 45.2)) && changes(watch, plan(jog, vdot: 45.2), race).isEmpty)
+        // Más minutos, otra sesión o un ritmo que sí se manda son otra cosa.
+        #expect(changes(watch, plan({ WorkoutLibrary.recovery(minutes: 35, $0) }, vdot: 45), race) == [.plan])
+        #expect(changes(watch, plan(run, vdot: 45), race) == [.plan])
+        #expect(changes(try sent(plan(run, vdot: 45), race), plan(run, vdot: 45.2), race) == [.plan])
+    }
+
     @Test func travellingIsNotAChange() throws {
         let plan = plan(for: race)
         let watch = try sent(plan, race)

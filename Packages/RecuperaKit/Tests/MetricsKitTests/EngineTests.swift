@@ -266,9 +266,10 @@ import Testing
     }
 
     /// Te acuestas a las 8:00, te levantas a las 15:30 y a las 21:15 ya duermes: el día es corto, pero con la pulsera puesta se sabe entero.
-    @Test func aShortDayWithTheBandOnIsKnown() throws {
+    /// Un rato suelto entre dos sueños (aquí, hasta las 18:00) no pasa por un día.
+    @Test(arguments: [("2026-09-25T19:15", true), ("2026-09-25T16:00", false)]) func aShortDayWithTheBandOnIsKnown(bedtime: String, isDay: Bool) throws {
         var input = SyntheticData.generate(days: 20, endingAt: utc("2026-09-29T19:00"))
-        for (day, start, end) in [(25, "2026-09-25T06:00", "2026-09-25T13:30"), (26, "2026-09-25T19:15", "2026-09-26T05:30")] {
+        for (day, start, end) in [(25, "2026-09-25T06:00", "2026-09-25T13:30"), (26, bedtime, "2026-09-26T05:30")] {
             let i = try #require(input.sleepSessions.firstIndex { $0.wakeDate.day == day && $0.minutesAsleep > 180 })
             input.sleepSessions[i].start = utc(start)
             input.sleepSessions[i].end = utc(end)
@@ -277,8 +278,8 @@ import Testing
         input.activities = []
         let date = LocalDate(year: 2026, month: 9, day: 25)
         let short = try #require(MetricsEngine.run(input).cycle(on: date))
-        #expect(!short.isOpen && short.strain.validHours > 5.5 && short.strain.validHours < 6)
-        #expect(short.strain.confidence == .high && short.shownStrain != nil && !short.isPartial)
+        #expect(!short.isOpen && abs(short.strain.validHours - utc(bedtime).timeIntervalSince(utc("2026-09-25T13:30")) / 3600) < 0.2)
+        #expect((short.strain.confidence == .high) == isDay && (short.shownStrain != nil) == isDay && short.isPartial == !isDay)
         // Con ella puesta solo dos de esas seis horas, no.
         let off = utc("2026-09-25T15:30").minuteEpoch..<utc("2026-09-25T19:15").minuteEpoch
         input.hrFitbit.removeAll { off.contains($0.minute) }

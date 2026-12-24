@@ -357,8 +357,9 @@ public enum MetricsEngine {
             // Carga del ciclo.
             let awake = range.subtracting(sleepRanges.filter { $0.intersects(range) })
             let awakeHours = awake.reduce(0) { $0 + $1.duration } / 3600
+            // Por corto que sea el día, se piden al menos 3 h de pulso (el 60 % de 5): un rato suelto entre dos sueños no es un día.
             let strain = StrainCalculator.compute(minutes: minutesIn(range, hr: hr), zones: zones, sex: profile.sex, params: p, awake: awake,
-                                                  expectedHours: isOpen ? nil : awakeHours, extraLoad: extraLoad)
+                                                  expectedHours: isOpen ? nil : max(awakeHours, 5), extraLoad: extraLoad)
             let mode = input.strainModes[date] ?? .maintain
             let target = StrainCalculator.target(recovery: recovery.score, recentStrains: closedStrains, mode: mode, params: p)
 

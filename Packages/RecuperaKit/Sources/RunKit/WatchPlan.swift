@@ -134,7 +134,7 @@ public struct WatchPlan: Codable, Sendable, Hashable {
         let pending = days.filter { $0.date >= today && !(ranToday && $0.date == today) && !(todayOnly && $0.date != today) }
         if let last = pending.map(\.date).max() {
             let now = Self.sessions(of: plan, today: today, through: last, raceDay: raceDay, runs: runs)
-            if pending.contains(where: { day in Set(day.workouts) != Set(now.filter { $0.date == day.date }.map(\.workout)) }) {
+            if pending.contains(where: { day in Set(day.workouts.map(\.onWatch)) != Set(now.filter { $0.date == day.date }.map(\.workout.onWatch)) }) {
                 parts.insert(.plan)
             }
         }
@@ -152,6 +152,24 @@ extension GoalRace {
     public func isAhead(today: LocalDate, runs: [RunDay], zone: TimeZone) -> Bool {
         let day = LocalDate(moved(to: zone).date, timeZone: zone)
         return day > today || (day == today && !runs.contains { $0.date == today && $0.distanceM >= PlanBuilder.doneShare * distanceM })
+    }
+}
+
+extension StructuredWorkout {
+    /// Lo que se ve de él en el reloj: el nombre y los pasos con su objetivo. El ritmo que la app calcula para los que no lo llevan no se manda.
+    var onWatch: StructuredWorkout {
+        func shown(_ step: WorkoutStepPlan) -> WorkoutStepPlan {
+            var step = step
+            step.expectedPace = 0
+            return step
+        }
+        var workout = self
+        workout.id = ""
+        workout.purpose = ""
+        workout.warmup = warmup.map(shown)
+        workout.blocks = blocks.map { WorkoutBlockPlan(steps: $0.steps.map(shown), iterations: $0.iterations) }
+        workout.cooldown = cooldown.map(shown)
+        return workout
     }
 }
 

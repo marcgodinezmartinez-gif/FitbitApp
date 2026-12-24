@@ -22,7 +22,7 @@ Notación: `clip(x, a, b)` limita x al intervalo [a, b]; `Φ` es la función de 
 | Minuto con FC válida | Valor del `rollUp` de 60 s con ≥ 50 % de muestras |
 | Noche válida para líneas base | Sueño principal con ≥ 180 min dormidos y HRV presente |
 | Cobertura de FC nocturna | Minutos con FC válida / minutos dormidos |
-| Día válido para carga | ≥ 10 h de FC válida estando despierto, o el 60 % de las que lo has estado si son menos (si no, confianza baja; ALG-CAR-01) |
+| Día válido para carga | ≥ 10 h de FC válida estando despierto, o el 60 % de las que lo has estado si son menos, con un mínimo de 3 h (si no, confianza baja; ALG-CAR-01) |
 
 ## 0 bis. Fusión de fuentes (ALG-FUS)
 
@@ -166,7 +166,7 @@ Recuperación = round( 100 · Φ( (C − c₀) / s ) )
 
 4. Se muestra con 1 decimal. Rangos: 0–9 ligera · 10–13 moderada · 14–17 alta · 18–21 máxima. Las **calorías no intervienen** (su estimación por pulsera es poco fiable, §10).
 
-5. **Si se sabe la carga del día.** Solo cuentan las horas con pulso **estando despierto**: con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada. Frente a las que has estado despierto: por debajo de 10 h y del 60 %, confianza baja; por debajo del 85 %, media. Un día ya terminado con confianza baja y sin entrenos enseña «—», no entra en las medias ni en los cocientes, y sus pasos tampoco entran en las medias; el análisis dice cuánto pulso hay. El de hoy se enseña siempre que haya algo: es «hasta ahora».
+5. **Si se sabe la carga del día.** Solo cuentan las horas con pulso **estando despierto**: con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada. Frente a las que has estado despierto (como poco, 5: un rato suelto entre dos sueños no es un día): por debajo de 10 h y del 60 %, confianza baja; por debajo del 85 %, media. Un día ya terminado con confianza baja y sin entrenos enseña «—», no entra en las medias ni en los cocientes, y sus pasos tampoco entran en las medias; el análisis dice cuánto pulso hay. El de hoy se enseña siempre que haya algo: es «hasta ahora».
 
 ### ALG-CAR-02 · Carga de actividad
 

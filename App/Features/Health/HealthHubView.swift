@@ -376,7 +376,8 @@ struct ActivityDayView: View {
                     BigNumber(value: totals.map { Format.thousands($0.caloriesKcal) } ?? "—", unit: "kcal", caption: "totales del día")
                     DataRow(name: "Activas", value: x?.activeKcal.map { "\(Format.thousands($0)) kcal" })
                     if let total = totals?.caloriesKcal, let active = x?.activeKcal, total > active {
-                        DataRow(name: "En reposo", value: "\(Format.thousands(total - active)) kcal")
+                        // De las cifras redondeadas, para que las dos sumen el total.
+                        DataRow(name: "En reposo", value: "\(Format.thousands(total.rounded() - active.rounded())) kcal")
                     }
                 }
                 Card {

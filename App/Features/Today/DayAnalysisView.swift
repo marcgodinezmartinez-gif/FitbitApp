@@ -122,7 +122,7 @@ struct AnalysisContent: View {
                     SectionHeader(title: "Tus actividades")
                     ForEach(Array(analysis.actividades.enumerated()), id: \.offset) { _, a in
                         HStack {
-                            Text(a.tipo).font(.subheadline.weight(.semibold))
+                            Text(a.tipo.prefix(1).uppercased() + a.tipo.dropFirst()).font(.subheadline.weight(.semibold))
                             Spacer()
                             if let km = a.distanciaKm { Text("\(Format.decimal(km)) km").font(.subheadline).monospacedDigit() }
                             if let pace = a.ritmoMinKm { Text("\(pace)/km").font(.subheadline).monospacedDigit() }
