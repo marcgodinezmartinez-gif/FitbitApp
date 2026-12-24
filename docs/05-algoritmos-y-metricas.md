@@ -22,7 +22,7 @@ Notación: `clip(x, a, b)` limita x al intervalo [a, b]; `Φ` es la función de 
 | Minuto con FC válida | Valor del `rollUp` de 60 s con ≥ 50 % de muestras |
 | Noche válida para líneas base | Sueño principal con ≥ 180 min dormidos y HRV presente |
 | Cobertura de FC nocturna | Minutos con FC válida / minutos dormidos |
-| Día válido para carga | ≥ 10 h de FC válida en el ciclo (si no, confianza baja) |
+| Día válido para carga | ≥ 10 h de FC válida estando despierto, o el 60 % de las que lo has estado si son menos (si no, confianza baja; ALG-CAR-01) |
 
 ## 0 bis. Fusión de fuentes (ALG-FUS)
 
@@ -47,7 +47,7 @@ Un ciclo va del **fin del sueño principal** de una noche al fin del sueño prin
 
 - **Por la mañana, antes de que llegue la noche**: el último ciclo se cierra a las **04:00** del día siguiente, te despertaras a la hora que te despertaras y en el huso en el que estás, y empieza el de hoy, de reserva (`is_fallback = true`) y sin cifras. Así, lo de ayer nunca pasa por lo de hoy, y es la misma hora a la que caducan las cifras de los *widgets* y las esferas. Cuando llega la noche, todo se rehace con ella: ayer dura hasta que te has despertado y el de reserva desaparece.
 - **Falta una noche entera** (más de 30 h entre dos sueños principales): ciclos de reserva 04:00–04:00 para los días de en medio. El último dura hasta que te despiertas, para que esas horas no cuenten como un día más en la carga media.
-- **Se espera la noche** hasta la una de la tarde (9 h desde las 04:00); si ha llegado el sueño pero no la VFC, 3 h desde que te despiertas o, si llegó más tarde, desde que llegó. Después, el día sigue sin recuperación, pero si al final llega se calcula igual. Un día del que no hay ni pulso ni entrenos no tiene carga: se enseña «—», no 0,0, y no baja las medias.
+- **Se espera la noche** hasta la una de la tarde (9 h desde las 04:00); si ha llegado el sueño pero no la VFC, 3 h desde que te despiertas o, si llegó más tarde, desde que llegó. Después, el día sigue sin recuperación, pero si al final llega se calcula igual. Un día del que no hay pulso suficiente ni entrenos no tiene carga (ALG-CAR-01): se enseña «—», no 0,0, y no baja las medias.
 
 ## 2. Líneas base (ALG-BAS-01)
 
@@ -165,6 +165,8 @@ Recuperación = round( 100 · Φ( (C − c₀) / s ) )
    Alternativa a evaluar en la calibración: `Carga = min(21; 3,65 · ln(1 + L/3))` [heurístico], más generosa en cargas bajas y menos saturada arriba. Ambas se ajustan con el esfuerzo percibido de sesión (doc. 13 §6).
 
 4. Se muestra con 1 decimal. Rangos: 0–9 ligera · 10–13 moderada · 14–17 alta · 18–21 máxima. Las **calorías no intervienen** (su estimación por pulsera es poco fiable, §10).
+
+5. **Si se sabe la carga del día.** Solo cuentan las horas con pulso **estando despierto**: con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada. Frente a las que has estado despierto (como poco, 10): por debajo de 10 h y del 60 %, confianza baja; por debajo del 85 %, media. Un día ya terminado con confianza baja y sin entrenos enseña «—», no entra en las medias ni en los cocientes, y sus pasos tampoco entran en las medias; el análisis dice cuánto pulso hay. El de hoy se enseña siempre que haya algo: es «hasta ahora».
 
 ### ALG-CAR-02 · Carga de actividad
 
@@ -285,7 +287,7 @@ Niveles (como WHOOP): 0–1 bajo · 1–2 medio · 2–3 alto. Resumen diario: m
   - FR ≥ 3 rpm sobre la base o `z ≥ 2` [R61];
   - temperatura `z ≥ 2`;
   - lnRMSSD `z ≤ −1,5`.
-- Estas desviaciones preceden a menudo a infecciones [R21][R22][R23][R24][R25][R60], pero también las provocan el alcohol, el estrés o los viajes (≈ 1,2 días de alerta por persona sin infección en NightSignal [R60]). Por eso el mensaje nunca menciona enfermedades (RL-02): «Tus métricas nocturnas están fuera de tu rango habitual. Puede deberse a alcohol, estrés, poco descanso o un viaje. Tómatelo con calma y, si te encuentras mal, consulta a un profesional sanitario.»
+- Estas desviaciones preceden a menudo a infecciones [R21][R22][R23][R24][R25][R60], pero también las provocan el alcohol, el estrés o los viajes (≈ 1,2 días de alerta por persona sin infección en NightSignal [R60]). Por eso el mensaje nunca menciona enfermedades (RL-02): «Tus métricas nocturnas están fuera de tu rango habitual. Puede deberse a alcohol, estrés, poco descanso o un viaje. Tómatelo con calma y, si te encuentras mal, consulta a un profesional sanitario.» Al mirar un día que ya ha terminado, se cuenta en pasado y sin consejos: «Esa noche tus métricas quedaron fuera de tu rango habitual. Pudo deberse a alcohol, estrés, poco descanso o un viaje.»
 
 ## 8. Impacto de hábitos (ALG-DIA-01)
 
@@ -295,7 +297,7 @@ Para cada hábito `h` con respuestas en los últimos 180 días:
 Recuperación_{t+1} = β₀ + β_h · h_t + β_c · Carga_t + β_f · FinDeSemana_t + ε
 ```
 
-Mínimos cuadrados; `β_h` = efecto en puntos de recuperación. No se ajusta por el sueño de esa noche porque es parte del mecanismo. Es una asociación personal, no causalidad.
+Mínimos cuadrados; `β_h` = efecto en puntos de recuperación. La carga de un día sin pulso suficiente no se sabe: cuenta como la media, no como un día de descanso. No se ajusta por el sueño de esa noche porque es parte del mecanismo. Es una asociación personal, no causalidad.
 
 **Cuándo se dice algo** (`HabitImpact.status`):
 

@@ -189,7 +189,7 @@ public enum RecoveryCalculator {
         let bp = params.baseline
         guard let rmssd = input.rmssd, rmssd > 0 else {
             let n = nights.filter { $0.valid && $0.date < input.date }.count
-            return .insufficient("No hay variabilidad cardiaca de esta noche", nights: n)
+            return .insufficient("No hay variabilidad cardiaca de la noche", nights: n)
         }
         let hrvBase = Baselines.stats(for: .lnRmssd, before: input.date, nights: nights, window: bp.shortWindow, params: params)
         let n = hrvBase?.n ?? 0

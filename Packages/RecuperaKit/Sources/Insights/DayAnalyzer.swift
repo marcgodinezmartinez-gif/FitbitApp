@@ -21,7 +21,7 @@ public enum DayAnalyzer {
         if let s = cycle.sleep {
             let tone: DayAnalysis.Tone = s.performance >= 85 ? .positivo : (s.performance < 70 ? .aVigilar : .neutro)
             var text = "Dormiste \(Format.duration(minutes: s.asleepMin)) de las \(Format.duration(minutes: s.need.totalMin)) que necesitabas (\(Format.percent(s.sufficiency)))."
-            if s.debtMin >= 60 { text += " Llevas \(Format.duration(minutes: s.debtMin)) de deuda de sueño." }
+            if s.debtMin >= 60 { text += " \(cycle.isOpen ? "Llevas" : "Llevabas") \(Format.duration(minutes: s.debtMin)) de deuda de sueño." }
             facts.append(DayFact(block: .sleep, metric: "sleep_performance", text: text, tone: tone,
                                  relevance: abs(s.performance - 85) / 10, source: fitbit, confident: true))
             use("sleep_performance", fitbit)
@@ -30,7 +30,7 @@ public enum DayAnalyzer {
         // Recuperación y los dos componentes que más la mueven.
         if let score = cycle.recovery.score, let zone = cycle.recovery.zone {
             let top = cycle.recovery.components.sorted { abs($0.contribution) > abs($1.contribution) }.prefix(2)
-            let reasons = top.compactMap { componentSentence($0) }
+            let reasons = top.compactMap { componentSentence($0, isPast: !cycle.isOpen) }
             let tone: DayAnalysis.Tone = zone == .high ? .positivo : (zone == .low ? .aVigilar : .neutro)
             var text = "Recuperación del \(score) % (\(zone.label.lowercased()))."
             if !reasons.isEmpty { text += " " + reasons.joined(separator: " ") }
@@ -65,8 +65,8 @@ public enum DayAnalyzer {
             }
             for s in Set(cycle.activities.compactMap(\.activity.hrSource)).union([fitbit]) { use("strain", s) }
         } else {
-            facts.append(DayFact(block: .strain, metric: "strain", text: "No hay pulso de \(cycle.isOpen ? "hoy" : "ese día"), así que no se sabe su carga.",
-                                 tone: .neutro, relevance: 0.1, source: fitbit, confident: true))
+            facts.append(DayFact(block: .strain, metric: "strain", text: unknownLoad(cycle), tone: .neutro, relevance: 0.1, source: fitbit,
+                                 confident: true))
         }
 
         // Actividades (con la comparación de ritmo en carreras del Watch).
@@ -117,8 +117,8 @@ public enum DayAnalyzer {
         // Vitales fuera de rango (lenguaje de bienestar, RL-02).
         if let h = cycle.health, h.vitals.contains(where: \.outOfRange) {
             let names = h.vitals.filter(\.outOfRange).map { $0.kind.label.lowercased() }
-            let text = h.combinedAlert ? HealthMonitor.alertMessage
-                : "Esta noche tu \(names.joined(separator: " y tu ")) quedó fuera de tu rango habitual."
+            let text = h.combinedAlert ? HealthMonitor.alertMessage(isPast: !cycle.isOpen)
+                : "\(cycle.isOpen ? "Esta" : "Esa") noche tu \(names.joined(separator: " y tu ")) quedó fuera de tu rango habitual."
             facts.append(DayFact(block: .health, metric: "vitals", text: text, tone: .aVigilar,
                                  relevance: h.combinedAlert ? 3 : 1.5, source: fitbit, confident: true))
             use("vitals", fitbit)
@@ -204,20 +204,17 @@ public enum DayAnalyzer {
     }
 
     public static func tomorrowRecommendation(cycle: CycleMetrics) -> String {
-        let over = cycle.target.map { cycle.strain.strain > $0.high } ?? false
-        let under = cycle.target.map { cycle.strain.strain < $0.low } ?? false
-        if over || (cycle.health?.vitals.contains(where: \.outOfRange) ?? false) {
+        if cycle.targetStatus == .above || (cycle.health?.vitals.contains(where: \.outOfRange) ?? false) {
             return "Mañana, sesión suave o descanso."
         }
-        if cycle.recovery.zone == .high && under {
+        if cycle.recovery.zone == .high && cycle.targetStatus == .below {
             return "Tienes margen: si te apetece, mañana puedes apretar."
         }
         return "Mañana, mantén una carga parecida y escucha a tu cuerpo."
     }
 
     public static func headline(cycle: CycleMetrics) -> String {
-        let status = cycle.target?.status(of: cycle.strain.strain)
-        switch (cycle.recovery.zone, status) {
+        switch (cycle.recovery.zone, cycle.targetStatus) {
         case (.high?, .within?): return "Gran día: recuperación alta y carga en objetivo"
         case (.high?, .below?): return "Día de energía de sobra: aún tenías margen"
         case (.high?, .above?): return "Día intenso con buena base"
@@ -230,27 +227,38 @@ public enum DayAnalyzer {
 
     // MARK: - Utilidades
 
-    static func componentSentence(_ c: RecoveryComponent) -> String? {
+    /// Por qué no se enseña la carga de un día: o no ha llegado su pulso, o el que hay no llega a buena parte del día.
+    public static func unknownLoad(_ cycle: CycleMetrics) -> String {
+        if cycle.isOpen { return "Aún no ha llegado tu pulso de hoy." }
+        guard cycle.isPartial else { return "No hay pulso de ese día: no se sabe su carga." }
+        let minutes = (cycle.strain.validHours * 60).rounded()
+        guard minutes > 0 else { return "Solo hay pulso de mientras dormías: no se sabe la carga de ese día." }
+        return "Solo hay pulso de \(Format.duration(minutes: minutes)) de ese día: no llega para saber su carga."
+    }
+
+    /// `isPast`: el día ya ha terminado, y se cuenta cómo estabas.
+    static func componentSentence(_ c: RecoveryComponent, isPast: Bool = false) -> String? {
+        let verb = isPast ? "estaba" : "está"
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0 else { return nil }
             let pct = (v / b - 1) * 100
-            if abs(pct) < 3 { return "Tu VFC está en tu media." }
-            return "Tu VFC está un \(Int(abs(pct).rounded())) % \(pct > 0 ? "por encima" : "por debajo") de tu media."
+            if abs(pct) < 3 { return "Tu VFC \(verb) en tu media." }
+            return "Tu VFC \(verb) un \(Int(abs(pct).rounded())) % \(pct > 0 ? "por encima" : "por debajo") de tu media."
         case .restingHR:
             guard let v = c.value, let b = c.baseline else { return nil }
             let d = v - b
-            if abs(d) < 1 { return "Tu FC en reposo está en tu media." }
-            return "Tu FC en reposo está \(Int(abs(d).rounded())) lpm \(d > 0 ? "por encima" : "por debajo") de tu media."
+            if abs(d) < 1 { return "Tu FC en reposo \(verb) en tu media." }
+            return "Tu FC en reposo \(verb) \(Int(abs(d).rounded())) lpm \(d > 0 ? "por encima" : "por debajo") de tu media."
         case .sleep:
             guard let v = c.value else { return nil }
             return "Dormiste el \(Format.percent(v)) de lo que necesitabas."
         case .respiratoryRate:
-            return c.z < -0.5 ? "Tu frecuencia respiratoria está algo alta." : nil
+            return c.z < -0.5 ? "Tu frecuencia respiratoria \(verb) algo alta." : nil
         case .skinTemp:
-            return c.z < -0.5 ? "Tu temperatura nocturna está algo alta." : nil
+            return c.z < -0.5 ? "Tu temperatura nocturna \(verb) algo alta." : nil
         case .spo2:
-            return c.z < -0.5 ? "Tu SpO₂ está algo baja." : nil
+            return c.z < -0.5 ? "Tu SpO₂ \(verb) algo baja." : nil
         }
     }
 

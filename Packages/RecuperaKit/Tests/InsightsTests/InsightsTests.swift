@@ -106,10 +106,50 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         #expect(text() == "Ese día no hubo recuperación: no llegó la noche.")
         // Sin pulso no se inventa una carga cero.
         let blank = DayAnalyzer.facts(for: day, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200)
-        #expect(blank.facts.first { $0.block == .strain }?.text == "No hay pulso de ese día, así que no se sabe su carga.")
+        #expect(blank.facts.first { $0.block == .strain }?.text == "No hay pulso de ese día: no se sabe su carga.")
         #expect(DayMetric.strain.value(day) == nil && DayMetric.zoneMinutes.value(day) == nil && DayMetric.strain.value(past) == past.strain.strain)
+        // Ni sobra energía ni mañana hay margen para apretar: no se sabe lo que hiciste.
+        day.recovery = past.recovery
+        day.recovery.zone = .high
+        day.target = TargetBand(low: 10, high: 14, center: 12)
+        #expect(DayAnalyzer.headline(cycle: day) == "Tu día en claro" && !DayAnalyzer.tomorrowRecommendation(cycle: day).contains("apretar"))
+        // Con la pulsera solo para dormir, o un rato, se dice lo que hay; y sus pasos no son los del día.
+        day.strain.zoneMinutes[0] = 470
+        #expect(day.isPartial && DayAnalyzer.unknownLoad(day) == "Solo hay pulso de mientras dormías: no se sabe la carga de ese día.")
+        day.strain.validHours = 2.5
+        #expect(DayAnalyzer.unknownLoad(day) == "Solo hay pulso de 2 h 30 min de ese día: no llega para saber su carga.")
+        #expect(past.totals != nil && day.totals == past.totals && DayMetric.steps.value(past) != nil && DayMetric.steps.value(day) == nil)
+        #expect(DayAnalyzer.headline(cycle: day) == "Tu día en claro")
         let today = DayAnalyzer.facts(for: out.current!, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200)
         #expect(!today.isPast && today.tomorrow.contains("añana"))
+    }
+
+    /// De una noche de hace días se cuenta cómo estabas, no cómo estás.
+    @Test func pastNightsAreToldInThePast() throws {
+        let out = MetricsEngine.run(SyntheticData.generate(days: 45, endingAt: now))
+        func texts(_ cycle: CycleMetrics) throws -> [String] {
+            var c = cycle
+            c.sleep?.debtMin = 100
+            var health = try #require(c.health)
+            health.vitals = health.vitals.filter { $0.kind == .restingHR }
+            try #require(health.vitals.count == 1)
+            health.vitals[0].outOfRange = true
+            health.combinedAlert = false
+            c.health = health
+            var alert = c
+            alert.health?.combinedAlert = true
+            return [c, alert].flatMap { DayAnalyzer.facts(for: $0, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200).facts.map(\.text) }
+        }
+        let today = try texts(#require(out.current)).joined(separator: " "), past = try texts(out.cycles[out.cycles.count - 4]).joined(separator: " ")
+        for s in ["Llevas 1 h 40 min de deuda", "Esta noche tu fc en reposo", "Tus métricas nocturnas están fuera", " está "] {
+            #expect(today.contains(s) && !past.contains(s), "\(s)")
+        }
+        for s in ["Llevabas 1 h 40 min de deuda", "Esa noche tu fc en reposo", "Esa noche tus métricas quedaron fuera", " estaba "] {
+            #expect(past.contains(s) && !today.contains(s), "\(s)")
+        }
+        let breathing = RecoveryComponent(kind: .respiratoryRate, z: 0.1, weight: 0.1, value: 14, baseline: 14)
+        #expect(TodayRecommendation.explain(breathing) == "Tu frecuencia respiratoria está en tu rango habitual.")
+        #expect(TodayRecommendation.explain(breathing, isPast: true) == "Tu frecuencia respiratoria estaba en tu rango habitual.")
     }
 
     @Test func todayRecommendationAndWeeklyReport() {

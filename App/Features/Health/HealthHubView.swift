@@ -146,7 +146,8 @@ struct SleepSummaryCard: View {
                     DataRow(name: "Eficiencia", value: "\(Int(s.efficiency.rounded())) %")
                     DataRow(name: "Deuda de sueño", value: Format.duration(minutes: s.debtMin))
                 } else {
-                    Text("Aún no ha llegado el sueño de esta noche.").font(.footnote).foregroundStyle(Palette.textSecondary)
+                    Text(cycle.isOpen ? "Aún no ha llegado el sueño de esta noche." : "No hay sueño registrado de esa noche.").font(.footnote)
+                        .foregroundStyle(Palette.textSecondary)
                 }
             }
         }

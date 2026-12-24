@@ -341,6 +341,7 @@ public enum CoachTools {
             ("minutos_por_zona_fc_z0_z5", .array(c.strain.zoneMinutes.map { .from($0) })),
             ("horas_con_datos", .rounded(c.strain.validHours)),
             ("confianza", .string(c.strain.confidence.rawValue)),
+            ("nota", c.shownStrain == nil ? .string(DayAnalyzer.unknownLoad(c)) : .null),
         ])
     }
 
@@ -448,6 +449,8 @@ public enum CoachTools {
     }
 
     static func metricValue(_ metric: String, _ c: CycleMetrics) -> JSONValue {
+        // De un día del que solo hay un rato, los pasos no son los del día y hundirían la media.
+        if c.isPartial, ["steps", "distance_km", "calories"].contains(metric) { return .null }
         switch metric {
         case "recovery": return .rounded(c.recovery.score)
         case "strain": return .rounded(c.shownStrain)

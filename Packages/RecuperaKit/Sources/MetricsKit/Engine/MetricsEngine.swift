@@ -108,11 +108,19 @@ public struct CycleMetrics: Hashable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Carga que se puede enseñar: `nil` si no ha llegado nada de ese día (un 0,0 parecería un dato).
-    public var shownStrain: Double? { strain.validHours == 0 && activities.isEmpty ? nil : strain.strain }
+    /// Carga que se puede enseñar: la de hoy hasta ahora, o la de un día del que se sabe lo bastante. Si no, `nil`: un 0,0 parecería un dato.
+    public var shownStrain: Double? {
+        (isOpen ? strain.validHours > 0 || !activities.isEmpty : hasLoadData) ? strain.strain : nil
+    }
 
     /// Si su carga dice algo: hay pulso de buena parte del día o, al menos, algún entreno. Un día sin la pulsera no es un día de descanso.
     public var hasLoadData: Bool { strain.confidence >= .medium || !activities.isEmpty }
+
+    /// Ya ha terminado y solo hay pulso de un rato, o de la noche que lo cierra: sus pasos tampoco son los del día, y no cuentan en las medias.
+    public var isPartial: Bool { !isOpen && !hasLoadData && strain.zoneMinutes.contains { $0 > 0 } }
+
+    /// Cómo va la carga (o cómo quedó) frente al objetivo. `nil` si no hay objetivo o no se sabe la carga.
+    public var targetStatus: TargetBand.Status? { shownStrain.flatMap { target?.status(of: $0) } }
 
     /// Un día sin nada todavía.
     static func empty(_ cycle: Cycle, zones: HRZones) -> CycleMetrics {
@@ -147,6 +155,8 @@ public struct MetricsOutput: Sendable {
     public var tonightNeed: SleepNeedBreakdown?
     public var usualEfficiency: Double?
     public var usualLatency: Double?
+    /// Qué número de cálculo es: dos pueden llegar a la pantalla desordenados, y vale el último.
+    public var order = 0
 
     public init(algorithmVersion: String, cycles: [CycleMetrics], fusedHR: [FusedHRMinute] = [], fusedActivities: [FusedActivity] = [],
                 nights: [NightValues] = [], hrMax: Double, observedHRMax: Double? = nil, observedHRPeaks: [HRPeak] = [], acuteLoad: Double? = nil, chronicLoad: Double? = nil,
@@ -318,7 +328,8 @@ public enum MetricsEngine {
                 let reason = isOpen ? CycleMetrics.waitingReason : (cycle.isFallback ? "No se detectó sueño principal" : "Sin sueño")
                 recovery = .insufficient(reason, nights: nights.filter { $0.valid && $0.date < date }.count)
             } else {
-                recovery = .insufficient("Aún no han llegado los datos de la noche", nights: nights.filter { $0.valid && $0.date < date }.count)
+                recovery = .insufficient(isOpen ? "Aún no han llegado los datos de la noche" : "No llegaron los datos de esa noche",
+                                         nights: nights.filter { $0.valid && $0.date < date }.count)
             }
 
             // Actividades del ciclo y su carga.
@@ -335,8 +346,9 @@ public enum MetricsEngine {
             }
 
             // Carga del ciclo.
-            let awakeHours = max(0, range.duration / 3600 - (sleepRanges.filter { $0.intersects(range) }.reduce(0) { $0 + $1.overlap(with: range) } / 3600))
-            let strain = StrainCalculator.compute(minutes: minutesIn(range, hr: hr), zones: zones, sex: profile.sex, params: p,
+            let awake = range.subtracting(sleepRanges.filter { $0.intersects(range) })
+            let awakeHours = awake.reduce(0) { $0 + $1.duration } / 3600
+            let strain = StrainCalculator.compute(minutes: minutesIn(range, hr: hr), zones: zones, sex: profile.sex, params: p, awake: awake,
                                                   expectedHours: isOpen ? nil : max(awakeHours, 10), extraLoad: extraLoad)
             let mode = input.strainModes[date] ?? .maintain
             let target = StrainCalculator.target(recovery: recovery.score, recentStrains: closedStrains, mode: mode, params: p)
@@ -378,13 +390,15 @@ public enum MetricsEngine {
 
         // Impacto de hábitos (ALG-DIA-01).
         let recoveryByDate = Dictionary(results.compactMap { r in r.recovery.score.map { (r.date, Double($0)) } }, uniquingKeysWith: { a, _ in a })
-        let strainByDate = Dictionary(results.map { ($0.date, $0.strain.strain) }, uniquingKeysWith: { a, _ in a })
+        // La de un día sin pulso no se sabe: cuenta como un día normal, no como uno de descanso.
+        let strainByDate = Dictionary(results.compactMap { r in r.shownStrain.map { (r.date, $0) } }, uniquingKeysWith: { a, _ in a })
+        let usualStrain = Stats.mean(closedStrains) ?? 0
         var impacts: [HabitImpact] = []
         let byQuestion = Dictionary(grouping: input.journal.filter { $0.yes != nil }, by: \.questionKey)
         for (key, answers) in byQuestion {
             let days: [HabitDay] = answers.compactMap { a in
                 guard let next = recoveryByDate[a.date.adding(days: 1)], today.days(since: a.date) <= 180 else { return nil }
-                return HabitDay(date: a.date, habit: a.yes ?? false, strain: strainByDate[a.date] ?? 0, nextDayRecovery: next)
+                return HabitDay(date: a.date, habit: a.yes ?? false, strain: strainByDate[a.date] ?? usualStrain, nextDayRecovery: next)
             }
             impacts.append(HabitImpactCalculator.impact(questionKey: key, days: days))
         }
@@ -453,7 +467,7 @@ public enum MetricsEngine {
             .reduce(0) { $0 + $1.durationMinutes }
         let inputs = PhysioAgeInputs(
             chronologicalAge: age, sex: input.profile.sex, vo2max: Stats.mean(vo2Values) ?? estimatedVO2, vo2maxSource: vo2Source,
-            stepsPerDay: Stats.mean(window.compactMap { $0.totals.map { Double($0.steps) } }.filter { $0 > 0 }),
+            stepsPerDay: Stats.mean(window.filter { !$0.isPartial }.compactMap { $0.totals.map { Double($0.steps) } }.filter { $0 > 0 }),
             restingHR: Stats.mean(window.compactMap { $0.vitals?.restingHR }),
             moderateMinPerWeek: window.isEmpty ? nil : Double(moderate) / weeksWorn,
             vigorousMinPerWeek: window.isEmpty ? nil : Double(vigorous) / weeksWorn,

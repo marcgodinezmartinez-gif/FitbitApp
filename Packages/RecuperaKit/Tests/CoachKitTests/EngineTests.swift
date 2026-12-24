@@ -55,6 +55,28 @@ import Testing
 
     static func minutes(_ date: Date) -> Int { (Int(date.timeIntervalSince1970) + 7200) % 86_400 / 60 }
 
+    /// De un día del que solo hay un rato (o la noche) no sale una carga ni unos pasos con los que el modelo haga medias.
+    @Test func aPartialDayHasNoFigures() throws {
+        var s = makeSnapshot(now: now)
+        let index = s.output.cycles.count - 3, date = s.output.cycles[index].date.isoString
+        func row() throws -> [JSONValue] {
+            let input: JSONValue = ["start_date": .string(date), "end_date": .string(date), "metrics": ["strain", "steps", "distance_km", "calories", "recovery"]]
+            return try #require(CoachTools.execute(call("get_daily_metrics", input), snapshot: s).output.content["filas"]?.arrayValue?.first?.arrayValue)
+        }
+        #expect(try row().allSatisfy { !$0.isNull })
+        s.output.cycles[index].activities = []
+        s.output.cycles[index].strain.confidence = .low
+        s.output.cycles[index].strain.validHours = 2
+        #expect(try row().map(\.isNull) == [false, true, true, true, true, false])
+        let detail = CoachTools.execute(call("get_day_detail", ["date": .string(date)]), snapshot: s).output.content.serialized()
+        #expect(detail.contains("Solo hay pulso de 2 h de ese día") && !detail.contains("Carga de "))
+        // Y hoy, sin pulso todavía, se dice por qué falta la carga.
+        s.output.cycles[s.output.cycles.count - 1].activities = []
+        s.output.cycles[s.output.cycles.count - 1].strain = .empty
+        let load = CoachTools.execute(call("get_today_overview", .object([])), snapshot: s).output.content["carga"]
+        #expect(load?["valor"] == nil && load?["nota"]?.stringValue == "Aún no ha llegado tu pulso de hoy.")
+    }
+
     @Test func journalNotesAreMarkedAsUntrustedData() {
         let s = makeSnapshot(now: now)
         let content = CoachTools.execute(call("get_journal", ["start_date": .string(s.today.isoString), "end_date": .string(s.today.isoString)]),

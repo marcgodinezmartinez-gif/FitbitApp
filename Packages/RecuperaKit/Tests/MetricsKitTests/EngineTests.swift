@@ -235,7 +235,34 @@ import Testing
         #expect(MetricsEngine.run(input).cycle(on: off.date)?.totals?.steps == 4200)
         input.dailyFitbitTotals[off.date] = nil
         let gone = try #require(MetricsEngine.run(input).cycle(on: off.date))
-        #expect(!gone.isOpen && gone.shownStrain == nil && gone.strain.strain == 0 && gone.totals == nil)
+        #expect(!gone.isOpen && gone.shownStrain == nil && gone.strain.strain == 0 && gone.totals == nil && !gone.isPartial)
+    }
+
+    /// Con la pulsera puesta solo para dormir (y, como mucho, un rato de la mañana) no se sabe la carga del día: ni 0,0 ni la de ese rato.
+    @Test(arguments: [0, 12, 240]) func wearingItOnlyToSleepSaysNothingAboutTheDay(awake: Int) throws {
+        let now = utc("2026-09-29T19:00")
+        var input = SyntheticData.generate(days: 20, endingAt: now)
+        let whole = MetricsEngine.run(input), off = whole.cycles[whole.cycles.count - 5], r = off.cycle.range(now: now)
+        let nights = input.sleepSessions.map { TimeRange(start: $0.start, end: $0.end) }
+        let day = Set(input.hrFitbit.map(\.minute).filter { minute in
+            let t = Date(timeIntervalSince1970: TimeInterval(minute))
+            return r.contains(t) && !nights.contains { $0.contains(t) }
+        }.sorted().dropFirst(awake))
+        input.hrFitbit.removeAll { day.contains($0.minute) }
+        input.hrWatch.removeAll { day.contains($0.minute) }
+        input.activities.removeAll { r.contains($0.start) }
+        let cut = try #require(MetricsEngine.run(input).cycle(on: off.date))
+        #expect(cut.strain.zoneMinutes.reduce(0, +) > 300 && Int((cut.strain.validHours * 60).rounded()) == awake)
+        #expect(cut.isPartial && cut.shownStrain == nil && cut.targetStatus == nil && cut.recovery == off.recovery)
+        // Con un entreno del reloj sí: es lo que se sabe de ese día.
+        let run = try #require(whole.cycles.last { !$0.activities.isEmpty }?.activities.first)
+        var trained = cut
+        trained.activities = [run]
+        #expect(!trained.isPartial && trained.shownStrain == cut.strain.strain)
+        // Y hoy se enseña la que llevas, por poca que sea.
+        var open = cut
+        open.isOpen = true
+        #expect(!open.isPartial && (open.shownStrain != nil) == (awake > 0))
     }
 
     /// Con la app dormida desde anoche: al abrirla, lo calculado se lleva al día de hoy igual que lo haría el motor.

@@ -50,7 +50,7 @@ struct RecoveryDetailView: View {
                         Card {
                             SectionHeader(title: "Qué la explica", trailing: "frente a tu referencia")
                             ForEach(r.components) { c in
-                                ComponentBar(component: c)
+                                ComponentBar(component: c, isPast: !cycle.isOpen)
                             }
                         }
                     }
@@ -84,13 +84,14 @@ struct RecoveryDetailView: View {
 /// Barra divergente de la contribución de un componente.
 struct ComponentBar: View {
     let component: RecoveryComponent
+    let isPast: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(name).font(.subheadline.weight(.medium))
                 Spacer()
-                Text(TodayRecommendation.explain(component)).font(.caption).foregroundStyle(Palette.textSecondary)
+                Text(TodayRecommendation.explain(component, isPast: isPast)).font(.caption).foregroundStyle(Palette.textSecondary)
                     .multilineTextAlignment(.trailing)
             }
             GeometryReader { geo in
@@ -203,7 +204,9 @@ struct SleepDetailView: View {
                     }
                 } else {
                     ContentUnavailableView("Sin sueño registrado", systemImage: "moon.zzz",
-                                           description: Text("No llevabas la pulsera esta noche o aún no se ha sincronizado."))
+                                           description: Text(model.output?.cycle(on: date)?.isOpen == false
+                                                             ? "No llevabas la pulsera esa noche o no llegó a sincronizarse."
+                                                             : "No llevabas la pulsera esta noche o aún no se ha sincronizado."))
                 }
                 SleepPlannerCard()
                     .id("planner")
@@ -311,15 +314,15 @@ struct StrainDetailView: View {
                             if let t = cycle.target {
                                 Text("Objetivo \(Format.decimal(t.low))–\(Format.decimal(t.high))").font(.headline)
                             }
-                            if let strain = cycle.shownStrain {
-                                if let t = cycle.target {
-                                    Text(targetText(t.status(of: strain), isOpen: cycle.isOpen)).font(.subheadline)
+                            if cycle.shownStrain != nil {
+                                if let status = cycle.targetStatus {
+                                    Text(targetText(status, isOpen: cycle.isOpen)).font(.subheadline)
                                         .foregroundStyle(Palette.textSecondary)
                                 }
                                 ConfidenceBadge(confidence: cycle.strain.confidence)
                             } else {
-                                Text(cycle.isOpen ? "Aún no ha llegado tu pulso de hoy." : "No hay pulso de este día.").font(.subheadline)
-                                    .foregroundStyle(Palette.textSecondary)
+                                Text(DayAnalyzer.unknownLoad(cycle)).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -408,7 +411,8 @@ struct HealthDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let cycle = model.output?.cycle(on: date) {
                     if cycle.health?.combinedAlert == true {
-                        InsightCard(text: HealthMonitor.alertMessage, symbol: "exclamationmark.triangle", tint: Palette.recoveryMedium)
+                        InsightCard(text: HealthMonitor.alertMessage(isPast: !cycle.isOpen), symbol: "exclamationmark.triangle",
+                                    tint: Palette.recoveryMedium)
                     }
                     ForEach(vitals, id: \.name) { v in
                         Card {

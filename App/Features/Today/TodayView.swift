@@ -581,7 +581,7 @@ struct VitalsCard: View {
                 VitalRow(name: "SpO₂", value: v?.spo2Avg, unit: "%", usual: model.usualVital(\.spo2Avg, before: cycle.date), digits: 1)
                 VitalRow(name: "Temperatura", value: v?.skinTempC, unit: "°C", usual: model.usualVital(\.skinTempC, before: cycle.date), digits: 1)
                 if cycle.health?.combinedAlert == true {
-                    Label(HealthMonitor.alertMessage, systemImage: "exclamationmark.triangle")
+                    Label(HealthMonitor.alertMessage(isPast: !cycle.isOpen), systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(Palette.recoveryMedium).padding(.top, 4)
                 }
             }

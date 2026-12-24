@@ -20,6 +20,7 @@ public struct StrainResult: Hashable, Codable, Sendable {
     public var strain: Double              // 0–21
     public var loadRaw: Double             // TRIMP (L)
     public var zoneMinutes: [Int]          // Z0…Z5
+    /// Horas con pulso estando despierto.
     public var validHours: Double
     public var confidence: Confidence
 
@@ -130,14 +131,15 @@ public enum StrainCalculator {
         return (v * 10).rounded() / 10
     }
 
-    /// ALG-CAR-01/02: carga de un conjunto de minutos (ciclo o actividad).
-    public static func compute(minutes: [HRMinute], zones: HRZones, sex: Sex, params: AlgorithmParams,
+    /// ALG-CAR-01/02: carga de un conjunto de minutos (ciclo o actividad). `awake`: los ratos del día que has estado despierto, los únicos que
+    /// cuentan como horas con pulso (`nil`, todos). Con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada.
+    public static func compute(minutes: [HRMinute], zones: HRZones, sex: Sex, params: AlgorithmParams, awake: [TimeRange]? = nil,
                                expectedHours: Double? = nil, extraLoad: Double = 0) -> StrainResult {
         var load = 0.0
         var zoneMinutes = Array(repeating: 0, count: 6)
         var valid = 0
         for m in minutes where Validity.isValidBPM(m.bpmAvg) {
-            valid += 1
+            if awake?.contains(where: { $0.contains(Date(timeIntervalSince1970: TimeInterval(m.minute))) }) ?? true { valid += 1 }
             load += impulse(bpm: m.bpmAvg, zones: zones, sex: sex, params: params)
             zoneMinutes[zones.zone(of: m.bpmAvg)] += 1
         }

@@ -323,7 +323,7 @@ Y el detalle indica «Línea base en construcción: 4/14 noches»
 Dado un usuario calibrado cuya noche no tiene HRV
 Cuando se sincroniza el sueño
 Entonces no se muestra recuperación
-Y se muestra «Datos insuficientes: no hay variabilidad cardiaca de esta noche»
+Y se muestra «Datos insuficientes: no hay variabilidad cardiaca de la noche»
 ```
 
 **RF-CAR-01 · Carga del ciclo**

@@ -158,14 +158,14 @@ struct LockScreenView: View {
         default:
             VStack(alignment: .leading, spacing: 2) {
                 Text("Recupera").font(.headline)
-                if s.recovery == nil && s.strain == nil {
+                if s.recovery == nil && s.sleepPerformance == nil && s.strain == nil {
                     Text("Aún no ha llegado tu noche").font(.caption)
                 } else if showValues {
                     Text("Recup. \(s.recovery.map { "\($0)%" } ?? "—") · Sueño \(s.sleepPerformance.map { "\($0)%" } ?? "—")")
                         .font(.caption).monospacedDigit()
                     Text("Carga \(decimal(s.strain))\(s.bedtime.map { " · cama \($0)" } ?? "")").font(.caption).monospacedDigit()
                 } else {
-                    Text(s.recovery == nil ? "Sin datos de hoy" : "Tu día está listo").font(.caption)
+                    Text(s.recovery == nil ? "Aún sin recuperación" : "Tu día está listo").font(.caption)
                 }
             }
             .privacySensitive(!showValues)

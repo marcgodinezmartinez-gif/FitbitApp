@@ -27,8 +27,8 @@ public enum TodayRecommendation {
             }
         }
         if let t = cycle.target {
-            switch t.status(of: cycle.strain.strain) {
-            case .below: parts.append("Objetivo de carga \(Format.decimal(t.low, digits: 0))–\(Format.decimal(t.high, digits: 0)).")
+            switch cycle.targetStatus {
+            case .below, nil: parts.append("Objetivo de carga \(Format.decimal(t.low, digits: 0))–\(Format.decimal(t.high, digits: 0)).")
             case .within: parts.append("Ya estás en tu objetivo de carga.")
             case .above: parts.append("Has superado tu objetivo: prioriza descansar.")
             }
@@ -75,13 +75,14 @@ public enum TodayRecommendation {
         return cycle.isWaitingForNight(now: cycle.cycle.start.addingTimeInterval(Double(elapsed) * 60))
     }
 
-    /// Explicación en lenguaje natural de cada componente de la recuperación (RF-REC-04).
-    public static func explain(_ c: RecoveryComponent) -> String {
-        DayAnalyzer.componentSentence(c) ?? {
+    /// Explicación en lenguaje natural de cada componente de la recuperación (RF-REC-04). `isPast`: la de un día que ya ha terminado.
+    public static func explain(_ c: RecoveryComponent, isPast: Bool = false) -> String {
+        DayAnalyzer.componentSentence(c, isPast: isPast) ?? {
+            let verb = isPast ? "estaba" : "está"
             switch c.kind {
-            case .respiratoryRate: return "Tu frecuencia respiratoria está en tu rango habitual."
-            case .skinTemp: return "Tu temperatura nocturna está en tu rango habitual."
-            case .spo2: return "Tu SpO₂ está en tu rango habitual."
+            case .respiratoryRate: return "Tu frecuencia respiratoria \(verb) en tu rango habitual."
+            case .skinTemp: return "Tu temperatura nocturna \(verb) en tu rango habitual."
+            case .spo2: return "Tu SpO₂ \(verb) en tu rango habitual."
             default: return ""
             }
         }()
