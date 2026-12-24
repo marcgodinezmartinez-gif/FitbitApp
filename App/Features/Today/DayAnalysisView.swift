@@ -17,13 +17,15 @@ struct DayAnalysisView: View {
     @State private var note: String?
     @State private var threadID: String?
     @State private var modelName: String?
+    /// El día analizado ya ha terminado: no hay «esta noche», sino la noche que le siguió.
+    @State private var isPast = false
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let analysis {
-                        AnalysisContent(analysis: analysis)
+                        AnalysisContent(analysis: analysis, isPast: isPast)
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
@@ -66,8 +68,9 @@ struct DayAnalysisView: View {
 
     private func run() async {
         guard let output = model.output, let cycle = output.cycle(on: date) else { return }
-        let facts = DayAnalyzer.facts(for: cycle, output: output, profile: model.displayProfile, now: Date(),
+        let facts = DayAnalyzer.facts(for: cycle, output: output, bedtime: model.bedtimePlan, now: Date(),
                                       journalLabels: JournalCatalog.labels, journal: model.journal(on: date).answers)
+        isPast = facts.isPast
         analysis = DayAnalyzer.analyze(facts)
         guard model.settings.coachEnabled, model.settings.coachMode == .personal, let coach = model.coach,
               let snapshot = model.coachSnapshot() else { return }
@@ -98,6 +101,7 @@ struct DayAnalysisView: View {
 
 struct AnalysisContent: View {
     let analysis: DayAnalysis
+    var isPast = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -127,9 +131,10 @@ struct AnalysisContent: View {
                 }
             }
             Card {
-                Label("Esta noche", systemImage: "moon.stars.fill").font(.headline).foregroundStyle(Palette.sleep)
+                Label(isPast ? "Esa noche" : "Esta noche", systemImage: "moon.stars.fill").font(.headline).foregroundStyle(Palette.sleep)
                 Text(analysis.estaNoche)
-                Label("Mañana", systemImage: "sunrise.fill").font(.headline).foregroundStyle(Palette.recoveryMedium).padding(.top, 6)
+                Label(isPast ? "Al día siguiente" : "Mañana", systemImage: "sunrise.fill").font(.headline)
+                    .foregroundStyle(Palette.recoveryMedium).padding(.top, 6)
                 Text(analysis.manana)
             }
             DisclosureGroup("Datos usados") {

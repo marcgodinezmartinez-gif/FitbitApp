@@ -3,7 +3,8 @@ import MetricsKit
 
 /// ALG-ANA-01 · Análisis determinista del día («Analizar mi día» sin IA).
 public enum DayAnalyzer {
-    public static func facts(for cycle: CycleMetrics, output: MetricsOutput, profile: UserProfile,
+    /// `bedtime`: el plan de esta noche; solo cuenta si el día sigue abierto.
+    public static func facts(for cycle: CycleMetrics, output: MetricsOutput, bedtime: BedtimePlan?,
                              params: AlgorithmParams = .default, now: Date, journalLabels: [String: String] = [:],
                              journal: [JournalAnswer] = []) -> DayFacts {
         var facts: [DayFact] = []
@@ -130,14 +131,17 @@ public enum DayAnalyzer {
             }
         }
 
-        let tonight = tonightRecommendation(cycle: cycle, output: output, profile: profile, params: params)
-        let tomorrow = tomorrowRecommendation(cycle: cycle)
-        let headline = headline(cycle: cycle)
         let isOpen = cycle.isOpen
+        let next = isOpen ? nil : output.cycle(on: date.adding(days: 1))
+        let clock = Int(now.timeIntervalSince1970) + cycle.cycle.utcOffsetSeconds
+        let tonight = isOpen ? tonightRecommendation(bedtime, nowMinutes: (clock % 86_400 + 86_400) % 86_400 / 60) : nightAfter(next, now: now)
+        let tomorrow = isOpen ? tomorrowRecommendation(cycle: cycle) : dayAfter(next, now: now)
+        let headline = headline(cycle: cycle)
         let until = isOpen ? now : (cycle.cycle.end ?? now)
         return DayFacts(date: date.isoString, dataUntil: iso(until, offset: cycle.cycle.utcOffsetSeconds),
                         dataUntilLocal: Format.clock(until, utcOffsetSeconds: cycle.cycle.utcOffsetSeconds), facts: facts,
-                        activities: summaries, tonight: tonight, tomorrow: tomorrow, headline: headline, dataUsed: dedupe(used))
+                        activities: summaries, tonight: tonight, tomorrow: tomorrow, headline: headline, dataUsed: dedupe(used),
+                        isPast: !isOpen)
     }
 
     /// Selecciona 3–5 claves (paso 3) y arma la salida.
@@ -163,21 +167,34 @@ public enum DayAnalyzer {
 
     // MARK: - Recomendaciones (paso 4)
 
-    public static func tonightRecommendation(cycle: CycleMetrics, output: MetricsOutput, profile: UserProfile,
-                                             params: AlgorithmParams) -> String {
-        guard let need = output.tonightNeed else { return "Intenta acostarte a tu hora habitual." }
-        var bed = SleepCalculator.bedtime(wakeMinutes: profile.usualWakeMinutes, needMin: need.totalMin, goal: .peak,
-                                          usualEfficiency: output.usualEfficiency, usualLatency: output.usualLatency, params: params)
-        var reason = ""
-        let over = cycle.target.map { cycle.strain.strain > $0.high } ?? false
-        let debt = cycle.sleep?.debtMin ?? 0
-        if over || debt > params.dayAnalysis.debtThresholdMin {
-            let adv = (over && debt > params.dayAnalysis.debtThresholdMin)
-                ? (params.dayAnalysis.bedtimeAdvanceMin.last ?? 30) : (params.dayAnalysis.bedtimeAdvanceMin.first ?? 15)
-            bed -= Int(adv)
-            reason = over ? " Hoy has cargado por encima de tu objetivo." : " Tienes deuda de sueño."
+    /// La hora del planificador, sin adelantarla más: la necesidad ya cuenta la carga de hoy y la deuda. Solo se explica cuánto pesan.
+    public static func tonightRecommendation(_ plan: BedtimePlan?, nowMinutes: Int) -> String {
+        guard let plan else { return "Intenta acostarte a tu hora habitual." }
+        let clock = Format.clock(minutes: plan.minutes)
+        var text = plan.hasPassed(nowMinutes: nowMinutes)
+            ? "Lo ideal era acostarte a las \(clock): acuéstate en cuanto puedas."
+            : "Acuéstate a las \(clock) para dormir \(Format.duration(minutes: plan.sleepMin))"
+                + (plan.goal == .peak ? "." : ", tu objetivo (necesitas \(Format.duration(minutes: plan.need.totalMin))).")
+        let strain = Int(plan.need.strainAdjMin.rounded()), debt = Int(plan.need.debtAdjMin.rounded())
+        let reasons = [strain >= 5 ? "\(strain) min por la carga de hoy" : nil, debt >= 5 ? "\(debt) min por tu deuda de sueño" : nil]
+            .compactMap { $0 }
+        if !reasons.isEmpty { text += " Tu necesidad de esta noche incluye \(reasons.joined(separator: " y "))." }
+        return text
+    }
+
+    /// En un día pasado no hay nada que recomendar para «esta noche»: se cuenta cómo fue la noche que le siguió.
+    static func nightAfter(_ next: CycleMetrics?, now: Date) -> String {
+        guard let sleep = next?.sleep else {
+            return next?.isWaitingForNight(now: now) == true ? "Aún no ha llegado esa noche." : "No hay datos de sueño de esa noche."
         }
-        return "Acuéstate hacia las \(Format.clock(minutes: bed)) para dormir \(Format.duration(minutes: need.totalMin)).\(reason)"
+        return "Dormiste \(Format.duration(minutes: sleep.asleepMin)) de las \(Format.duration(minutes: sleep.need.totalMin)) que necesitabas."
+    }
+
+    static func dayAfter(_ next: CycleMetrics?, now: Date) -> String {
+        guard let score = next?.recovery.score, let zone = next?.recovery.zone else {
+            return next?.isWaitingForNight(now: now) == true ? "Tu recuperación se calcula cuando llegue la noche." : "No hubo recuperación."
+        }
+        return "Tu recuperación fue del \(score) % (\(zone.label.lowercased()))."
     }
 
     public static func tomorrowRecommendation(cycle: CycleMetrics) -> String {

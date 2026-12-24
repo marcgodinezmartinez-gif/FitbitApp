@@ -339,8 +339,30 @@ final class AppModel {
             output = out
             dataVersion += 1
             loadReports()
+            await refreshOutside()
         }
         hasLoaded = true
+    }
+
+    /// Lleva lo que ha cambiado sin sincronizar (un entreno, el diario, el perfil, un ajuste) a los *widgets* y al aviso de
+    /// acostarte. El Watch lo recibe al cambiar `dataVersion` (RecuperaApp).
+    private func refreshOutside() async {
+        guard !settings.demoMode, let syncEngine, let output else { return }
+        let started = wipes
+        let snapshot = await syncEngine.makeSnapshot(output)
+        // Si mientras tanto has borrado tus datos, no pueden volver.
+        guard started == wipes else { return }
+        if let snapshot { SharedSnapshot.write(snapshot) }
+        scheduleBedtimeReminder()
+    }
+
+    /// Un ajuste que también cambia lo que se ve fuera de la app: los *widgets*, el aviso de acostarte y el Watch.
+    func updateSettingsEverywhere(_ change: (inout AppSettings) -> Void) {
+        updateSettings(change)
+        Task {
+            await refreshOutside()
+            WatchLink.shared.push(model: self)
+        }
     }
 
     // MARK: Conexiones
@@ -508,17 +530,15 @@ final class AppModel {
         return Stats.median(values)
     }
 
-    var tonightBedtimeMinutes: Int? {
-        guard let output, let need = output.tonightNeed else { return nil }
-        let goal = SleepCalculator.PlannerGoal(rawValue: settings.plannerGoal) ?? .peak
-        return SleepCalculator.bedtime(wakeMinutes: displayProfile.usualWakeMinutes, needMin: need.totalMin, goal: goal,
-                                       usualEfficiency: output.usualEfficiency, usualLatency: output.usualLatency, params: .default)
+    /// Hora de acostarte esta noche: la misma en Hoy, el planificador, el aviso, los *widgets*, el Watch y el Coach.
+    var bedtimePlan: BedtimePlan? {
+        output?.bedtimePlan(profile: displayProfile, goal: settings.sleepGoal, now: Self.now)
     }
 
     func scheduleBedtimeReminder() {
-        guard let bed = tonightBedtimeMinutes, let need = output?.tonightNeed else { return }
-        LocalNotifications.scheduleBedtime(at: bed,
-                                           body: "Para dormir \(Format.duration(minutes: need.totalMin)), acuéstate a las \(Format.clock(minutes: bed)).",
+        guard !settings.demoMode, let plan = bedtimePlan else { return }
+        LocalNotifications.scheduleBedtime(at: plan.minutes,
+                                           body: "Para dormir \(Format.duration(minutes: plan.sleepMin)), acuéstate a las \(Format.clock(minutes: plan.minutes)).",
                                            enabled: settings.bedtimeReminder && settings.isOn("NOT-02"))
     }
 
@@ -708,7 +728,7 @@ final class AppModel {
         isWritingReport = true
         defer { isWritingReport = false }
         do {
-            morningReport = try await coach.morningSummary(snapshot: snapshot, bedtimeMinutes: tonightBedtimeMinutes, force: force)
+            morningReport = try await coach.morningSummary(snapshot: snapshot, force: force)
             refreshCoachSpend()
             return nil
         } catch {
@@ -769,7 +789,7 @@ final class AppModel {
         }
         let target = cur.target.map { "Carga objetivo de \(Format.decimal($0.low)) a \(Format.decimal($0.high)): \(activity)." }
             ?? "Aún no hay carga objetivo: muévete a tu ritmo."
-        let bed = tonightBedtimeMinutes.map { "Acuéstate a las \(Format.clock(minutes: $0)) para dormir lo que necesitas esta noche." }
+        let bed = bedtimePlan.map { "Acuéstate a las \(Format.clock(minutes: $0.minutes)) para dormir \(Format.duration(minutes: $0.sleepMin))." }
             ?? "Intenta acostarte a tu hora de siempre."
         let morning = MorningSummary(titulo: title, resumen: summary, cargaObjetivo: target, horaAcostarse: bed)
         morningReport = AIReport(kind: .morning, periodStart: cur.date.isoString, createdAt: Date(), provider: "demo", model: "ejemplo",
@@ -806,7 +826,7 @@ final class AppModel {
         let notes: [String: String] = settings.demoMode ? [:] : ((try? db?.journalNotes(from: from, to: today)) ?? [:])
         let memory: [CoachMemoryItem] = (try? db?.memory()) ?? []
         return CoachDataSnapshot(output: output, profile: displayProfile, params: .default, journal: journal, journalNotes: notes,
-                                 memory: memory, now: now, utcOffsetSeconds: offset)
+                                 memory: memory, sleepGoal: settings.sleepGoal, now: now, utcOffsetSeconds: offset)
     }
 
     // MARK: Privacidad

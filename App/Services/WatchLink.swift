@@ -77,9 +77,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
     /// acostarte, lo que toca cada día según tu plan y tu carrera objetivo.
     static func faceData(model: AppModel) -> FaceData {
         var d = FaceData(updatedAt: Date())
-        var waiting = false
         if let cur = model.output?.current {
-            waiting = cur.isWaitingForNight(now: Date())
             d.day = cur.date.isoString
             d.recovery = cur.recovery.score
             d.recoveryZone = cur.recovery.zone?.rawValue
@@ -91,7 +89,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
             d.hrv = cur.night?.lnRmssd.map { exp($0) }
             d.restingHR = cur.night?.restingHR
         }
-        if !waiting, let bed = model.tonightBedtimeMinutes { d.bedtime = Format.clock(minutes: bed) }
+        d.bedtime = model.bedtimePlan.map { Format.clock(minutes: $0.minutes) }
         // El plan y la carrera: los de la pestaña Correr si ya se han cargado; si no, los guardados.
         let runs = model.runs
         let plan = runs.plan ?? model.db.flatMap { try? $0.readState(RunsModel.planKey, default: RunsModel.PlanState()) }?.plan

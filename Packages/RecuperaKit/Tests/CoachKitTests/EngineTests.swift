@@ -41,6 +41,20 @@ import Testing
         #expect((series["filas"]?.arrayValue?.count ?? 0) >= 15)
     }
 
+    /// El Coach dice la misma hora de acostarse que el resto de la app, con el objetivo del planificador.
+    @Test func bedtimeFollowsThePlanner() throws {
+        var s = makeSnapshot(now: now)
+        s.sleepGoal = .minimum
+        let bed = try #require(s.bedtime)
+        let content = CoachTools.execute(call("get_day_detail", ["date": .string(s.today.isoString)]), snapshot: s).output.content
+        #expect(content["tonight"]?.stringValue == DayAnalyzer.tonightRecommendation(bed, nowMinutes: CoachToolsTests.minutes(now)))
+        #expect(content["tonight"]?.stringValue?.contains(Format.clock(minutes: bed.minutes)) == true)
+        let overview = CoachTools.execute(call("get_today_overview", .object([])), snapshot: s).output.content
+        #expect(overview["esta_noche"]?["hora_acostarse"]?.stringValue == Format.clock(minutes: bed.minutes) && overview["aviso"] == nil)
+    }
+
+    static func minutes(_ date: Date) -> Int { (Int(date.timeIntervalSince1970) + 7200) % 86_400 / 60 }
+
     @Test func journalNotesAreMarkedAsUntrustedData() {
         let s = makeSnapshot(now: now)
         let content = CoachTools.execute(call("get_journal", ["start_date": .string(s.today.isoString), "end_date": .string(s.today.isoString)]),

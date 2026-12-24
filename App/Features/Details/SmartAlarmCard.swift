@@ -61,8 +61,8 @@ struct SmartAlarmCard: View {
             end = next
         }
         let start = end.addingTimeInterval(-Double(model.settings.smartAlarmWindowMin) * 60)
-        let goal = SleepCalculator.PlannerGoal(rawValue: model.settings.plannerGoal) ?? .peak
-        return SleepCalculator.smartAlarm(bedtime: bedtime, needMin: need.totalMin, goal: goal, usualEfficiency: output.usualEfficiency,
+        return SleepCalculator.smartAlarm(bedtime: bedtime, needMin: need.totalMin, goal: model.settings.sleepGoal,
+                                          usualEfficiency: output.usualEfficiency,
                                           usualLatency: output.usualLatency, windowStart: start, windowEnd: end, params: .default)
     }
 

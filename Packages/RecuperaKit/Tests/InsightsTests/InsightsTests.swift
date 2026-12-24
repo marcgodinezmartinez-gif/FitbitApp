@@ -8,6 +8,11 @@ private func utc(_ s: String) -> Date {
     return f.date(from: s + ":00Z")!
 }
 
+/// El plan de esta noche, como lo piden la app y los *widgets*.
+private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalculator.PlannerGoal = .peak, at now: Date? = nil) -> BedtimePlan? {
+    out.bedtimePlan(profile: input.profile, goal: goal, now: now ?? input.now)
+}
+
 @Suite struct InsightsTests {
     let now = utc("2026-09-29T21:00")
 
@@ -23,7 +28,7 @@ private func utc(_ s: String) -> Date {
         let input = SyntheticData.generate(days: 45, endingAt: now)
         let out = MetricsEngine.run(input)
         for cycle in out.cycles.suffix(10) {
-            let facts = DayAnalyzer.facts(for: cycle, output: out, profile: input.profile, now: now,
+            let facts = DayAnalyzer.facts(for: cycle, output: out, bedtime: plan(input, out), now: now,
                                           journalLabels: JournalCatalog.labels, journal: input.journal)
             let a = DayAnalyzer.analyze(facts)
             #expect(a.validated())
@@ -41,27 +46,65 @@ private func utc(_ s: String) -> Date {
         let input = SyntheticData.generate(days: 45, endingAt: now)
         let out = MetricsEngine.run(input)
         let runDay = out.cycles.last { c in c.activities.contains { $0.activity.kind.isRun && !c.isOpen } }!
-        let a = DayAnalyzer.analyze(DayAnalyzer.facts(for: runDay, output: out, profile: input.profile, now: now))
+        let a = DayAnalyzer.analyze(DayAnalyzer.facts(for: runDay, output: out, bedtime: plan(input, out), now: now))
         #expect(a.actividades.contains { $0.fuentes.contains("apple_watch") && $0.distanciaKm != nil && $0.ritmoMinKm != nil })
         #expect(a.datosUsados.contains { $0.fuente == "apple_watch" })
+    }
+
+    /// La hora de acostarse es la misma en Hoy y en el análisis del día, con el objetivo elegido y sin contar dos veces la carga ni la deuda.
+    @Test func oneBedtimeEverywhere() throws {
+        let input = SyntheticData.generate(days: 45, endingAt: now)
+        var out = MetricsEngine.run(input)
+        let cur = try #require(out.current)
+        out.tonightNeed = SleepNeedBreakdown(baseMin: 480, strainAdjMin: 20, debtAdjMin: 30, napCreditMin: 0)
+        out.usualEfficiency = 90
+        out.usualLatency = 15
+        func facts(_ goal: SleepCalculator.PlannerGoal, at time: Date) -> DayFacts {
+            DayAnalyzer.facts(for: cur, output: out, bedtime: plan(input, out, goal: goal, at: time), now: time)
+        }
+        let evening = utc("2026-09-29T17:00")   // 19:00 en Madrid
+        // 530 min de necesidad al 90 % de eficiencia y 15 min de latencia, para despertarse a las 7:00.
+        #expect(facts(.peak, at: evening).tonight == "Acuéstate a las 20:55 para dormir 8 h 50 min. "
+            + "Tu necesidad de esta noche incluye 20 min por la carga de hoy y 30 min por tu deuda de sueño.")
+        #expect(facts(.perform, at: evening).tonight.hasPrefix("Acuéstate a las 22:25 para dormir 7 h 31 min, tu objetivo (necesitas 8 h 50 min)."))
+        #expect(TodayRecommendation.text(for: cur, bedtime: plan(input, out, goal: .perform, at: evening), nowMinutes: 19 * 60)
+            .contains("Acuéstate a las 22:25."))
+        // Pasada la hora, se dice en los dos sitios.
+        #expect(facts(.peak, at: now).tonight.hasPrefix("Lo ideal era acostarte a las 20:55: acuéstate en cuanto puedas."))
+        #expect(DayAnalyzer.tonightRecommendation(nil, nowMinutes: 0) == "Intenta acostarte a tu hora habitual.")
+    }
+
+    /// En un día pasado no se recomienda nada para «esta noche»: se cuenta lo que vino después.
+    @Test func pastDaysTellWhatCameNext() throws {
+        let input = SyntheticData.generate(days: 45, endingAt: now)
+        let out = MetricsEngine.run(input)
+        let past = out.cycles[out.cycles.count - 4], next = out.cycles[out.cycles.count - 3]
+        let f = DayAnalyzer.facts(for: past, output: out, bedtime: plan(input, out), now: now)
+        let sleep = try #require(next.sleep), score = try #require(next.recovery.score)
+        #expect(f.isPast && f.tonight.hasPrefix("Dormiste \(Format.duration(minutes: sleep.asleepMin)) de las "))
+        #expect(f.tomorrow.hasPrefix("Tu recuperación fue del \(score) % ("))
+        #expect(!TodayRecommendation.text(for: past, bedtime: plan(input, out)).contains("Acuéstate"))
+        let today = DayAnalyzer.facts(for: out.current!, output: out, bedtime: plan(input, out), now: now)
+        #expect(!today.isPast && today.tomorrow.contains("añana"))
     }
 
     @Test func todayRecommendationAndWeeklyReport() {
         let input = SyntheticData.generate(days: 30, endingAt: now)
         let out = MetricsEngine.run(input)
-        let text = TodayRecommendation.text(for: out.current!, output: out, profile: input.profile)
-        #expect(text.contains("Acuéstate a las"))
+        let bedtime = plan(input, out)!
+        let text = TodayRecommendation.text(for: out.current!, bedtime: bedtime)
+        #expect(text.contains("Acuéstate a las \(Format.clock(minutes: bedtime.minutes))."))
         // Pasada la hora de acostarse, se dice que ya toca dormir.
-        let bed = SleepCalculator.bedtime(wakeMinutes: input.profile.usualWakeMinutes, needMin: out.tonightNeed!.totalMin, goal: .peak,
-                                          usualEfficiency: out.usualEfficiency, usualLatency: out.usualLatency, params: .default)
-        let late = TodayRecommendation.text(for: out.current!, output: out, profile: input.profile, nowMinutes: (bed + 73) % 1440)
+        let bed = bedtime.minutes
+        let late = TodayRecommendation.text(for: out.current!, bedtime: bedtime, nowMinutes: (bed + 73) % 1440)
         #expect(late.contains("Lo ideal era acostarte a las \(Format.clock(minutes: bed))") && !late.contains("Acuéstate a las"))
-        let earlier = TodayRecommendation.text(for: out.current!, output: out, profile: input.profile, nowMinutes: (bed + 1440 - 90) % 1440)
+        let earlier = TodayRecommendation.text(for: out.current!, bedtime: bedtime, nowMinutes: (bed + 1440 - 90) % 1440)
         #expect(earlier.contains("Acuéstate a las"))
-        #expect(TodayRecommendation.bedtimePassed(bed: 22 * 60 + 35, now: 23 * 60 + 48))
-        #expect(!TodayRecommendation.bedtimePassed(bed: 30, now: 23 * 60 + 48))
-        #expect(TodayRecommendation.bedtimePassed(bed: 23 * 60 + 30, now: 60))
-        #expect(!TodayRecommendation.bedtimePassed(bed: 22 * 60 + 35, now: 12 * 60))
+        func passed(_ bed: Int, _ now: Int) -> Bool {
+            BedtimePlan(minutes: bed, goal: .peak, sleepMin: 480, need: out.tonightNeed!).hasPassed(nowMinutes: now)
+        }
+        #expect(passed(22 * 60 + 35, 23 * 60 + 48) && passed(-85, 23 * 60 + 48))
+        #expect(!passed(30, 23 * 60 + 48) && passed(23 * 60 + 30, 60) && !passed(22 * 60 + 35, 12 * 60))
         let report = WeeklyReportBuilder.build(output: out, weekStart: LocalDate(year: 2026, month: 9, day: 21))
         #expect(report.recommendations.count >= 1 && report.recommendations.count <= 3)
         #expect(report.runs >= 2)
@@ -122,13 +165,13 @@ private func utc(_ s: String) -> Date {
     @Test func theDailyTextWaitsToo() throws {
         let (input, out) = output()
         let cur = try #require(out.current)
-        func text(_ minutes: Int) -> String { TodayRecommendation.text(for: cur, output: out, profile: input.profile, nowMinutes: minutes) }
+        func text(_ minutes: Int) -> String { TodayRecommendation.text(for: cur, bedtime: plan(input, out), nowMinutes: minutes) }
         #expect(text(8 * 60 + 10) == "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe.")
         #expect(text(12 * 60 + 59).hasPrefix("Aún no ha llegado") && text(13 * 60).hasPrefix("Hoy no hay recuperación."))
         // Pasada la medianoche de un día sin noche, tampoco se espera.
         #expect(text(30).hasPrefix("Hoy no hay recuperación."))
         let (partialInput, partial) = output(vitalsOnly: true)
-        #expect(TodayRecommendation.text(for: partial.current!, output: partial, profile: partialInput.profile, nowMinutes: 490)
+        #expect(TodayRecommendation.text(for: partial.current!, bedtime: plan(partialInput, partial), nowMinutes: 490)
             .hasPrefix("Tu sueño ya está; faltan la VFC"))
     }
 

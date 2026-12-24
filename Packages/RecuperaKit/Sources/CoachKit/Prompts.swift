@@ -134,7 +134,7 @@ public enum CoachPrompts {
         - "titulo": una frase corta (máx. 8 palabras) sobre cómo llego al día.
         - "resumen": 2–3 frases que expliquen la recuperación con el sueño y los componentes que más pesan.
         - "carga_objetivo": una frase con el rango de carga objetivo y qué tipo de actividad encaja hoy.
-        - "hora_acostarse": una frase con la hora de acostarse y lo que conviene dormir esta noche.
+        - "hora_acostarse": una frase con la hora de acostarse, tal cual, y lo que dormirás así (sueno_previsto).
         """
     }
 
@@ -163,7 +163,9 @@ public enum CoachPrompts {
         - "claves": de 3 a 5, ordenadas por relevancia, cada una con su tono (positivo, a_vigilar o neutro), un texto breve con las \
         cifras y las métricas en las que se basa.
         - "actividades": las del día con distancia, ritmo, carga y fuentes (usa null si no hay dato).
-        - "esta_noche" y "manana": recomendaciones concretas y breves.
+        - "esta_noche" y "manana": recomendaciones concretas y breves. La hora de acostarse, la de tonight tal cual, sin adelantarla: \
+        ya cuenta la carga y la deuda de sueño. Si isPast es true, el día ya terminó: no recomiendes nada, cuenta cómo fueron esa noche y \
+        el día siguiente con lo que dicen tonight y tomorrow.
         - "datos_usados": métrica, fecha y fuente (fitbit_air o apple_watch) de cada dato citado.
         Usa solo estos datos; si algo no está, no lo menciones.
         """

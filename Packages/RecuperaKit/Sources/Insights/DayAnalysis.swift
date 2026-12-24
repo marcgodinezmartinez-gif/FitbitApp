@@ -103,4 +103,6 @@ public struct DayFacts: Codable, Sendable, Hashable {
     public var tomorrow: String
     public var headline: String
     public var dataUsed: [DayAnalysis.DataUsed]
+    /// El día ya ha terminado: `tonight` y `tomorrow` cuentan lo que pasó después, no recomiendan nada.
+    public var isPast = false
 }

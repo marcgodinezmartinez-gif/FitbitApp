@@ -39,8 +39,11 @@ struct MorningSummaryCard: View {
                 Text(m.resumen).font(.body).foregroundStyle(Palette.textPrimary).fixedSize(horizontal: false, vertical: true)
                 Label(m.cargaObjetivo, systemImage: "flame.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
                     .labelStyle(TintedIconLabel(tint: Palette.strain))
-                Label(m.horaAcostarse, systemImage: "bed.double.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
-                    .labelStyle(TintedIconLabel(tint: Palette.sleep))
+                // La hora se redactó por la mañana y se adelanta si durante el día cargas más: solo se enseña mientras valga.
+                if let bed = model.bedtimePlan, m.horaAcostarse.contains(Format.clock(minutes: bed.minutes)) {
+                    Label(m.horaAcostarse, systemImage: "bed.double.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
+                        .labelStyle(TintedIconLabel(tint: Palette.sleep))
+                }
                 HStack {
                     AIReportLabel(report: report)
                     Spacer()

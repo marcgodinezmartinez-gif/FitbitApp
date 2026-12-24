@@ -163,7 +163,7 @@ public enum ReportError: Error, Equatable, LocalizedError {
 
 public enum ReportFacts {
     /// Hechos del resumen matinal: la recuperación de hoy, el sueño, la carga objetivo y la hora de acostarse ya calculadas.
-    public static func morning(snapshot: CoachDataSnapshot, bedtimeMinutes: Int?) -> JSONValue? {
+    public static func morning(snapshot: CoachDataSnapshot) -> JSONValue? {
         let out = snapshot.output
         guard let cur = out.current, cur.sleep != nil || cur.recovery.score != nil else { return nil }
         let prev = out.cycles.dropLast().last
@@ -193,10 +193,11 @@ public enum ReportFacts {
         if let t = cur.target {
             members.append(("carga_objetivo", ["min": .rounded(t.low), "max": .rounded(t.high), "modo": .string(cur.strainMode.label)]))
         }
-        if let need = out.tonightNeed {
-            members.append(("necesidad_esta_noche", .string(Format.duration(minutes: need.totalMin))))
+        if let bed = snapshot.bedtime {
+            members.append(("necesidad_esta_noche", .string(Format.duration(minutes: bed.need.totalMin))))
+            members.append(("hora_acostarse", .string(Format.clock(minutes: bed.minutes))))
+            members.append(("sueno_previsto", .string(Format.duration(minutes: bed.sleepMin))))
         }
-        if let bed = bedtimeMinutes { members.append(("hora_acostarse", .string(Format.clock(minutes: bed)))) }
         if let prev {
             members.append(("ayer", .compact([
                 ("carga", .rounded(prev.strain.strain)),
@@ -267,7 +268,7 @@ public enum ReportFacts {
 
 extension CoachEngine {
     /// Resumen matinal de hoy. Si ya existe con la misma recuperación, lo devuelve sin llamar a la IA (salvo `force`).
-    public func morningSummary(snapshot: CoachDataSnapshot, bedtimeMinutes: Int?, force: Bool = false) async throws -> AIReport {
+    public func morningSummary(snapshot: CoachDataSnapshot, force: Bool = false) async throws -> AIReport {
         guard let cur = snapshot.output.current else { throw ReportError.notReady("Todavía no hay datos de hoy.") }
         if !force, let existing = db.aiReport(.morning, periodStart: cur.date), existing.recoveryScore == cur.recovery.score {
             return existing
@@ -276,7 +277,7 @@ extension CoachEngine {
         guard cur.recovery.score != nil else {
             throw ReportError.notReady("El resumen se prepara cuando lleguen tus vitales de la noche y esté tu recuperación.")
         }
-        guard let facts = ReportFacts.morning(snapshot: snapshot, bedtimeMinutes: bedtimeMinutes) else {
+        guard let facts = ReportFacts.morning(snapshot: snapshot) else {
             throw ReportError.notReady("Todavía no hay datos de hoy.")
         }
         let prompt = CoachPrompts.morningRequest(facts: facts)

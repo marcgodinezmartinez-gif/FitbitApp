@@ -13,6 +13,24 @@ public struct SleepNeedBreakdown: Hashable, Codable, Sendable {
     public var withoutDebtMin: Double { max(0, baseMin + strainAdjMin - napCreditMin) }
 }
 
+/// Hora de acostarte esta noche (ALG-SUE-05). La misma en toda la app: Hoy, el planificador, el aviso, el análisis del día, los
+/// *widgets*, el Watch y el Coach.
+public struct BedtimePlan: Hashable, Sendable {
+    /// Minuto del día (negativo si cae antes de medianoche), redondeado a 5 min.
+    public var minutes: Int
+    public var goal: SleepCalculator.PlannerGoal
+    /// Lo que dormirás si te acuestas a esa hora: tu necesidad por el objetivo que has elegido.
+    public var sleepMin: Double
+    /// Tu necesidad. Ya cuenta la carga de hoy, la deuda de sueño y las siestas.
+    public var need: SleepNeedBreakdown
+
+    /// La hora ya ha pasado si `now` cae en las 6 h siguientes (cruzando la medianoche: a las 23:48 la de las 22:35 ya pasó; la de
+    /// las 00:30, todavía no).
+    public func hasPassed(nowMinutes now: Int) -> Bool {
+        ((now - minutes) % 1440 + 1440) % 1440 < 6 * 60
+    }
+}
+
 /// Resultado de la alarma por necesidad cumplida (RF-SUE-12).
 public struct SmartAlarmPlan: Hashable, Sendable {
     /// Hora a la que sonará (dentro de la ventana).
@@ -173,15 +191,19 @@ public enum SleepCalculator {
             case .minimum: return "Mínimo (70 %)"
             }
         }
+
+        /// Parte de la necesidad que se quiere dormir.
+        public func factor(_ params: AlgorithmParams) -> Double {
+            params.sleep.plannerFactors[min(rawValue, params.sleep.plannerFactors.count - 1)]
+        }
     }
 
     /// Hora de acostarse en minutos desde medianoche (puede ser negativa = día anterior), redondeada a 5 min.
     public static func bedtime(wakeMinutes: Int, needMin: Double, goal: PlannerGoal, usualEfficiency: Double?,
                                usualLatency: Double?, params: AlgorithmParams) -> Int {
-        let f = params.sleep.plannerFactors[min(goal.rawValue, params.sleep.plannerFactors.count - 1)]
         let eff = max(0.5, min(1.0, (usualEfficiency ?? 90) / 100))
         let latency = usualLatency ?? 15
-        let minutes = Double(wakeMinutes) - (needMin * f) / eff - latency
+        let minutes = Double(wakeMinutes) - (needMin * goal.factor(params)) / eff - latency
         return Int((minutes / 5).rounded()) * 5
     }
 
@@ -189,10 +211,9 @@ public enum SleepCalculator {
     /// (con tu latencia y tu eficiencia habituales) y se acota a la ventana de despertar. No hay fases en tiempo real.
     public static func smartAlarm(bedtime: Date, needMin: Double, goal: PlannerGoal, usualEfficiency: Double?, usualLatency: Double?,
                                   windowStart: Date, windowEnd: Date, params: AlgorithmParams) -> SmartAlarmPlan {
-        let f = params.sleep.plannerFactors[min(goal.rawValue, params.sleep.plannerFactors.count - 1)]
         let eff = max(0.5, min(1.0, (usualEfficiency ?? 90) / 100))
         let latency = usualLatency ?? 15
-        let needMetAt = bedtime.addingTimeInterval((latency + needMin * f / eff) * 60)
+        let needMetAt = bedtime.addingTimeInterval((latency + needMin * goal.factor(params) / eff) * 60)
         let end = max(windowStart, windowEnd)
         let alarm = min(max(needMetAt, windowStart), end)
         let rounded = Date(timeIntervalSince1970: (alarm.timeIntervalSince1970 / 60).rounded(.down) * 60)

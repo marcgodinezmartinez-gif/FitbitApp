@@ -48,6 +48,9 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public init() {}
 
     public func isOn(_ notification: String) -> Bool { notifications[notification] ?? false }
+
+    /// Objetivo del planificador de sueño (ALG-SUE-05).
+    public var sleepGoal: SleepCalculator.PlannerGoal { SleepCalculator.PlannerGoal(rawValue: plannerGoal) ?? .peak }
 }
 
 /// Estado de las conexiones (tabla `app_state`, clave `connection`). Sin *tokens*.

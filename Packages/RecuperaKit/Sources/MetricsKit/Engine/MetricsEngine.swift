@@ -167,6 +167,16 @@ public struct MetricsOutput: Sendable {
     public var current: CycleMetrics? { cycles.last }
     public func cycle(on date: LocalDate) -> CycleMetrics? { cycles.last { $0.date == date } }
 
+    /// Hora de acostarte esta noche con el objetivo que has elegido en el planificador. Mientras se espera la noche de hoy no hay:
+    /// saldría sin contar con lo que has dormido.
+    public func bedtimePlan(profile: UserProfile, goal: SleepCalculator.PlannerGoal, now: Date,
+                            params: AlgorithmParams = .default) -> BedtimePlan? {
+        guard let need = tonightNeed, let current, !(current.missingNight == .all && current.isWaitingForNight(now: now)) else { return nil }
+        let minutes = SleepCalculator.bedtime(wakeMinutes: profile.usualWakeMinutes, needMin: need.totalMin, goal: goal,
+                                              usualEfficiency: usualEfficiency, usualLatency: usualLatency, params: params)
+        return BedtimePlan(minutes: minutes, goal: goal, sleepMin: need.totalMin * goal.factor(params), need: need)
+    }
+
     /// Lo mismo, visto en `now`: si el último día ya ha terminado (a las 04:00), lo cierra y empieza el de hoy sin su noche, igual que
     /// hará el motor al recalcular. Así, mientras se recalcula, lo de ayer no pasa por lo de hoy.
     public func rolled(to now: Date, utcOffsetSeconds: Int) -> MetricsOutput {

@@ -150,8 +150,6 @@ public struct AlgorithmParams: Codable, Sendable, Hashable {
         public var maxKeys: Int
         public var runPaceWindowDays: Int
         public var runSimilarDistance: Double
-        public var bedtimeAdvanceMin: [Double]
-        public var debtThresholdMin: Double
     }
 
     /// Valores de `algorithm_version = 0.1.0` (doc. 05 §12).
@@ -181,8 +179,7 @@ public struct AlgorithmParams: Codable, Sendable, Hashable {
         fusion: Fusion(matchOverlap: 0.5, minLeftoverMin: 10, hrWorkoutPriority: "apple_watch", watchMinSamples: 2,
                        disagreementBpm: 15, disagreementMin: 5, vo2maxWatchMaxAgeDays: 60, gpsDistanceOverride: true,
                        agreementWindowRuns: 10),
-        dayAnalysis: DayAnalysis(minKeys: 3, maxKeys: 5, runPaceWindowDays: 60, runSimilarDistance: 0.2,
-                                 bedtimeAdvanceMin: [15, 30], debtThresholdMin: 60)
+        dayAnalysis: DayAnalysis(minKeys: 3, maxKeys: 5, runPaceWindowDays: 60, runSimilarDistance: 0.2)
     )
 
     public static func decode(json: Data) throws -> AlgorithmParams {

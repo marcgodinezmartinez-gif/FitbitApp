@@ -440,7 +440,7 @@ struct SettingsView: View {
                     Toggle(name, isOn: Binding(get: { model.settings.isOn(id) }, set: { v in model.updateSettings { $0.notifications[id] = v } }))
                 }
                 Toggle("Cifras en la pantalla de bloqueo", isOn: Binding(get: { model.settings.lockscreenShowsValues },
-                                                                         set: { v in model.updateSettings { $0.lockscreenShowsValues = v } }))
+                                                                         set: { v in model.updateSettingsEverywhere { $0.lockscreenShowsValues = v } }))
                 Button("Permitir avisos") { Task { _ = await LocalNotifications.requestAuthorization() } }
             } header: {
                 Text("Avisos")

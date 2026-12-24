@@ -12,22 +12,27 @@ public struct CoachDataSnapshot: Sendable {
     /// Notas libres del diario por fecha ISO (contenido del usuario: se marcan como datos, no instrucciones).
     public var journalNotes: [String: String]
     public var memory: [CoachMemoryItem]
+    /// Objetivo del planificador de sueño, para que el Coach diga la misma hora de acostarse que el resto de la app.
+    public var sleepGoal: SleepCalculator.PlannerGoal
     public var now: Date
     public var utcOffsetSeconds: Int
 
     public init(output: MetricsOutput, profile: UserProfile, params: AlgorithmParams = .default, journal: [JournalAnswer] = [],
-                journalNotes: [String: String] = [:], memory: [CoachMemoryItem] = [], now: Date, utcOffsetSeconds: Int) {
+                journalNotes: [String: String] = [:], memory: [CoachMemoryItem] = [], sleepGoal: SleepCalculator.PlannerGoal = .peak,
+                now: Date, utcOffsetSeconds: Int) {
         self.output = output
         self.profile = profile
         self.params = params
         self.journal = journal
         self.journalNotes = journalNotes
         self.memory = memory
+        self.sleepGoal = sleepGoal
         self.now = now
         self.utcOffsetSeconds = utcOffsetSeconds
     }
 
     public var today: LocalDate { LocalDate(now, utcOffsetSeconds: utcOffsetSeconds) }
+    public var bedtime: BedtimePlan? { output.bedtimePlan(profile: profile, goal: sleepGoal, now: now, params: params) }
 }
 
 /// Referencia a los datos consultados, para «Datos usados» bajo cada respuesta (RF-COA-03).
@@ -88,7 +93,8 @@ public enum CoachTools {
         CoachToolDefinition(
             name: "get_today_overview",
             description: "Resumen del ciclo actual (hoy): recuperación y sus componentes, carga y objetivo, sueño de anoche, estrés, "
-                + "vitales nocturnos, entrenamientos fusionados (Fitbit Air + Apple Watch) y fuentes. Úsala para preguntas sobre hoy.",
+                + "vitales nocturnos, entrenamientos fusionados (Fitbit Air + Apple Watch), fuentes y la hora de acostarse de esta noche. "
+                + "Úsala para preguntas sobre hoy.",
             inputSchema: object([], required: [])),
         CoachToolDefinition(
             name: "get_day_detail",
@@ -284,6 +290,18 @@ public enum CoachTools {
             ("recuperacion", recovery(c)),
             ("carga", strain(c)),
         ]
+        if c.isWaitingForNight(now: s.now) {
+            m.append(("aviso", .string(c.missingNight == .all
+                ? "La noche de hoy aún no ha llegado de la pulsera: el sueño y la recuperación saldrán al llegar (se envía al abrir Google Health)."
+                : "Faltan la VFC y el pulso de la noche: la recuperación saldrá cuando lleguen.")))
+        }
+        if let bed = s.bedtime {
+            m.append(("esta_noche", .compact([
+                ("hora_acostarse", .string(Format.clock(minutes: bed.minutes))),
+                ("sueno_previsto", .string(Format.duration(minutes: bed.sleepMin))),
+                ("necesidad", .string(Format.duration(minutes: bed.need.totalMin))),
+            ])))
+        }
         if let sleep = c.sleep { m.append(("sueno", sleepJSON(sleep, session: c.sleepSession, naps: c.naps.count))) }
         m.append(("estres", stress(c.stress)))
         if let v = c.vitals { m.append(("vitales", vitals(v))) }
@@ -412,7 +430,7 @@ public enum CoachTools {
 
     static func dayDetail(_ c: CycleMetrics, _ s: CoachDataSnapshot) -> JSONValue {
         let answers = s.journal.filter { $0.date == c.date }
-        let facts = DayAnalyzer.facts(for: c, output: s.output, profile: s.profile, params: s.params, now: s.now,
+        let facts = DayAnalyzer.facts(for: c, output: s.output, bedtime: s.bedtime, params: s.params, now: s.now,
                                       journalLabels: JournalCatalog.labels, journal: answers)
         var value = (try? JSONValue(encoding: facts)) ?? .object([])
         if let note = s.journalNotes[c.date.isoString], !note.isEmpty {

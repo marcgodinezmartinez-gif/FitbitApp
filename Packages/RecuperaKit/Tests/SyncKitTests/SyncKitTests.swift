@@ -246,6 +246,14 @@ final class ManualClock: @unchecked Sendable {
         let arrived = await engine.sync(.open)
         #expect(arrived.snapshot?.recovery != nil && arrived.snapshot?.strain != nil && arrived.snapshot?.bedtime != nil)
         #expect(arrived.notifications.contains { $0.id == "NOT-01" })
+        // El widget usa el objetivo del planificador, como el resto de la app.
+        s.plannerGoal = 2
+        try db.saveSettings(s)
+        let out = try #require(arrived.output)
+        let minimum = try #require(out.bedtimePlan(profile: synthetic.profile, goal: .minimum, now: clock.now))
+        let updated = await engine.makeSnapshot(out)
+        #expect(updated?.bedtime == Format.clock(minutes: minimum.minutes) && updated?.bedtime != arrived.snapshot?.bedtime)
+        #expect(updated?.recommendation.contains("Acuéstate a las \(Format.clock(minutes: minimum.minutes)).") == true)
         clock.advance(20)
         #expect(await engine.sync(.open).google.skipped)
         #expect(await engine.sync(.pull).google.skipped == false)

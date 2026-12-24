@@ -236,6 +236,7 @@ hora_acostarse = hora_despertar − (necesidad · f) / eficiencia_habitual − l
 ```
 
 - `f ∈ {1,00 «Máximo»; 0,85 «Rendir»; 0,70 «Mínimo»}`; eficiencia y latencia habituales = medianas de 30 noches (latencia por defecto 15 min). Redondeo a 5 min.
+- **Una sola hora en toda la app** (`MetricsOutput.bedtimePlan`): Hoy, el planificador, el aviso, el análisis del día, los *widgets*, el Watch y el Coach, siempre con el objetivo elegido. La necesidad ya cuenta la carga de hoy, la deuda y las siestas (ALG-SUE-01), así que la hora se adelanta sola si cargas más. Mientras se espera la noche de hoy no se propone ninguna.
 - Modo «Mejorar mi constancia»: `hora_acostarse_t = hora_habitual + clip(objetivo − hora_habitual, −15 min, +15 min)` (mediana de 14 noches).
 - Alarma del iPhone (RF-SUE-12): `hora = clip(hora_declarada_de_dormir + latencia + necesidad / eficiencia, inicio_ventana, fin_ventana)`.
 
@@ -298,7 +299,7 @@ Versión **determinista** (sin IA) del análisis que pides con «Analizar mi dí
 1. **Hechos del ciclo**, cada uno con valor, referencia (tu línea base o tu objetivo), desviación y fuente: sueño (rendimiento, suficiencia frente a la necesidad, deuda); recuperación (zona y los 2 componentes que más la mueven); carga frente a la banda objetivo; cada actividad (carga y duración y, en las carreras del Watch, distancia, ritmo frente a la mediana de tus carreras de distancia parecida —±20 %— de los últimos 60 días, FC media y minutos en Z4–Z5); estrés medio frente a tu base; vitales fuera de rango (ALG-SAL-01); hábitos del diario respondidos, con su impacto si ya se conoce (ALG-DIA-01).
 2. **Relevancia**: `|z|` frente a tu base, o distancia al objetivo medida en anchos de banda. Se descartan los hechos con confianza baja.
 3. **Claves**: la más relevante de cada bloque (sueño, recuperación, carga y actividad) y hasta 2 más, entre 3 y 5 en total; al menos una positiva si la hay (principio «sin culpa», doc. 11 §1).
-4. **Recomendaciones por reglas**. *Esta noche*: la hora de acostarse del planificador (ALG-SUE-05), adelantada 15–30 min si la carga superó el objetivo o la deuda pasa de 60 min. *Mañana*: «suave o descanso» si la carga superó la banda o hay vitales fuera de rango; «margen para apretar» si la recuperación fue alta y la carga quedó por debajo; «mantener» en el resto.
+4. **Recomendaciones por reglas**. *Esta noche*: la hora de acostarse del planificador (ALG-SUE-05), la misma que en el resto de la app, con lo que añaden la carga de hoy y la deuda de sueño a tu necesidad (no se adelanta más por ellas: ya están contadas). *Mañana*: «suave o descanso» si la carga superó la banda o hay vitales fuera de rango; «margen para apretar» si la recuperación fue alta y la carga quedó por debajo; «mantener» en el resto. En un **día que ya ha terminado** no se recomienda nada: se cuenta cómo fueron la noche y la recuperación que le siguieron.
 5. **Salida**: un JSON con esquema fijo, el mismo con el que se valida la respuesta del Coach. Cada cifra procede de un hecho (RNF-CAL-02):
 
 ```json
@@ -440,8 +441,7 @@ Con la importación inicial de 90 días de historial (RF-SYN-01), si ya llevabas
   "fusion": { "match_overlap": 0.5, "min_leftover_min": 10, "hr_workout_priority": "apple_watch",
               "watch_min_samples": 2, "disagreement_bpm": 15, "disagreement_min": 5,
               "vo2max_watch_max_age_days": 60, "gps_distance_override": true, "agreement_window_runs": 10 },
-  "day_analysis": { "min_keys": 3, "max_keys": 5, "run_pace_window_days": 60, "run_similar_distance": 0.2,
-                    "bedtime_advance_min": [15, 30], "debt_threshold_min": 60 }
+  "day_analysis": { "min_keys": 3, "max_keys": 5, "run_pace_window_days": 60, "run_similar_distance": 0.2 }
 }
 ```
 

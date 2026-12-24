@@ -368,7 +368,7 @@ struct DayContent: View {
                 MorningSummaryCard(report: report, tint: Palette.recovery(cycle.recovery.zone))
             } else {
                 let clock = Calendar.current.dateComponents([.hour, .minute], from: Date())
-                InsightCard(text: TodayRecommendation.text(for: cycle, output: output, profile: model.displayProfile,
+                InsightCard(text: TodayRecommendation.text(for: cycle, bedtime: model.bedtimePlan,
                                                            nowMinutes: (clock.hour ?? 0) * 60 + (clock.minute ?? 0)),
                             symbol: "sparkle", tint: Palette.recovery(cycle.recovery.zone))
             }
@@ -378,11 +378,11 @@ struct DayContent: View {
             if model.isShowingToday, let progress = model.planProgress {
                 WeeklyPlanCard(progress: progress)
             }
-            if cycle.isOpen, !waiting, let bed = model.tonightBedtimeMinutes {
+            if cycle.isOpen, let bed = model.bedtimePlan {
                 NavigationLink(value: DetailRoute.sleep(cycle.date)) {
                     HStack {
                         Image(systemName: "bed.double.fill").foregroundStyle(Palette.sleep)
-                        Text("Esta noche: acuéstate a las **\(Format.clock(minutes: bed))**")
+                        Text("Esta noche: acuéstate a las **\(Format.clock(minutes: bed.minutes))**")
                         Spacer()
                         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.textSecondary)
                     }

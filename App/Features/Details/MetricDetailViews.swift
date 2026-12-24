@@ -254,30 +254,35 @@ struct SleepPlannerCard: View {
         Card {
             SectionHeader(title: "Planificador de esta noche")
             Picker("Objetivo", selection: Binding(get: { model.settings.plannerGoal }, set: { v in
-                model.updateSettings { $0.plannerGoal = v }
-                model.scheduleBedtimeReminder()
+                model.updateSettingsEverywhere { $0.plannerGoal = v }
             })) {
                 ForEach(SleepCalculator.PlannerGoal.allCases, id: \.rawValue) { g in
                     Text(g.label).tag(g.rawValue)
                 }
             }
             .pickerStyle(.segmented)
-            if let bed = model.tonightBedtimeMinutes, let need = model.output?.tonightNeed {
+            if let plan = model.bedtimePlan {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Acuéstate a las").foregroundStyle(Palette.textSecondary)
-                    Text(Format.clock(minutes: bed)).font(.metric(34)).foregroundStyle(Palette.sleep)
+                    Text(Format.clock(minutes: plan.minutes)).font(.metric(34)).foregroundStyle(Palette.sleep)
                 }
-                Text("Necesitas \(Format.duration(minutes: need.totalMin)) para despertarte a las \(Format.clock(minutes: model.displayProfile.usualWakeMinutes)).")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+                Text(detail(plan)).font(.footnote).foregroundStyle(Palette.textSecondary)
             } else {
-                Text("Hace falta al menos una noche para calcularlo.").font(.footnote).foregroundStyle(Palette.textSecondary)
+                Text(model.isWaitingForNight ? "Se calcula cuando llegue tu noche." : "Hace falta al menos una noche para calcularlo.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
             }
             Toggle("Recordármelo 30 min antes", isOn: Binding(get: { model.settings.bedtimeReminder }, set: { v in
-                model.updateSettings { $0.bedtimeReminder = v }
-                model.scheduleBedtimeReminder()
+                model.updateSettingsEverywhere { $0.bedtimeReminder = v }
             }))
             .font(.subheadline)
         }
+    }
+
+    private func detail(_ plan: BedtimePlan) -> String {
+        let need = Format.duration(minutes: plan.need.totalMin)
+        let wake = "despertarte a las \(Format.clock(minutes: model.displayProfile.usualWakeMinutes))."
+        return plan.goal == .peak ? "Para dormir las \(need) que necesitas y \(wake)"
+            : "Para dormir \(Format.duration(minutes: plan.sleepMin)) (necesitas \(need)) y \(wake)"
     }
 }
 

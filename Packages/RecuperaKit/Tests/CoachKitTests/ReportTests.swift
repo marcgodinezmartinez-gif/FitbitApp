@@ -32,7 +32,7 @@ import Testing
                                                   ClaudeSSE.stop("end_turn", output: 200)])])
         let (engine, db) = try setup(http)
         let snapshot = makeSnapshot(now: now)
-        let report = try await engine.morningSummary(snapshot: snapshot, bedtimeMinutes: 23 * 60 + 5)
+        let report = try await engine.morningSummary(snapshot: snapshot)
         #expect(report.morning?.titulo == "Llegas con energía")
         #expect(report.kind == .morning && report.periodStart == snapshot.output.current!.date.isoString)
         #expect(report.costUSD > 0)
@@ -42,12 +42,15 @@ import Testing
         #expect(body["output_config"]?["format"]?["type"]?.stringValue == "json_schema")
         #expect(body["output_config"]?["effort"]?.stringValue == "low")
         let prompt = body["messages"]?[0]?["content"]?[0]?["text"]?.stringValue ?? ""
-        #expect(prompt.contains("\"hora_acostarse\":\"23:05\""))
+        // La hora que recibe la IA es la del planificador, con lo que dormirás si la cumples.
+        let bed = try #require(snapshot.bedtime)
+        #expect(prompt.contains("\"hora_acostarse\":\"\(Format.clock(minutes: bed.minutes))\""))
+        #expect(prompt.contains("\"sueno_previsto\":\"\(Format.duration(minutes: bed.sleepMin))\""))
         #expect(prompt.contains("recuperacion"))
 
         // Guardado: la 2.ª vez no se llama a la IA.
         #expect(db.aiReport(.morning, periodStart: snapshot.output.current!.date) == report)
-        let again = try await engine.morningSummary(snapshot: snapshot, bedtimeMinutes: 23 * 60 + 5)
+        let again = try await engine.morningSummary(snapshot: snapshot)
         #expect(again == report)
         #expect(http.requestCount == 1)
         // El gasto cuenta, pero no como pregunta.
@@ -65,7 +68,7 @@ import Testing
                              costUSD: 0.01, morning: MorningSummary(titulo: "Viejo", resumen: "r", cargaObjetivo: "c", horaAcostarse: "h"),
                              recoveryScore: -1)
         try db.saveAIReport(stale)
-        let fresh = try await engine.morningSummary(snapshot: snapshot, bedtimeMinutes: nil)
+        let fresh = try await engine.morningSummary(snapshot: snapshot)
         #expect(fresh.morning?.titulo == "Llegas con energía")
         #expect(fresh.recoveryScore == snapshot.output.current!.recovery.score)
         #expect(http.requestCount == 1)
@@ -79,7 +82,7 @@ import Testing
         noVitals.output = out
         try await db.writer.write { try $0.execute(sql: "DELETE FROM report") }
         await #expect(throws: ReportError.self) {
-            _ = try await engine.morningSummary(snapshot: noVitals, bedtimeMinutes: nil)
+            _ = try await engine.morningSummary(snapshot: noVitals)
         }
         #expect(http.requestCount == 1)
     }
@@ -113,10 +116,10 @@ import Testing
         let (engine, db) = try setup(http)
         let snapshot = makeSnapshot(now: now)
         await #expect(throws: ReportError.invalidResponse) {
-            _ = try await engine.morningSummary(snapshot: snapshot, bedtimeMinutes: nil)
+            _ = try await engine.morningSummary(snapshot: snapshot)
         }
         await #expect(throws: ReportError.invalidResponse) {
-            _ = try await engine.morningSummary(snapshot: snapshot, bedtimeMinutes: nil)
+            _ = try await engine.morningSummary(snapshot: snapshot)
         }
         #expect(db.aiReport(.morning, periodStart: snapshot.output.current!.date) == nil)
     }
@@ -125,12 +128,12 @@ import Testing
         let http = ScriptedHTTP([])
         let snapshot = makeSnapshot(now: now)
         let (off, _) = try setup(http) { $0.coachEnabled = false }
-        await #expect(throws: CoachError.disabled) { _ = try await off.morningSummary(snapshot: snapshot, bedtimeMinutes: nil) }
+        await #expect(throws: CoachError.disabled) { _ = try await off.morningSummary(snapshot: snapshot) }
         let (edu, _) = try setup(http) { $0.coachMode = .educational }
-        await #expect(throws: ReportError.self) { _ = try await edu.morningSummary(snapshot: snapshot, bedtimeMinutes: nil) }
+        await #expect(throws: ReportError.self) { _ = try await edu.morningSummary(snapshot: snapshot) }
         let (broke, db) = try setup(http) { $0.coachMonthlyBudgetUSD = 1 }
         try db.addCoachSpend(day: snapshot.today.isoString, questions: 0, costUSD: 2)
-        await #expect(throws: CoachError.budgetReached(1)) { _ = try await broke.morningSummary(snapshot: snapshot, bedtimeMinutes: nil) }
+        await #expect(throws: CoachError.budgetReached(1)) { _ = try await broke.morningSummary(snapshot: snapshot) }
         #expect(http.requestCount == 0)
     }
 }

@@ -153,21 +153,17 @@ public actor SyncEngine {
         return (t % 86_400 + 86_400) % 86_400 / 60
     }
 
-    func makeSnapshot(_ out: MetricsOutput) -> WidgetSnapshot? {
+    /// Lo que enseñan los *widgets*.
+    public func makeSnapshot(_ out: MetricsOutput) -> WidgetSnapshot? {
         guard let cur = out.current, let profile = try? db.profile() else { return nil }
-        // Mientras se espera la noche no se propone hora de acostarse: saldría sin contar con lo que has dormido.
-        var bedtime: String?
-        if let need = out.tonightNeed, !cur.isWaitingForNight(now: now()) {
-            bedtime = Format.clock(minutes: SleepCalculator.bedtime(wakeMinutes: profile.usualWakeMinutes, needMin: need.totalMin, goal: .peak,
-                                                                    usualEfficiency: out.usualEfficiency, usualLatency: out.usualLatency,
-                                                                    params: .default))
-        }
+        let settings = (try? db.settings()) ?? AppSettings()
+        let bedtime = out.bedtimePlan(profile: profile, goal: settings.sleepGoal, now: now())
         return WidgetSnapshot(date: cur.date.isoString, updatedAt: now(), sleepPerformance: cur.sleep.map { Int($0.performance.rounded()) },
                               recovery: cur.recovery.score, recoveryZone: cur.recovery.zone?.rawValue, strain: cur.shownStrain,
                               targetLow: cur.target?.low, targetHigh: cur.target?.high,
-                              recommendation: TodayRecommendation.text(for: cur, output: out, profile: profile, nowMinutes: localMinutes()),
-                              bedtime: bedtime,
-                              showValuesOnLockScreen: (try? db.settings())?.lockscreenShowsValues)
+                              recommendation: TodayRecommendation.text(for: cur, bedtime: bedtime, nowMinutes: localMinutes()),
+                              bedtime: bedtime.map { Format.clock(minutes: $0.minutes) },
+                              showValuesOnLockScreen: settings.lockscreenShowsValues)
     }
 
     func sentNotifications() -> [String: Date] {
