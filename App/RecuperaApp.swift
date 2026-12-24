@@ -24,6 +24,7 @@ struct RecuperaApp: App {
                 .tint(Palette.recoveryHigh)
                 .preferredColorScheme(colorScheme)
                 .task { await model.bootstrap() }
+                .task { await ScreenshotSignal.watch(model) }
                 .task(id: model.dataVersion) {
                     // Tus esferas del Watch, con los datos nuevos (un momento después, cuando se ha cargado todo).
                     try? await Task.sleep(for: .seconds(2))

@@ -4,7 +4,10 @@
 set -euo pipefail
 APP="$1"
 OUT="${2:-screenshots}"
-WAIT="${WAIT:-14}"
+# La app avisa con un fichero cuando la pantalla está puesta (App/Services/ScreenshotSignal.swift). MAX_WAIT, por si no llegara a avisar;
+# SETTLE, para lo que llega después (los mapas).
+MAX_WAIT="${MAX_WAIT:-90}"
+SETTLE="${SETTLE:-3}"
 mkdir -p "$OUT"
 
 BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
@@ -32,18 +35,22 @@ xcrun simctl bootstatus "$UDID" -b
 xcrun simctl ui "$UDID" appearance dark || true
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4 || true
 xcrun simctl install "$UDID" "$APP"
+READY="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)/tmp/captura-lista"
 
 shoot() {
-  local name="$1"; shift
+  local name="$1" waited=0 note=""; shift
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+  rm -f "$READY"
   xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
-  sleep "$WAIT"
+  until [ -f "$READY" ] || [ "$waited" -ge "$MAX_WAIT" ]; do sleep 1; waited=$((waited + 1)); done
+  [ -f "$READY" ] || note=", sin aviso de la app"
+  sleep "$SETTLE"
   xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null 2>&1
-  echo "Captura: $name"
+  echo "Captura: $name ($waited s$note)"
 }
 
 # Primero el onboarding (instalación limpia); después cada pantalla con datos de demostración.
-shoot 00-onboarding
+shoot 00-onboarding -RecuperaScreenshots -RecuperaScreen onboarding
 n=1
 # Con SCREENS="today hub vitals" solo se capturan esas pantallas (y no las del reloj): revisar un cambio cuesta minutos, no media hora.
 ALL_SCREENS="today waiting hub vitals day-activity analysis recovery sleep strain activity health trends runs runs-training runs-workout runs-goal runs-strategy runs-band runs-risk runs-performance runs-records runs-segments run run-ai run-charts run-splits run-intervals run-segments run-form coach profile my-data faces face-editor panel plan strength workout breathing alarm vo2 report"

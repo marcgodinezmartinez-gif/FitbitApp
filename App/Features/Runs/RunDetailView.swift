@@ -63,9 +63,12 @@ struct RunDetailView: View {
                 if let loaded, !loaded.input.route.isEmpty { gpxURL = gpxFile(loaded) }
                 loading = false
                 // Capturas de CI: se desplaza a la sección pedida («run-charts» → «charts»).
-                if let screen = AppModel.screenshotScreen, screen.hasPrefix("run-") {
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    proxy.scrollTo(String(screen.dropFirst(4)), anchor: .top)
+                if let screen = AppModel.screenshotScreen {
+                    if screen.hasPrefix("run-") {
+                        try? await Task.sleep(nanoseconds: 1_500_000_000)
+                        proxy.scrollTo(String(screen.dropFirst(4)), anchor: .top)
+                    }
+                    ScreenshotSignal.runIsReady = true
                 }
             }
             .confirmationDialog("¿Borrar esta actividad?", isPresented: $confirmDelete, titleVisibility: .visible) {
