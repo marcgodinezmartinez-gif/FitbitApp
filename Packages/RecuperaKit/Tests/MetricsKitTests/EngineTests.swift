@@ -265,6 +265,47 @@ import Testing
         #expect(!open.isPartial && (open.shownStrain != nil) == (awake > 0))
     }
 
+    /// Te acuestas a las 8:00, te levantas a las 15:30 y a las 21:15 ya duermes: el día es corto, pero con la pulsera puesta se sabe entero.
+    @Test func aShortDayWithTheBandOnIsKnown() throws {
+        var input = SyntheticData.generate(days: 20, endingAt: utc("2026-09-29T19:00"))
+        for (day, start, end) in [(25, "2026-09-25T06:00", "2026-09-25T13:30"), (26, "2026-09-25T19:15", "2026-09-26T05:30")] {
+            let i = try #require(input.sleepSessions.firstIndex { $0.wakeDate.day == day && $0.minutesAsleep > 180 })
+            input.sleepSessions[i].start = utc(start)
+            input.sleepSessions[i].end = utc(end)
+            input.sleepSessions[i].stages = [SleepStageSegment(start: utc(start), end: utc(end), stage: .light)]
+        }
+        input.activities = []
+        let date = LocalDate(year: 2026, month: 9, day: 25)
+        let short = try #require(MetricsEngine.run(input).cycle(on: date))
+        #expect(!short.isOpen && short.strain.validHours > 5.5 && short.strain.validHours < 6)
+        #expect(short.strain.confidence == .high && short.shownStrain != nil && !short.isPartial)
+        // Con ella puesta solo dos de esas seis horas, no.
+        let off = utc("2026-09-25T15:30").minuteEpoch..<utc("2026-09-25T19:15").minuteEpoch
+        input.hrFitbit.removeAll { off.contains($0.minute) }
+        input.hrWatch.removeAll { off.contains($0.minute) }
+        #expect(try #require(MetricsEngine.run(input).cycle(on: date)).isPartial)
+    }
+
+    /// Un día a medias no cuenta como día con la pulsera, así que sus minutos en zonas tampoco: si no, cuanto menos la llevas, más te salen.
+    @Test func partialDaysDoNotAddZoneMinutesToThePhysiologicalAge() throws {
+        let now = utc("2026-09-29T19:00")
+        let input = SyntheticData.generate(days: 40, endingAt: now), out = MetricsEngine.run(input)
+        var days = out.cycles
+        func zoneMinutes() throws -> String {
+            let age = MetricsEngine.physioAge(input: input, results: days, today: LocalDate(now, utcOffsetSeconds: 7200), fused: out.fusedActivities)
+            return try #require(age?.factors.first { $0.key == "zones" }).value
+        }
+        let i = days.count - 5
+        days[i].activities = []
+        days[i].strain.confidence = .low
+        days[i].strain.zoneMinutes = [0, 0, 0, 0, 0, 0]
+        let without = try zoneMinutes()
+        days[i].strain.zoneMinutes = [200, 0, 300, 0, 90, 0]
+        #expect(try days[i].isPartial && zoneMinutes() == without)
+        days[i].strain.confidence = .high
+        #expect(try zoneMinutes() != without)
+    }
+
     /// Con la app dormida desde anoche: al abrirla, lo calculado se lleva al día de hoy igual que lo haría el motor.
     @Test func rollingMatchesTheEngine() throws {
         let night = utc("2026-09-28T21:30")   // las 23:30

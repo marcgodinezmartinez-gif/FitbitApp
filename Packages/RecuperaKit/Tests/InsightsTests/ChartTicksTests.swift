@@ -71,6 +71,10 @@ import MetricsKit
     @Test func clockChanges() {
         #expect(ticks("2026-03-28 23:00", "2026-03-29 07:30", format: "HH:mm") == ["00:00", "03:00", "04:00", "06:00"])
         #expect(ticks("2026-10-24 23:00", "2026-10-25 06:30", format: "HH:mm") == ["00:00", "02:00", "04:00"])
+        // Un entreno de esos domingos, con sus horas como cualquier otro.
+        for day in ["2026-03-28", "2026-03-29", "2026-10-24", "2026-10-25"] {
+            #expect(ticks("\(day) 10:30", "\(day) 11:15", format: "HH:mm") == ["10:40", "10:50", "11:00", "11:10"], "\(day)")
+        }
         // Un día de verano visto desde el invierno empieza a sus 00:00, no a las 23:00 de la víspera (y al revés).
         #expect(LocalDate(year: 2026, month: 7, day: 14).start(in: madrid) == date("2026-07-14 00:00"))
         #expect(LocalDate(year: 2026, month: 1, day: 14).start(in: madrid) == date("2026-01-14 00:00"))

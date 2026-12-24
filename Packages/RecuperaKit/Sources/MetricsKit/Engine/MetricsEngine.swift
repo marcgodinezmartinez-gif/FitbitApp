@@ -358,7 +358,7 @@ public enum MetricsEngine {
             let awake = range.subtracting(sleepRanges.filter { $0.intersects(range) })
             let awakeHours = awake.reduce(0) { $0 + $1.duration } / 3600
             let strain = StrainCalculator.compute(minutes: minutesIn(range, hr: hr), zones: zones, sex: profile.sex, params: p, awake: awake,
-                                                  expectedHours: isOpen ? nil : max(awakeHours, 10), extraLoad: extraLoad)
+                                                  expectedHours: isOpen ? nil : awakeHours, extraLoad: extraLoad)
             let mode = input.strainModes[date] ?? .maintain
             let target = StrainCalculator.target(recovery: recovery.score, recentStrains: closedStrains, mode: mode, params: p)
 
@@ -466,12 +466,12 @@ public enum MetricsEngine {
         let valid = window.filter { $0.strain.confidence >= .medium && $0.sleep != nil }
         let validDays = valid.filter { today.days(since: $0.date) <= 31 }.count
         let weeks = max(1, Double(window.count) / 7)
-        // Los minutos en zonas, por semana con la pulsera puesta.
-        let weeksWorn = max(1, Double(window.filter(\.hasLoadData).count) / 7)
+        // Los minutos en zonas, por semana con la pulsera puesta: un día a medias ni cuenta como día ni suma los suyos.
+        let worn = window.filter(\.hasLoadData), weeksWorn = max(1, Double(worn.count) / 7)
         let vo2Source = Fusion.vo2SourceForPhysioAge(input.vo2max, today: today, windowDays: p.physioAge.windowDays)
         let vo2Values = input.vo2max.filter { $0.source == vo2Source && today.days(since: $0.date) < p.physioAge.windowDays }.map(\.value)
-        let moderate = window.reduce(0) { $0 + $1.strain.zoneMinutes[1] + $1.strain.zoneMinutes[2] + $1.strain.zoneMinutes[3] }
-        let vigorous = window.reduce(0) { $0 + $1.strain.zoneMinutes[4] + $1.strain.zoneMinutes[5] }
+        let moderate = worn.reduce(0) { $0 + $1.strain.zoneMinutes[1] + $1.strain.zoneMinutes[2] + $1.strain.zoneMinutes[3] }
+        let vigorous = worn.reduce(0) { $0 + $1.strain.zoneMinutes[4] + $1.strain.zoneMinutes[5] }
         let strength = fused.filter { $0.kind.isStrength && today.days(since: LocalDate($0.start, utcOffsetSeconds: $0.primary.utcOffsetSeconds)) < p.physioAge.windowDays }
             .reduce(0) { $0 + $1.durationMinutes }
         let inputs = PhysioAgeInputs(

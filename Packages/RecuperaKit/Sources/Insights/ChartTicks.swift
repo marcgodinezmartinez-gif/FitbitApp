@@ -51,8 +51,10 @@ public enum ChartTicks {
             var out: [Date] = []
             switch self {
             case .minutes(let n):
+                // La hora del reloj y no el tiempo desde medianoche: el día del cambio de hora no coinciden.
+                let clock = Calendar(identifier: .gregorian).dateComponents(in: timeZone, from: range.lowerBound)
                 var day = first
-                var minute = Int(range.lowerBound.timeIntervalSince(first.start(in: timeZone)) / 60) / n * n % 1440
+                var minute = ((clock.hour ?? 0) * 60 + (clock.minute ?? 0)) / n * n
                 while day <= last {
                     let t = day.start(in: timeZone, minute: minute)
                     if t > range.upperBound { break }

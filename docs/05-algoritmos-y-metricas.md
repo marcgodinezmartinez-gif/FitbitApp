@@ -166,7 +166,7 @@ Recuperación = round( 100 · Φ( (C − c₀) / s ) )
 
 4. Se muestra con 1 decimal. Rangos: 0–9 ligera · 10–13 moderada · 14–17 alta · 18–21 máxima. Las **calorías no intervienen** (su estimación por pulsera es poco fiable, §10).
 
-5. **Si se sabe la carga del día.** Solo cuentan las horas con pulso **estando despierto**: con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada. Frente a las que has estado despierto (como poco, 10): por debajo de 10 h y del 60 %, confianza baja; por debajo del 85 %, media. Un día ya terminado con confianza baja y sin entrenos enseña «—», no entra en las medias ni en los cocientes, y sus pasos tampoco entran en las medias; el análisis dice cuánto pulso hay. El de hoy se enseña siempre que haya algo: es «hasta ahora».
+5. **Si se sabe la carga del día.** Solo cuentan las horas con pulso **estando despierto**: con la pulsera puesta solo para dormir hay muchas horas de pulso, y del día no se sabe nada. Frente a las que has estado despierto: por debajo de 10 h y del 60 %, confianza baja; por debajo del 85 %, media. Un día ya terminado con confianza baja y sin entrenos enseña «—», no entra en las medias ni en los cocientes, y sus pasos tampoco entran en las medias; el análisis dice cuánto pulso hay. El de hoy se enseña siempre que haya algo: es «hasta ahora».
 
 ### ALG-CAR-02 · Carga de actividad
 
@@ -360,7 +360,7 @@ Medias de **180 días**, recalculada **cada semana**; disponible con ≥ 21 día
 | Forma cardiorrespiratoria | VO₂ máx. frente a la referencia de su edad y sexo | Cada MET (3,5 ml/kg/min) adicional ⇒ ≈ 13 % menos mortalidad (RR 0,87) [R28]; forma élite vs baja HR 0,20, sin techo [R27] |
 | Pasos diarios | Media de pasos/día | HR 0,60 / 0,55 / 0,47 para los cuartiles 2–4 frente al 1; meseta en 6 000–8 000 pasos (≥ 60 años) u 8 000–10 000 (< 60) [R29] |
 | FC en reposo | Media de FCR | RR 1,09 por cada +10 lpm [R30] |
-| Actividad moderada y vigorosa | Minutos/semana en zonas 1–3 y 4–5 | Mayor beneficio al cumplir 150–300 min moderados o 75–150 vigorosos, y más [R32] |
+| Actividad moderada y vigorosa | Minutos/semana en zonas 1–3 y 4–5, solo de los días cuya carga se sabe | Mayor beneficio al cumplir 150–300 min moderados o 75–150 vigorosos, y más [R32] |
 | Fuerza | Minutos/semana de fuerza registrados | Beneficio máximo con 30–60 min/semana [R43] |
 | Duración del sueño | Media de horas dormidas | Curva en U: RR 1,12 (corto) y 1,30 (largo) [R31] |
 | Regularidad del sueño | SRI medio | Más regularidad ⇒ menos mortalidad, más que la duración [R19] |

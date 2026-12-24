@@ -148,7 +148,7 @@ extension SyncEngine {
     /// Los que se calculan de más por delante, para no guardar un día sin sus referencias: saldría calibrando, sin objetivo y sin deuda de sueño.
     static let warmUpDays = 42.0
     /// Cómo se calcula un día. Al cambiarlo hay que subirlo: así el pasado se rehace solo con las reglas nuevas.
-    static let metricsRules = 2
+    static let metricsRules = 3
     /// Tramos seguidos sin nada en la Fitbit (≈ 2 años) para dar por encontrado el principio de tu cuenta.
     static let googleEmptyChunksToStop = 8
 
