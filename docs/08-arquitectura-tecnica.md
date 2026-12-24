@@ -109,6 +109,7 @@ sequenceDiagram
 5. Los *widgets*, las esferas y las complicaciones dejan de enseñar las cifras de ayer a las 04:00 aunque nadie abra la app: cada dato lleva su día.
 
 Al abrir la app se enseña al instante lo último que se calculó (`AppDatabase.lastOutput`), llevado al día de hoy, y se recalcula después; si falta la noche, antes se pregunta a Google.
+Cada vez se recalculan los últimos 200 días, con 42 más por delante de rodaje que no se guardan: así ningún día sale de esa ventana sin sus referencias (sin recuperación ni objetivo). Los anteriores los calcula el historial, por tramos y con el mismo rodaje (doc. 10 §6).
 
 ### 4.3 Ciclo fisiológico
 

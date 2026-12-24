@@ -825,6 +825,38 @@ struct FakeHistoryWatch: AppleHealthProvider {
         #expect(try db.oldestDataDate()! < now.addingTimeInterval(-350 * 86_400))
     }
 
+    /// Cada día sale uno de los 200 que se recalculan, y se queda guardado como estaba: con su recuperación, su objetivo y su deuda de sueño.
+    @Test func daysLeavingTheWindowKeepTheirNumbers() async throws {
+        let db = try AppDatabase.inMemory()
+        let clock = ManualClock(now.addingTimeInterval(-12 * 86_400))
+        let data = SyntheticData.generate(days: 265, endingAt: now, utcOffsetSeconds: 7200)
+        try db.saveProfile(data.profile)
+        // Sin el pulso de cada minuto, que aquí no cambia nada y tarda mucho.
+        func arrive() throws {
+            let sleeps = data.sleepSessions.filter { $0.end <= clock.now }, days = Set(sleeps.map(\.wakeDate))
+            try db.upsertSleepSessions(sleeps)
+            try db.mergeVitals(data.vitals.filter { days.contains($0.date) })
+        }
+        try arrive()
+        let engine = SyncEngine(db: db, google: nil, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+        _ = try await engine.recompute()
+        #expect(await engine.importHistory().isComplete)
+        clock.advance(12 * 86_400)
+        try arrive()
+        let shown = try await engine.recompute().cycles
+        #expect(shown.count >= 199 && shown[0].cycle.start >= now.addingTimeInterval(-200 * 86_400) && shown[0].recovery.score != nil)
+        let whole = MetricsEngine.run(try db.metricsInput(now: now, utcOffsetSeconds: 7200, days: 400)).cycles.dropLast()
+        let stored = try db.cycleHistory(before: now)
+        #expect(stored.map(\.date) == whole.map(\.date))
+        // Como si se calculara todo de una vez; la recuperación, con un punto de margen al redondear.
+        func sameNumbers(_ a: CycleMetrics, _ b: CycleMetrics) -> Bool {
+            abs((a.recovery.score ?? -9) - (b.recovery.score ?? -9)) <= 1 && (a.target == nil) == (b.target == nil)
+                && abs((a.sleep?.debtMin ?? 0) - (b.sleep?.debtMin ?? 0)) < 1
+        }
+        let different = zip(stored, whole).filter { !sameNumbers($0, $1) }.map(\.0.date.isoString)
+        #expect(different.isEmpty)
+    }
+
     /// Cambias tus datos y la app se cierra antes de rehacer el pasado, o a medio rehacerlo: al volver se rehace entero.
     @Test func thePastIsRedoneWithYourDataOfNow() async throws {
         let db = try AppDatabase.inMemory()

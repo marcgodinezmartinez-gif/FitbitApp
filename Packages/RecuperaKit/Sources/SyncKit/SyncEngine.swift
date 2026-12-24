@@ -240,8 +240,8 @@ public actor SyncEngine {
     public func recompute() throws -> MetricsOutput {
         guard !isClosed else { throw CancellationError() }
         let n = now()
-        let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset())
-        var out = MetricsEngine.run(input)
+        let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset(), days: Int(Self.windowDays + Self.warmUpDays))
+        var out = MetricsEngine.run(input).since(n.addingTimeInterval(-Self.windowDays * 86_400))
         computed += 1
         out.order = computed
         isNightMissing = out.current?.missingNight != nil

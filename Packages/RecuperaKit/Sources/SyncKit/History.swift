@@ -143,6 +143,10 @@ extension SyncEngine {
     static let googleDailyChunkDays = 90.0
     static let googleMinuteChunkDays = 14.0
     static let metricsChunkDays = 180.0
+    /// Los días que recalcula cada sincronización; los anteriores los calcula el historial.
+    static let windowDays = 200.0
+    /// Los que se calculan de más por delante, para no guardar un día sin sus referencias: saldría calibrando, sin objetivo y sin deuda de sueño.
+    static let warmUpDays = 42.0
     /// Cómo se calcula un día. Al cambiarlo hay que subirlo: así el pasado se rehace solo con las reglas nuevas.
     static let metricsRules = 2
     /// Tramos seguidos sin nada en la Fitbit (≈ 2 años) para dar por encontrado el principio de tu cuenta.
@@ -389,7 +393,7 @@ extension SyncEngine {
             return records > 0
 
         case .metrics:
-            // Los ciclos anteriores a la ventana del motor (200 días), por tramos de 180 días con 6 semanas de rodaje.
+            // Los ciclos anteriores a la ventana del motor (200 días), por tramos de 180 días con sus seis semanas de rodaje.
             let start = startMetrics(&s), upper = s.metricsUntil ?? start
             guard let floor = try db.oldestDataDate(), upper > floor.addingTimeInterval(day) else {
                 s.metricsDone = true
@@ -397,7 +401,7 @@ extension SyncEngine {
             }
             s.noteOldest(floor)
             let lower = max(floor, upper.addingTimeInterval(-Self.metricsChunkDays * day))
-            let input = try db.metricsInput(from: lower.addingTimeInterval(-42 * day), until: upper.addingTimeInterval(2 * day),
+            let input = try db.metricsInput(from: lower.addingTimeInterval(-Self.warmUpDays * day), until: upper.addingTimeInterval(2 * day),
                                             utcOffsetSeconds: utcOffset())
             // El motor, fuera del actor: una sincronización normal no espera a este cálculo.
             let out = await Task.detached(priority: .utility) { MetricsEngine.run(input) }.value

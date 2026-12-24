@@ -197,6 +197,15 @@ public struct MetricsOutput: Sendable {
         return BedtimePlan(minutes: minutes, goal: goal, sleepMin: need.totalMin * goal.factor(params), need: need)
     }
 
+    /// Solo lo que hay desde `start`. Lo de antes es rodaje: está para que los primeros días se calculen con sus referencias.
+    public func since(_ start: Date) -> MetricsOutput {
+        var out = self
+        out.cycles.removeAll { !$0.isOpen && $0.cycle.start < start }
+        out.fusedHR.removeAll { TimeInterval($0.minute) < start.timeIntervalSince1970 }
+        out.fusedActivities.removeAll { $0.members.allSatisfy { $0.end < start } }
+        return out
+    }
+
     /// Lo mismo, visto en `now`: si el último día ya ha terminado (a las 04:00), lo cierra y empieza el de hoy sin su noche, igual que
     /// hará el motor al recalcular. Así, mientras se recalcula, lo de ayer no pasa por lo de hoy.
     public func rolled(to now: Date, utcOffsetSeconds: Int) -> MetricsOutput {

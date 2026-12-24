@@ -406,7 +406,7 @@ final class AppModel {
 
     private func applyImportProgress(_ p: ImportProgress) {
         importProgress = ImportProgress(phase: p.phase, fraction: p.fraction)
-        if let out = p.output, !settings.demoMode {
+        if let out = p.output, !settings.demoMode, out.order >= output?.order ?? 0 {
             output = out
             dataVersion += 1
         }
