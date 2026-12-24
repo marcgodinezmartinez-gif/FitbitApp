@@ -21,6 +21,10 @@ on:
         description: "Solo estas pantallas (separadas por espacios; vacío = todas)"
         type: string
         default: ""
+      pages:
+        description: "Páginas por pantalla: con más de una, se recorre entera"
+        type: string
+        default: "1"
       intel:
         description: "En un Mac con Intel, si no hay ninguno de Apple libre (mismo Xcode, también gratis)"
         type: boolean
@@ -46,7 +50,8 @@ jobs:
   build:
     if: (github.event_name == 'workflow_dispatch' && inputs.simulator) || contains(github.event.head_commit.message, '[macos]')
     runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
-    timeout-minutes: 45
+    # Con todas las pantallas enteras y en un Mac con Intel, más de tres cuartos de hora.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -95,6 +100,7 @@ jobs:
         if: (github.event_name == 'workflow_dispatch' && inputs.screenshots) || contains(github.event.head_commit.message, '[capturas]')
         env:
           SCREENS: ${{ inputs.screens }}
+          PAGES: ${{ inputs.pages || '1' }}
         run: ./scripts/screenshots.sh build/dd/Build/Products/Debug-iphonesimulator/Recupera.app screenshots
 
       - name: Publicar capturas

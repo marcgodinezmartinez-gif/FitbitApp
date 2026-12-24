@@ -20,6 +20,7 @@ struct RecuperaApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .modifier(ScreenshotVariant())
                 .environment(model)
                 .tint(Palette.recoveryHigh)
                 .preferredColorScheme(colorScheme)
@@ -83,7 +84,11 @@ struct RootView: View {
         case .onboarding:
             OnboardingView()
         case .ready:
-            MainTabs()
+            if let screen = AppModel.screenshotScreen, ScreenshotRoot.screens.contains(screen) {
+                ScreenshotRoot(screen: screen)
+            } else {
+                MainTabs()
+            }
         }
     }
 }

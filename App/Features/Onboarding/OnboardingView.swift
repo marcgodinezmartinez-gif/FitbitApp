@@ -5,7 +5,8 @@ import Insights
 /// Onboarding en menos de 3 minutos (doc. 11 §6): bienvenida, aviso, perfil, conexiones y avisos.
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
-    @State private var step = 0
+    /// En las capturas, «onboarding-3» abre el tercer paso.
+    @State private var step = AppModel.screenshotScreen.flatMap { $0.hasPrefix("onboarding-") ? Int($0.dropFirst(11)) : nil }.map { $0 - 1 } ?? 0
     @State private var busy = false
     @State private var message: String?
 

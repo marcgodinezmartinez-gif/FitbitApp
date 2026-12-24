@@ -205,6 +205,8 @@ Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas
 
 `RingDial` (anillo con objetivo opcional), `MetricCard`, `VitalRow` (valor + flecha vs. base), `RangeBandChart`, `Hypnogram`, `ZoneBar`, `InsightCard`, `EmptyState`, `ConfidenceBadge`. Como no hay Mac (sin vistas previas de Xcode), cada componente tiene **tests de instantánea** en claro/oscuro y varios tamaños de letra cuyas capturas se revisan en el PR (RNF-EST-05), y se valida en el iPhone vía TestFlight.
 
+Para revisar una pantalla de arriba abajo, el *workflow* **iOS** se lanza con *páginas* (8, por ejemplo): la app recorre cada pantalla con los datos de ejemplo, en español de España, y [`scripts/join_screenshots.py`](../scripts/join_screenshots.py) une las páginas en una sola imagen. Al nombre de una pantalla se le puede añadir `-claro` (tema claro) o `-grande` (letra muy grande).
+
 ### 9.4 Checklist de revisión de diseño (antes de dar por terminada una pantalla)
 
 - [ ] Solo tokens del sistema de diseño (RNF-EST-01).

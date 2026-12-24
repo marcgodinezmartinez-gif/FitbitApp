@@ -115,15 +115,38 @@ final class AppModel {
         return args[i + 1]
     }
 
-    /// Pantalla pedida por `scripts/screenshots.sh` (`-RecuperaScreenshots -RecuperaScreen hoy…`); `nil` en uso normal.
-    static var screenshotScreen: String? {
-        guard ProcessInfo.processInfo.arguments.contains("-RecuperaScreenshots") else { return nil }
-        return argument("-RecuperaScreen") ?? "today"
-    }
+    /// Pantallas pedidas por `scripts/screenshots.sh` (`-RecuperaScreenshots -RecuperaScreen today,sleep…`); vacío en uso normal.
+    static let screenshotList: [String] = {
+        guard ProcessInfo.processInfo.arguments.contains("-RecuperaScreenshots") else { return [] }
+        return (argument("-RecuperaScreen") ?? "today").split(separator: ",").map(String.init)
+    }()
+
+    /// La que toca capturar, sin sus variantes («today» en «today-claro»); `nil` en uso normal. La cambia `ScreenshotSignal`.
+    static var screenshotScreen: String? = screenshotList.first.map(ScreenshotSignal.base)
 
     /// La hora, salvo en la captura de una mañana sin la noche: allí son siempre las 8:10.
     static var now: Date {
         screenshotScreen == "waiting" ? Calendar.current.startOfDay(for: Date()).addingTimeInterval(8 * 3600 + 600) : Date()
+    }
+
+    /// Capturas automáticas en CI: datos de demostración, sin conexiones y sin guardar nada. Cada pantalla se ve como recién abierta la app.
+    func prepareScreenshot(_ screen: String, previous: String?) async {
+        showBreathing = false
+        selectedDate = nil
+        if liveWorkout.isRunning { await liveWorkout.discard() }
+        guard !screen.hasPrefix("onboarding") else {
+            settings.demoMode = false
+            phase = .onboarding
+            return
+        }
+        settings.demoMode = true
+        settings.onboardingCompleted = true
+        phase = .ready
+        // La mañana sin la noche tiene otros datos.
+        if output == nil || (previous == "waiting") != (screen == "waiting") {
+            connection = ConnectionState()
+            await loadDemo()
+        }
     }
 
     static var initialTab: AppTab {
@@ -165,13 +188,8 @@ final class AppModel {
     func bootstrap() async {
         if case .failed = phase { return }
         reloadState()
-        if let screen = Self.screenshotScreen, screen != "onboarding" {
-            // Capturas automáticas en CI: datos de demostración, sin conexiones y sin guardar nada.
-            settings.demoMode = true
-            settings.onboardingCompleted = true
-            if Self.argument("-RecuperaTheme") == "light" { settings.theme = .light }
-            phase = .ready
-            await loadDemo()
+        if let screen = Self.screenshotScreen {
+            await prepareScreenshot(screen, previous: nil)
             return
         }
         if settings.onboardingCompleted, !settings.demoMode {
