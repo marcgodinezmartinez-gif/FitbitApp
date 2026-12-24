@@ -129,7 +129,9 @@ public struct MetricsOutput: Sendable {
     public var fusedActivities: [FusedActivity]
     public var nights: [NightValues]
     public var hrMax: Double
+    /// La que has alcanzado en dos entrenamientos distintos (ALG-CAR-06) y esos dos picos.
     public var observedHRMax: Double?
+    public var observedHRPeaks: [HRPeak]
     public var acuteLoad: Double?
     public var chronicLoad: Double?
     public var habitImpacts: [HabitImpact]
@@ -144,7 +146,7 @@ public struct MetricsOutput: Sendable {
     public var usualLatency: Double?
 
     public init(algorithmVersion: String, cycles: [CycleMetrics], fusedHR: [FusedHRMinute] = [], fusedActivities: [FusedActivity] = [],
-                nights: [NightValues] = [], hrMax: Double, observedHRMax: Double? = nil, acuteLoad: Double? = nil, chronicLoad: Double? = nil,
+                nights: [NightValues] = [], hrMax: Double, observedHRMax: Double? = nil, observedHRPeaks: [HRPeak] = [], acuteLoad: Double? = nil, chronicLoad: Double? = nil,
                 habitImpacts: [HabitImpact] = [], physioAge: PhysioAgeResult? = nil, primaryVO2: VO2MaxValue? = nil, estimatedVO2: Double? = nil,
                 agreementSummary: HRAgreement? = nil, tonightNeed: SleepNeedBreakdown? = nil, usualEfficiency: Double? = nil,
                 usualLatency: Double? = nil) {
@@ -155,6 +157,7 @@ public struct MetricsOutput: Sendable {
         self.nights = nights
         self.hrMax = hrMax
         self.observedHRMax = observedHRMax
+        self.observedHRPeaks = observedHRPeaks
         self.acuteLoad = acuteLoad
         self.chronicLoad = chronicLoad
         self.habitImpacts = habitImpacts
@@ -244,7 +247,7 @@ public enum MetricsEngine {
         // FC máxima (ALG-CAR-06, ALG-FUS-07).
         let today = LocalDate(input.now, utcOffsetSeconds: input.utcOffsetSeconds)
         let hrMax = StrainCalculator.hrMax(profile: profile, on: today)
-        let observed = StrainCalculator.observedHRMax(workoutSamples: Array(input.workoutSamples.values))
+        let peaks = StrainCalculator.heartRatePeaks(fused: fused, samples: input.workoutSamples, params: p)
 
         // Conjunto de minutos dormidos para el SRI.
         var asleepMinutes = Set<Int>()
@@ -396,7 +399,8 @@ public enum MetricsEngine {
         }
         let last30 = sleepResults.suffix(30)
         return MetricsOutput(algorithmVersion: AlgorithmParams.currentVersion, cycles: results, fusedHR: fusedHR,
-                             fusedActivities: fused, nights: nights, hrMax: hrMax, observedHRMax: observed,
+                             fusedActivities: fused, nights: nights, hrMax: hrMax, observedHRMax: StrainCalculator.observedHRMax(peaks: peaks),
+                             observedHRPeaks: Array(peaks.prefix(2)),
                              acuteLoad: acute, chronicLoad: chronic, habitImpacts: impacts.sorted { $0.questionKey < $1.questionKey },
                              physioAge: physio, primaryVO2: primaryVO2, estimatedVO2: estimatedVO2,
                              agreementSummary: Fusion.agreementSummary(fused, params: p), tonightNeed: tonight,

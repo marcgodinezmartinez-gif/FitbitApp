@@ -41,6 +41,48 @@ import Testing
     }
 }
 
+@Suite struct ObservedMaximumTests {
+    let p = AlgorithmParams.default
+
+    /// Un entreno de 20 min a 150 con un final a `top` durante `hold` segundos, con una muestra cada `every` segundos.
+    func samples(_ start: Date, top: Double, hold: Double = 60, every: Double = 5, source: DataSourceKind) -> [HRSample] {
+        stride(from: 0.0, to: 1200, by: every).map { t in
+            HRSample(time: start.addingTimeInterval(t), bpm: t >= 1200 - hold ? top : 150, source: source)
+        }
+    }
+
+    func run(_ id: String, _ day: String, source: DataSourceKind) -> ActivitySession {
+        ActivitySession(source: source, sourceRecordID: id, kind: .running, start: utc("\(day)T18:00"), end: utc("\(day)T18:20"), utcOffsetSeconds: 0,
+                        distanceM: 4000)
+    }
+
+    func peaks(_ workouts: [(ActivitySession, [HRSample])]) -> [HRPeak] {
+        StrainCalculator.heartRatePeaks(fused: Fusion.fuseActivities(workouts.map(\.0), params: p),
+                                        samples: Dictionary(uniqueKeysWithValues: workouts.map { ($0.0.id, $0.1) }), params: p)
+    }
+
+    /// La misma carrera en la muñeca izquierda y en la derecha es una sola: no vale por dos.
+    @Test func aRunWithBothDevicesCountsOnce() {
+        let watch = run("w1", "2026-12-03", source: .appleHealth), fitbit = run("f1", "2026-12-03", source: .googleHealth)
+        let one = peaks([(watch, samples(watch.start, top: 193, source: .appleHealth)),
+                         (fitbit, samples(fitbit.start, top: 199, every: 1, source: .googleHealth))])
+        #expect(one == [HRPeak(date: LocalDate(year: 2026, month: 12, day: 3), bpm: 193, source: .appleHealth)])
+        #expect(StrainCalculator.observedHRMax(peaks: one) == nil)
+        let other = run("w2", "2026-11-12", source: .appleHealth)
+        let two = peaks([(watch, samples(watch.start, top: 193, source: .appleHealth)), (other, samples(other.start, top: 190, source: .appleHealth))])
+        #expect(StrainCalculator.observedHRMax(peaks: two) == 190 && two.map(\.bpm) == [193, 190])
+    }
+
+    /// Un pico de unos segundos o la primera lectura al ponerse el reloj no son el máximo.
+    @Test func shortSpikesDoNotCount() {
+        let a = run("w1", "2026-12-03", source: .appleHealth)
+        #expect(peaks([(a, samples(a.start, top: 210, hold: 10, source: .appleHealth))]).map(\.bpm) == [150])
+        var first = samples(a.start, top: 180, source: .appleHealth)
+        first[0].bpm = 215
+        #expect(peaks([(a, first)]).map(\.bpm) == [180])
+    }
+}
+
 @Suite struct RecoveryTests {
     let p = AlgorithmParams.default
 

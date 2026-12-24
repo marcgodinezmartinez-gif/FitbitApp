@@ -544,6 +544,7 @@ struct RunTrendsCard: View {
 // MARK: - Zonas
 
 struct RunZonesCard: View {
+    @Environment(AppModel.self) private var model
     let runs: RunsModel
     let zones: HRZones?
 
@@ -551,7 +552,8 @@ struct RunZonesCard: View {
 
     var body: some View {
         Card {
-            SectionHeader(title: "Tus zonas", trailing: "se ajustan solas")
+            SectionHeader(title: "Tus zonas")
+            HRMaxProposalView()
             if let z = zones {
                 Text("Frecuencia cardiaca").font(.subheadline.weight(.semibold))
                 ForEach(1...5, id: \.self) { i in
@@ -562,6 +564,8 @@ struct RunZonesCard: View {
                         RunRow(name: "Zona \(i)", value: "\(lower)–\(upper) lpm")
                     }
                 }
+                Text("Se mueven con tu pulso en reposo. FC máxima: \(HRMaxProposal.origin(profile: model.displayProfile, on: runs.today)). Se cambia en Perfil › Tus datos.")
+                    .font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if let vdot = runs.context.vdot {
                 let bounds = RunPhysiology.paceZoneBounds(vdot: vdot)

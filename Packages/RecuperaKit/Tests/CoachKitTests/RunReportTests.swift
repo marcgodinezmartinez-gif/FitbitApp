@@ -39,7 +39,7 @@ import Testing
             AnthropicProvider(apiKey: key, http: http, retrySleep: { _ in })
         }, clock: { fixedNow })
         let (activity, analysis) = run()
-        let history = RunHistory(summaries: [RunLibrary.summary(activity, analysis: analysis, route: [])])
+        let history = RunHistory(summaries: [RunLibrary.summary(activity, analysis: analysis, route: [], hrMax: 190)])
         let facts = RunFacts.make(run: activity, analysis: analysis, history: history, today: LocalDate(year: 2026, month: 9, day: 29),
                                   recoveryScore: 72, rpe: 5, notes: "Piernas cargadas")
         let report = try await engine.runAnalysis(runID: activity.id, facts: facts, snapshot: makeSnapshot(now: now))

@@ -134,7 +134,7 @@ final class AppModel {
     /// En las capturas del perfil y de las esferas, «Hoy» abre el perfil (ya no es una pestaña).
     static var opensProfile: Bool {
         switch screenshotScreen {
-        case "profile"?, "faces"?, "face-editor"?: return true
+        case "profile"?, "my-data"?, "faces"?, "face-editor"?: return true
         default: return false
         }
     }
@@ -473,6 +473,43 @@ final class AppModel {
         await recompute()
     }
 
+    // MARK: Propuestas de «Tus datos»
+
+    /// En el modo demostración no las hay: acabarían en tu perfil cifras inventadas (en las capturas sí: allí no hay perfil de nadie).
+    private var canPropose: Bool { !settings.demoMode || Self.screenshotScreen != nil }
+    private var today: LocalDate { LocalDate(Self.now, utcOffsetSeconds: TimeZone.current.secondsFromGMT()) }
+
+    /// Tu pulso ha pasado en dos entrenos de la FC máxima que se usa.
+    var hrMaxProposal: HRMaxProposal? {
+        guard canPropose, let output else { return nil }
+        return HRMaxProposal.make(peaks: output.observedHRPeaks, profile: displayProfile, dismissed: settings.dismissedHRMax, today: today)
+    }
+
+    /// Las horas que duermes los fines de semana dicen que necesitas más o menos que las que se usan.
+    var sleepBaseProposal: SleepBaseProposal? {
+        guard canPropose, let output else { return nil }
+        return SleepBaseProposal.make(cycles: output.cycles, profile: displayProfile, dismissed: settings.dismissedSleepBaseMin, today: today)
+    }
+
+    func use(_ p: HRMaxProposal) async {
+        var new = profile
+        new.hrMaxOverride = nil
+        new.observedHRMaxConfirmed = Double(p.bpm)
+        await saveProfile(new)
+        Haptics.success()
+    }
+
+    func use(_ p: SleepBaseProposal) async {
+        var new = profile
+        new.sleepBaseOverrideMin = p.minutes
+        await saveProfile(new)
+        Haptics.success()
+    }
+
+    func dismiss(_ p: HRMaxProposal) { updateSettings { $0.dismissedHRMax = Double(p.bpm) } }
+
+    func dismiss(_ p: SleepBaseProposal) { updateSettings { $0.dismissedSleepBaseMin = p.minutes } }
+
     func completeOnboarding() async {
         updateSettings {
             $0.onboardingCompleted = true
@@ -535,6 +572,12 @@ final class AppModel {
         demoJournal = result.0.journal
         demoVO2 = result.0.vo2max
         output = result.1
+        if Self.screenshotScreen != nil {
+            // Los entrenos de ejemplo no llevan FC de alta resolución: sin esto no se vería la propuesta de FC máxima.
+            let day = LocalDate(now, utcOffsetSeconds: offset)
+            output?.observedHRPeaks = [HRPeak(date: day.adding(days: -9), bpm: 195, source: .appleHealth),
+                                       HRPeak(date: day.adding(days: -31), bpm: 193, source: .appleHealth)]
+        }
         weeklyPlan = WeeklyPlan(goals: WeeklyPlan.goals(for: .fitness), template: .fitness, createdAt: Date())
         loadDemoReports()
         hasLoaded = true

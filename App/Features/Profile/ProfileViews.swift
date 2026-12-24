@@ -8,6 +8,7 @@ import SyncKit
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
     @State private var showFaces = false
+    @State private var showEditor = false
 
     var body: some View {
         List {
@@ -50,8 +51,10 @@ struct ProfileView: View {
         .screenBackground()
         .navigationTitle("Perfil")
         .navigationDestination(isPresented: $showFaces) { FacesView() }
+        .navigationDestination(isPresented: $showEditor) { ProfileEditor() }
         .onAppear {
             if let screen = AppModel.screenshotScreen, screen == "faces" || screen == "face-editor" { showFaces = true }
+            if AppModel.screenshotScreen == "my-data" { showEditor = true }
         }
     }
 
@@ -73,6 +76,8 @@ struct ProfileEditor: View {
     @State private var heightText = ""
     @State private var weightText = ""
     @State private var hrMaxText = ""
+    /// Horas que necesitas, en minutos; 0, las de tu edad.
+    @State private var sleepBase = 0
     @State private var waistText = ""
     @State private var answersQuestionnaire = false
     @State private var frequency: ActivityQuestionnaire.Frequency = .twoToThreeWeekly
@@ -95,15 +100,36 @@ struct ProfileEditor: View {
                 numberField("Peso (kg)", text: $weightText)
                 TextField("Deportes (separados por comas)", text: $sportsText)
             }
-            Section("Sueño") {
+            Section {
                 DatePicker("Hora habitual de despertar", selection: $wake, displayedComponents: .hourAndMinute)
+                Picker("Horas que necesitas", selection: $sleepBase) {
+                    Text("\(Format.duration(minutes: recommendedSleep)) (por tu edad)").tag(0)
+                    ForEach(Array(stride(from: 360, through: 600, by: 15)), id: \.self) { m in
+                        Text(Format.duration(minutes: Double(m))).tag(m)
+                    }
+                }
+                SleepBaseProposalView { p in
+                    sleepBase = Int(p.minutes)
+                    draft.sleepBaseOverrideMin = p.minutes
+                }
+            } header: {
+                Text("Sueño")
+            } footer: {
+                Text("Las que te bastan un día normal. La app les suma lo que pidan la carga de ayer y el sueño que arrastres. Si te levantas bien y aun así siempre te sale deuda, bájalas.")
             }
             Section {
                 numberField("FC máxima (lpm)", text: $hrMaxText)
+                HRMaxProposalView { p in
+                    hrMaxText = ""
+                    draft.observedHRMaxConfirmed = Double(p.bpm)
+                }
+                if let used = draft.observedHRMaxConfirmed, edited.hrMaxOverride == nil {
+                    Button("Volver a la de tu edad") { forgetObserved(used) }
+                }
             } header: {
                 Text("Frecuencia cardiaca")
             } footer: {
-                Text("Si la conoces por una prueba de esfuerzo, ponla aquí. Si no, se estima con tu edad y se ajusta con tus entrenamientos.")
+                Text("Se usa \(HRMaxProposal.origin(profile: edited, on: today)). Si la conoces por una prueba de esfuerzo, ponla aquí. Si no, y en dos entrenos pasas de ella, te propondré cambiarla.")
             }
             Section {
                 numberField("Perímetro de cintura (cm)", text: $waistText)
@@ -153,8 +179,21 @@ struct ProfileEditor: View {
         value.map { $0 == $0.rounded() ? String(Int($0)) : Format.decimal($0) } ?? ""
     }
 
+    private var today: LocalDate { LocalDate(Date(), utcOffsetSeconds: TimeZone.current.secondsFromGMT()) }
+
+    private var recommendedSleep: Double { SleepCalculator.recommendedNeed(age: edited.age(on: today), params: .default) }
+
+    /// Deja de usar la que alcanzaste en dos entrenos (y no la vuelve a proponer hasta que la superes).
+    private func forgetObserved(_ bpm: Double) {
+        draft.observedHRMaxConfirmed = nil
+        model.updateSettings { $0.dismissedHRMax = bpm }
+        var saved = model.profile
+        saved.observedHRMaxConfirmed = nil
+        Task { await model.saveProfile(saved) }
+    }
+
     private func load() {
-        draft = model.profile
+        draft = AppModel.screenshotScreen == nil ? model.profile : model.displayProfile
         if let b = draft.birthDate {
             hasBirth = true
             birth = b.startDate(utcOffsetSeconds: TimeZone.current.secondsFromGMT()).addingTimeInterval(12 * 3600)
@@ -165,6 +204,7 @@ struct ProfileEditor: View {
         heightText = text(draft.heightCm)
         weightText = text(draft.weightKg)
         hrMaxText = text(draft.hrMaxOverride)
+        sleepBase = Int(draft.sleepBaseOverrideMin ?? 0)
         waistText = text(draft.waistCm)
         if let q = draft.activityQuestionnaire {
             answersQuestionnaire = true
@@ -174,7 +214,8 @@ struct ProfileEditor: View {
         }
     }
 
-    private func save() {
+    /// Tus datos con lo que has escrito.
+    private var edited: UserProfile {
         var p = draft
         p.birthDate = hasBirth ? LocalDate(birth, timeZone: .current) : nil
         let c = Calendar.current.dateComponents([.hour, .minute], from: wake)
@@ -182,10 +223,17 @@ struct ProfileEditor: View {
         p.sports = sportsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         p.heightCm = number(heightText)
         p.weightKg = number(weightText)
-        p.hrMaxOverride = number(hrMaxText)
+        // Fuera de estos límites es un error al escribir, y con él las zonas no tendrían sentido.
+        p.hrMaxOverride = number(hrMaxText).flatMap { (120...230).contains($0) ? $0 : nil }
+        p.sleepBaseOverrideMin = sleepBase == 0 ? nil : Double(sleepBase)
         p.waistCm = number(waistText)
         p.activityQuestionnaire = answersQuestionnaire
             ? ActivityQuestionnaire(frequency: frequency, intensity: intensity, duration: duration) : nil
+        return p
+    }
+
+    private func save() {
+        let p = edited
         Task {
             await model.saveProfile(p)
             Haptics.success()

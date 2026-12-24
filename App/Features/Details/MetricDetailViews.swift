@@ -197,6 +197,8 @@ struct SleepDetailView: View {
                         row("Por la carga de ayer", signedMinutes(s.need.strainAdjMin))
                         row("Por la deuda", signedMinutes(s.need.debtAdjMin))
                         if s.need.napCreditMin > 0 { row("Siestas", signedMinutes(-s.need.napCreditMin)) }
+                        SleepBaseProposalView()
+                        NavigationLink { ProfileEditor() } label: { Text("¿La base no es la tuya? Cámbiala").font(.subheadline) }
                     }
                 } else {
                     ContentUnavailableView("Sin sueño registrado", systemImage: "moon.zzz",

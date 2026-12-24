@@ -78,9 +78,12 @@ public struct SleepResult: Hashable, Codable, Sendable {
 public enum SleepCalculator {
     /// ALG-SUE-01 · base por edad (8 h hasta los 64, 7 h 30 después) o personalizada.
     public static func baseNeed(profile: UserProfile, date: LocalDate, params: AlgorithmParams) -> Double {
-        if let o = profile.sleepBaseOverrideMin { return o }
-        let age = profile.age(on: date) ?? 35
-        return age >= 65 ? (params.sleep.baseByAge["65+"] ?? 450) : (params.sleep.baseByAge["18-64"] ?? 480)
+        profile.sleepBaseOverrideMin ?? recommendedNeed(age: profile.age(on: date), params: params)
+    }
+
+    /// Las que se recomiendan a tu edad.
+    public static func recommendedNeed(age: Double?, params: AlgorithmParams) -> Double {
+        (age ?? 35) >= 65 ? (params.sleep.baseByAge["65+"] ?? 450) : (params.sleep.baseByAge["18-64"] ?? 480)
     }
 
     public static func need(base: Double, previousCycleStrain: Double?, strainMean28: Double?, currentDebt: Double,

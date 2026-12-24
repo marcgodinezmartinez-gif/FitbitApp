@@ -319,6 +319,19 @@ public struct VO2MaxValue: Hashable, Codable, Sendable {
     }
 }
 
+/// El pulso más alto de un entrenamiento, sostenido (ALG-CAR-06).
+public struct HRPeak: Hashable, Codable, Sendable {
+    public var date: LocalDate
+    public var bpm: Double
+    public var source: DataSourceKind
+
+    public init(date: LocalDate, bpm: Double, source: DataSourceKind) {
+        self.date = date
+        self.bpm = bpm
+        self.source = source
+    }
+}
+
 // MARK: - Perfil
 
 public struct UserProfile: Hashable, Codable, Sendable {
@@ -326,8 +339,11 @@ public struct UserProfile: Hashable, Codable, Sendable {
     public var sex: Sex
     public var heightCm: Double?
     public var weightKg: Double?
+    /// FC máxima puesta a mano: manda sobre las demás.
     public var hrMaxOverride: Double?
+    /// La alcanzada en dos entrenamientos, si has dicho que se use.
     public var observedHRMaxConfirmed: Double?
+    /// Horas que necesitas dormir, si las has elegido; `nil`, las de tu edad.
     public var sleepBaseOverrideMin: Double?
     public var waistCm: Double?
     /// Cuestionario de actividad del estudio HUNT (opcional, ALG-EDA-02).

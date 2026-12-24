@@ -36,7 +36,7 @@ Dos fuentes: **`fitbit`** (Fitbit Air vía Google Health API, llevada 24/7, tamb
 | **ALG-FUS-04 · Pasos, distancia y calorías** | Pasos y calorías del día: los de la Fitbit (Google). **Distancia del día**: la de la Fitbit, salvo en los minutos de un entrenamiento del Watch **con ruta GPS**, donde la distancia de la Fitbit (estimada por la zancada) se sustituye por la del GPS del Watch, para que la distancia del día cuadre con la de tu carrera (*parámetro* `gps_distance_override`). Si durante un entrenamiento del Watch la Fitbit no registra ni FC ni pasos (no la llevabas, p. ej. porque estaba cargando), se suman los pasos, la distancia y la energía activa del Watch de esos minutos. La distancia, el ritmo y las calorías **del entrenamiento** son siempre los del Watch. |
 | **ALG-FUS-05 · Noche y líneas base** | Solo `fitbit`. La VFC del Watch (SDNN, no RMSSD), su FC en reposo y su sueño no entran en la recuperación ni en las líneas base: mezclar dispositivos rompería la comparación con tu propia normalidad. |
 | **ALG-FUS-06 · VO₂ máx.** | Una serie por fuente, nunca promediadas. Valor principal: el del Watch si tiene < 60 días; si no, el de Google. La edad fisiológica usa una sola fuente en su ventana de 180 días (la que tenga más valores) e indica cuál. |
-| **ALG-FUS-07 · FC máxima observada** | ALG-CAR-06 con los entrenamientos de las dos fuentes (tras sus filtros de artefactos); la propuesta indica de qué dispositivo y fecha procede. |
+| **ALG-FUS-07 · FC máxima observada** | ALG-CAR-06 con los entrenamientos de las dos fuentes (tras sus filtros de artefactos); la propuesta indica de qué dispositivo y fecha procede. Un entrenamiento grabado por los dos cuenta **una sola vez**, con la fuente preferida para su FC (RF-FUS-07). |
 | **ALG-FUS-08 · Copias entre Google Health y Apple Health** | La app Google Health puede copiar datos en los dos sentidos (doc. 10 §8). En Apple Health solo se leen muestras **registradas por un Apple Watch** (doc. 16 §4); lo que escriben Google Health u otras apps se ignora. De Google se lee la familia de fuentes `google-wearables` (solo pulseras de Google y Fitbit); si algún tipo se lee con `list`, se descartan los puntos cuyo `dataSource.platform` sea `HEALTH_KIT`. Red de seguridad: un entrenamiento del Watch que llegara también por Google se fusiona por solape (ALG-FUS-02). |
 | **ALG-FUS-09 · Fuentes ausentes** | Sin Watch, todo funciona solo con la Fitbit. Si falta la Fitbit en un periodo, la FC, los pasos y la energía del Watch lo cubren; la confianza del ciclo refleja las horas sin datos (ALG-VAL). |
 | **ALG-FUS-10 · Concordancia de FC entre fuentes** | En cada actividad grabada por los dos, sobre los minutos con FC válida en ambos: diferencia media Watch − Fitbit (sesgo) y límites de concordancia al 95 % (media ± 1,96 · DE de las diferencias), como en el método de Bland y Altman [R74]. Se muestra por carrera y como resumen de tus últimas 10 (*parámetro* `agreement_window_runs`). No dice cuál acierta (no hay una referencia como una banda de pecho), solo cuánto se parecen; sirve para elegir la preferencia de RF-FUS-07. |
@@ -128,6 +128,8 @@ Recuperación = round( 100 · Φ( (C − c₀) / s ) )
 ### ALG-CAR-06 · FC máxima, FC de reserva y zonas
 
 - FC máx.: preferentemente la **máxima observada robusta** (mediana móvil de 30 s de la FC de alta resolución —1 s en la Fitbit, cada pocos segundos en el Apple Watch— en ≥ 2 entrenamientos distintos de los últimos 180 días, de cualquiera de las dos fuentes, confirmada por el usuario; ALG-FUS-07) o un valor manual. Sin ella: `208 − 0,7·edad` [R10] por defecto; alternativas `207 − 0,7·edad` (Gellish, la que usa WHOOP) [R42], `211 − 0,64·edad` [R49] y, en mujeres, `206 − 0,88·edad` [R50].
+- La máxima observada **se propone, no se aplica sola** (`HRMaxProposal`): cuando pasa en 2 lpm o más de la que se usa, «Tus datos» (Perfil) y «Tus zonas» (Correr) dicen a cuánto has llegado, en qué dos entrenos y con qué aparato, y preguntan si se usa. Confirmarla importa porque el pulso óptico a veces se engancha a la cadencia (≈ 180 pasos/min) y eso puede repetirse. «Ahora no» la calla hasta que la superes en otros 2 lpm; quedarse por debajo de la fórmula no propone nada, porque no prueba que hayas ido a tope. Para que un pico valga hacen falta 20 s seguidos de muestras.
+- Al cambiarla se recalculan los últimos 180 días y los resúmenes de todas las carreras (su carga y su VO₂ máx. salen de ella).
 - `FCR_ref` = media de 7 días de la FC en reposo.
 - Fracción de FC de reserva de cada minuto (Karvonen [R11]): `x = clip((FC − FCR_ref) / (FCmáx − FCR_ref), 0, 1)`.
 - Zonas por defecto (% de FC de reserva): Z1 50–60 · Z2 60–70 · Z3 70–80 · Z4 80–90 · Z5 90–100; alternativa por % de FC máx. o personalizada (RF-CAR-03).
@@ -203,7 +205,7 @@ necesidad = base + ajuste_carga + ajuste_deuda − crédito_siestas
 
 | Término | Definición (valores iniciales = *parámetros*) |
 |---|---|
-| `base` | Por edad según el consenso (7–9 h en adultos de 18–64; 7–8 h desde los 65) [R16][R17]: 8 h hasta los 64 años y 7 h 30 después. En laboratorio, la duración óptima individual media fue de 8,4 h (rango 7,3–9,3) [R55]. Editable. Personalización (F3): tras ≥ 8 noches «libres» (antes de días sin hora de despertar fijada), `base = 0,5·base₀ + 0,5·mediana(sueño en noches libres)`, recortada a [6 h 30, 9 h 30] |
+| `base` | Por edad según el consenso (7–9 h en adultos de 18–64; 7–8 h desde los 65) [R16][R17]: 8 h hasta los 64 años y 7 h 30 después. En laboratorio, la duración óptima individual media fue de 8,4 h (rango 7,3–9,3) [R55]. Se cambia en Perfil › Tus datos («Horas que necesitas», de 6 a 10 h). Con ≥ 8 noches de fin de semana en los últimos 90 días se **propone** `0,5·base₀ + 0,5·mediana(sueño de esas noches, con siestas)`, en cuartos de hora y recortada a [6 h 30, 9 h 30], si cambia al menos 15 min (`SleepBaseProposal`; también en el detalle del sueño) |
 | `ajuste_carga` | `5 min × max(0, Carga_ciclo_anterior − S̄₂₈)`, máx. 45 min [heurístico, como el componente «carga reciente» de WHOOP] |
 | `ajuste_deuda` | `0,25 × deuda_actual`, máx. 60 min |
 | `crédito_siestas` | Minutos dormidos en siestas del ciclo, máx. 60 min |
@@ -219,6 +221,8 @@ deuda_t = clip( ρ · deuda_{t−1} + (necesidad_sin_deuda_t − dormido_t), 0, 
 ```
 
 `ρ = 0,85` (semivida ≈ 4 noches: en laboratorio, recuperar 1 h de deuda latente llevó unos 4 días [R55]; los déficits se acumulan de forma dosis-dependiente [R56]); `necesidad_sin_deuda = base + ajuste_carga − crédito_siestas` (evita contar la deuda dos veces).
+
+La base pesa mucho aquí: con 8 h y durmiendo 7 h cada noche, la deuda se estabiliza en 6 h 40 y la necesidad en 9 h, aunque te levantes bien. Por eso se puede cambiar y la app propone la tuya.
 
 ### ALG-SUE-04 · Constancia (índice de regularidad del sueño, SRI)
 

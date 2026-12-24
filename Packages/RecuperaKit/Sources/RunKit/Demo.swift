@@ -172,7 +172,7 @@ public enum RunDemo {
     public static func summaries(output: MetricsOutput, profile: UserProfile) -> [RunSummary] {
         RunLibrary.runs(in: output).map { run in
             let input = input(for: run, zones: RunLibrary.zones(for: run, output: output), profile: profile)
-            return RunLibrary.summary(run, analysis: RunAnalyzer.analyze(input), route: input.route)
+            return RunLibrary.summary(run, analysis: RunAnalyzer.analyze(input), route: input.route, hrMax: input.zones.hrMax)
         }.sorted { $0.start < $1.start }
     }
 }

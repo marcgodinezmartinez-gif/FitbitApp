@@ -218,6 +218,11 @@ enum SyntheticRun {
         // Sin cambios, sale de la caché (aunque ya no esté la ruta).
         try db.saveRoute([], activityID: input.activity.watchMember!.id)
         #expect(try RunLibrary.refresh(db: db, output: output(runs: [input.activity]), profile: UserProfile()).first?.best(.k5) == s.best(.k5))
+        // Con otra FC máxima, también se recalcula: la carga y el VO₂ máx. salen de ella.
+        var higher = output(runs: [input.activity])
+        higher.hrMax = 200
+        let eased = try #require(try RunLibrary.refresh(db: db, output: higher, profile: UserProfile(sex: .male, weightKg: 70)).first?.trimp)
+        #expect(eased < (s.trimp ?? 0))
         // Si cambia la fusión (sin la Fitbit), se recalcula.
         var watchOnly = input.activity
         watchOnly.members = [input.activity.watchMember!]

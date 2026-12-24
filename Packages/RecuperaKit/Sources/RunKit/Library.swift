@@ -43,7 +43,7 @@ public struct RunSummary: Codable, Sendable, Hashable, Identifiable {
     public var intervalLabel: String?
     /// Recuadro de la ruta (lat. y lon. mínimas y máximas), para buscar los segmentos solo en las carreras que pasan cerca.
     public var bounds: [Double]?
-    /// Sesiones que la forman: si cambia la fusión, se recalcula.
+    /// Sesiones que la forman y FC máxima con la que se analizó: si cambian, se recalcula.
     public var signature: String
 
     public var date: LocalDate { LocalDate(start, utcOffsetSeconds: utcOffsetSeconds) }
@@ -99,11 +99,12 @@ public enum RunLibrary {
                         zones: zones, sex: profile.sex, weightKg: profile.weightKg)
     }
 
-    static func signature(_ run: FusedActivity) -> String {
-        run.members.map { "\($0.id)@\(Int($0.end.timeIntervalSince1970)):\(Int(($0.distanceM ?? 0).rounded()))" }.joined(separator: "|")
+    static func signature(_ run: FusedActivity, hrMax: Double) -> String {
+        (run.members.map { "\($0.id)@\(Int($0.end.timeIntervalSince1970)):\(Int(($0.distanceM ?? 0).rounded()))" } + ["fc\(Int(hrMax.rounded()))"])
+            .joined(separator: "|")
     }
 
-    public static func summary(_ run: FusedActivity, analysis r: RunAnalysis, route: [RoutePoint]) -> RunSummary {
+    public static func summary(_ run: FusedActivity, analysis r: RunAnalysis, route: [RoutePoint], hrMax: Double) -> RunSummary {
         var efforts: [String: Double] = [:]
         for e in r.bestEfforts { efforts[e.distance.key] = e.seconds }
         let first = route.first { ($0.horizontalAccuracy ?? 0) <= 50 }
@@ -116,7 +117,7 @@ public enum RunLibrary {
                           bestEfforts: efforts, paceCurve: r.paceCurve, powerCurve: r.powerCurve,
                           startLat: rounded(first?.latitude), startLon: rounded(first?.longitude), temperatureC: r.weather?.temperatureC,
                           sources: run.sources, fitbitVO2max: r.comparison?.fitbitVO2max, intervalLabel: r.intervals?.label,
-                          bounds: Geo.bounds(route), signature: signature(run))
+                          bounds: Geo.bounds(route), signature: signature(run, hrMax: hrMax))
     }
 
     nonisolated(unsafe) static let encoder: JSONEncoder = {
@@ -148,9 +149,10 @@ public enum RunLibrary {
         }
         var current: [String: RunSummary] = [:]
         for run in runs {
-            if let c = cached[run.id], c.signature == signature(run) { current[run.id] = c; continue }
-            let input = try input(for: run, db: db, zones: zones(for: run, output: output), profile: profile)
-            let summary = summary(run, analysis: RunAnalyzer.analyze(input), route: input.route)
+            let zones = zones(for: run, output: output)
+            if let c = cached[run.id], c.signature == signature(run, hrMax: zones.hrMax) { current[run.id] = c; continue }
+            let input = try input(for: run, db: db, zones: zones, profile: profile)
+            let summary = summary(run, analysis: RunAnalyzer.analyze(input), route: input.route, hrMax: zones.hrMax)
             let json = String(decoding: try encoder.encode(summary), as: UTF8.self)
             try db.saveRunSummary(activityID: run.id, version: RunSummary.version, start: run.start, json: json)
             current[run.id] = summary

@@ -70,25 +70,40 @@ public enum StrainCalculator {
         return 208 - 0.7 * age
     }
 
-    /// Máxima observada robusta: mediana móvil de 30 s de la FC de alta resolución; exige ≥ 2 entrenamientos.
-    public static func observedHRMax(workoutSamples: [[HRSample]]) -> Double? {
-        var peaks: [Double] = []
-        for samples in workoutSamples {
-            let s = Validity.filterSamples(samples)
-            guard s.count >= 10 else { continue }
-            var best = 0.0
-            var window: [HRSample] = []
-            for x in s {
-                window.append(x)
-                while let f = window.first, x.time.timeIntervalSince(f.time) > 30 { window.removeFirst() }
-                if let med = Stats.median(window.map(\.bpm)) { best = max(best, med) }
-            }
-            if best > 0 { peaks.append(best) }
+    /// El pulso más alto que se ha sostenido: mediana móvil de 30 s de la FC de alta resolución. Hacen falta al menos 20 s seguidos de
+    /// muestras: la primera lectura tras ponerse el reloj o perder el contacto no vale.
+    static func sustainedPeak(_ samples: [HRSample]) -> Double? {
+        let s = Validity.filterSamples(samples)
+        guard s.count >= 10 else { return nil }
+        var best = 0.0
+        var window: [HRSample] = []
+        for x in s {
+            window.append(x)
+            while let f = window.first, x.time.timeIntervalSince(f.time) > 30 { window.removeFirst() }
+            guard window.count >= 3, let f = window.first, x.time.timeIntervalSince(f.time) >= 20 else { continue }
+            if let med = Stats.median(window.map(\.bpm)) { best = max(best, med) }
         }
-        guard peaks.count >= 2 else { return nil }
-        let top = peaks.sorted(by: >)
-        return top[1] // la segunda mayor: exige que el pico se repita en otro entrenamiento
+        return best > 0 ? best : nil
     }
+
+    /// El pico de cada entrenamiento, del más alto al más bajo. Uno grabado por la Fitbit y por el Watch cuenta una vez, con la fuente
+    /// que se usa para su FC.
+    public static func heartRatePeaks(fused: [FusedActivity], samples: [String: [HRSample]], params: AlgorithmParams) -> [HRPeak] {
+        let first: DataSourceKind = params.fusion.prefersWatchInWorkouts ? .appleHealth : .googleHealth
+        return fused.filter { !$0.isLeftover }.compactMap { a in
+            for source in [first, first == .appleHealth ? .googleHealth : .appleHealth] {
+                let own = a.members.filter { $0.source == source }.flatMap { samples[$0.id] ?? [] }
+                if let bpm = sustainedPeak(own) {
+                    return HRPeak(date: LocalDate(a.start, utcOffsetSeconds: a.primary.utcOffsetSeconds), bpm: bpm, source: source)
+                }
+            }
+            return nil
+        }
+        .sorted { ($0.bpm, $0.date) > ($1.bpm, $1.date) }
+    }
+
+    /// Máxima observada robusta: el segundo pico más alto, es decir, la que has alcanzado en dos entrenamientos distintos.
+    public static func observedHRMax(peaks: [HRPeak]) -> Double? { peaks.count >= 2 ? peaks[1].bpm : nil }
 
     public static func zones(hrMax: Double, restingRef: Double) -> HRZones {
         let hrr = max(hrMax - restingRef, 1)

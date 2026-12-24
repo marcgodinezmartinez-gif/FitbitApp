@@ -42,6 +42,10 @@ public struct AppSettings: Codable, Sendable, Hashable {
     public var aiWeeklyReport: Bool = false
     /// «Mi panel» de Hoy: métricas elegidas y su orden (claves de `DayMetric`).
     public var dashboardMetrics: [String] = ["hrv", "rhr", "sleep", "steps"]
+    /// FC máxima observada a la que dijiste «ahora no»: no se vuelve a proponer hasta que la superes.
+    public var dismissedHRMax: Double?
+    /// Horas de sueño a las que dijiste «ahora no».
+    public var dismissedSleepBaseMin: Double?
     /// Alarma por necesidad cumplida (RF-SUE-12): ventana de despertar en minutos antes de la hora habitual.
     public var smartAlarmWindowMin: Int = 30
 
@@ -81,6 +85,7 @@ public struct EngineSummary: Codable, Sendable, Hashable {
     public var computedAt: Date
     public var hrMax: Double
     public var observedHRMax: Double?
+    public var observedHRPeaks: [HRPeak]?
     public var acuteLoad: Double?
     public var chronicLoad: Double?
     public var habitImpacts: [HabitImpact]
@@ -97,6 +102,7 @@ public struct EngineSummary: Codable, Sendable, Hashable {
         self.computedAt = computedAt
         hrMax = output.hrMax
         observedHRMax = output.observedHRMax
+        observedHRPeaks = output.observedHRPeaks
         acuteLoad = output.acuteLoad
         chronicLoad = output.chronicLoad
         habitImpacts = output.habitImpacts
