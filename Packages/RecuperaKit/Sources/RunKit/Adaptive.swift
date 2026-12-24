@@ -152,12 +152,12 @@ public enum PlanAdapter {
             && session.workout.kind.isQuality && session.workout.kind != .race {
             // Con los ritmos de ahora: puede que los hayas puesto al día después de saltártela.
             let w = WorkoutLibrary.rebuild(session.workout, p, goal: plan.goal) ?? session.workout
-            // Si otro día sin sesión corriste algo parecido, seguramente era esta.
-            let doneLater = runs.contains {
-                $0.date > session.date && $0.date <= today && plan.sessions(on: $0.date).isEmpty
+            // Si la víspera o después, un día sin sesión, corriste algo parecido, seguramente era esta.
+            let doneAnotherDay = runs.contains {
+                $0.date >= session.date.adding(days: -1) && $0.date <= today && plan.sessions(on: $0.date).isEmpty
                     && $0.distanceM >= PlanBuilder.doneShare * w.estimatedMeters
             }
-            guard !doneLater, PlanBuilder.status(of: session, runs: runs, today: today) == .missed,
+            guard !doneAnotherDay, PlanBuilder.status(of: session, runs: runs, today: today) == .missed,
                   let slot = freeSlot(in: plan, after: notToday ? today : today.adding(days: -1), raceDay: raceDay(plan), freeing: session.date)
             else { continue }
             let when = slot == today ? "hoy" : "el \(weekdayName(slot))"

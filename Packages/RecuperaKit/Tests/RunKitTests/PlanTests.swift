@@ -79,6 +79,17 @@ import Testing
                                      utcOffsetSeconds: 0, daysPerWeek: days, longRunWeekday: 7)
         #expect(plan.sessions(on: LocalDate(year: 2026, month: 12, day: 19)).map(\.workout.kind) == [.race])
         #expect(plan.sessions.last?.workout.kind == .race)
+        // De viaje a California (−9 h), una carrera a las 8:30 no pasa al día de antes.
+        var madrid = race
+        madrid.utcOffsetSeconds = 3600
+        madrid.date = LocalDate(year: 2026, month: 12, day: 20).startDate(utcOffsetSeconds: 3600).addingTimeInterval(8.5 * 3600)
+        let california = madrid.moved(toUTCOffset: -8 * 3600)
+        #expect(LocalDate(madrid.date, utcOffsetSeconds: -8 * 3600) == LocalDate(year: 2026, month: 12, day: 19))
+        #expect(california.date == LocalDate(year: 2026, month: 12, day: 20).startDate(utcOffsetSeconds: -8 * 3600).addingTimeInterval(8.5 * 3600))
+        #expect(california.moved(toUTCOffset: 3600) == madrid && madrid.moved(toUTCOffset: 3600) == madrid)
+        // Las guardadas sin huso se quedan como están.
+        #expect(race.moved(toUTCOffset: 7200).date == race.date)
+
         // Solo cambiar el día o la distancia obliga a rehacer el plan.
         var changed = race
         changed.name = "Otra"

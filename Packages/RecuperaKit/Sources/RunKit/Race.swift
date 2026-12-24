@@ -49,10 +49,12 @@ public struct GoalRace: Codable, Sendable, Hashable {
     public var location: RaceLocation?
     /// Tu objetivo de tiempo (opcional), tal como está guardado. Para calcular, `target`.
     public var targetSeconds: Double?
+    /// Diferencia con UTC del huso en el que pusiste la hora de salida (`nil` en las guardadas por versiones anteriores).
+    public var utcOffsetSeconds: Int?
 
     public init(name: String, date: Date, distanceM: Double, elevationGainM: Double = 0, elevationLossM: Double = 0,
                 profile: [CoursePoint]? = nil, temperatureC: Double? = nil, humidityPct: Double? = nil, weatherSource: String? = nil,
-                location: RaceLocation? = nil, targetSeconds: Double? = nil) {
+                location: RaceLocation? = nil, targetSeconds: Double? = nil, utcOffsetSeconds: Int? = nil) {
         self.name = name
         self.date = date
         self.distanceM = distanceM
@@ -64,6 +66,15 @@ public struct GoalRace: Codable, Sendable, Hashable {
         self.weatherSource = weatherSource
         self.location = location
         self.targetSeconds = targetSeconds
+        self.utcOffsetSeconds = utcOffsetSeconds
+    }
+
+    /// La misma hora de reloj en otro huso: si viajas, la salida sigue siendo ese día a esa hora, no el instante de antes.
+    public func moved(toUTCOffset offset: Int) -> GoalRace {
+        var race = self
+        if let saved = utcOffsetSeconds { race.date += Double(saved - offset) }
+        race.utcOffsetSeconds = offset
+        return race
     }
 
     /// Tu objetivo, si es un tiempo posible para la distancia.

@@ -144,6 +144,9 @@ import Testing
         #expect(FaceValues.value(.race, d, now: now, calendar: calendar)?.text == "Hecha")
         d.race?.date = now.addingTimeInterval(86_400)
         #expect(FaceValues.value(.race, d, now: now, calendar: calendar)?.textWithUnit == "1 día")
+        // Sin nombre, un título genérico.
+        d.race?.name = ""
+        #expect(FaceValues.value(.race, d, now: now, calendar: calendar)?.title == "CARRERA")
     }
 
     @Test func clockAndHands() {

@@ -65,7 +65,7 @@ Leen lo último que mandó el iPhone (App Group del reloj).
 ## 5. Cómo llegan al reloj
 
 1. El iPhone manda un JSON (`WatchPayload`, con versión) con tus esferas y los datos del día en el **contexto de la app** de WatchConnectivity, que solo guarda lo último y llega en cuanto puede.
-2. Se manda al abrir la app y cada vez que cambian los datos o una esfera.
+2. Se manda al abrir la app y cada vez que cambian los datos, una esfera, tu plan de entrenamiento o tu carrera. En el modo demostración no se manda nada: el reloj sigue con lo tuyo.
 3. Si hay una complicación de Recupera en la esfera y han cambiado los datos (no solo la hora de envío), además se despierta al reloj para actualizarla, dentro del cupo diario de watchOS.
 4. El reloj lo guarda en su App Group (lo leen la app y las complicaciones) y pone encima lo que mide él: pulso, pasos, anillos, batería, rumbo y el tiempo.
 5. Si llega un diseño que esta versión no entiende (una plantilla o un dato más nuevos), se salta o vuelve a lo de fábrica sin perder los demás.
@@ -82,6 +82,7 @@ Leen lo último que mandó el iPhone (App Group del reloj).
 - **Salud (en el reloj):** solo lectura, y solo si alguna esfera enseña el pulso, los pasos o los anillos. Nada sale del reloj.
 - **Ubicación (en el reloj):** solo si alguna esfera enseña el tiempo o la brújula. Se pide en el momento y no se guarda. A Open-Meteo solo van la latitud y la longitud redondeadas a tres decimales (unos 100 m), sin clave ni identificador.
 - **El iPhone:** manda al reloj las cifras del día (recuperación, carga, sueño, variabilidad, reposo, hora de acostarte, entreno de hoy y carrera), nada más.
+- **«Borrar todos los datos»** en el iPhone también deja al reloj sin esas cifras y quita los entrenos que Recupera haya programado en él.
 
 ## 8. Pruebas
 

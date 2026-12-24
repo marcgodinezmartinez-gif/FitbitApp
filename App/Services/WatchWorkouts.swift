@@ -58,6 +58,10 @@ enum WatchWorkouts {
         return WorkoutPlan(.custom(custom(w)), id: id ?? UUID())
     }
 
+    private static func matches(_ plan: WorkoutPlan, _ day: LocalDate, _ sessions: [PlannedSession]) -> Bool {
+        sessions.contains { $0.date == day && $0.workout.title == title(plan) }
+    }
+
     private static func isStrategy(_ plan: WorkoutPlan) -> Bool { title(plan)?.hasSuffix(RaceStrategy.titleSuffix) ?? false }
 
     enum Failure: LocalizedError {
@@ -135,14 +139,14 @@ enum WatchWorkouts {
     }
 
     /// Programa las sesiones del plan en vez de las que hubiera y, si se da, la estrategia el día de la carrera. El reloj admite un
-    /// máximo: se mandan las más cercanas.
-    static func schedule(_ sessions: [PlannedSession], race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?,
-                         today: LocalDate) async throws -> Int {
+    /// máximo: se mandan las más cercanas. `old`: las que tenía el plan antes, que pudo mandar una versión que no las marcaba.
+    static func schedule(_ sessions: [PlannedSession], replacing old: [PlannedSession],
+                         race: (strategy: RaceStrategy, goal: GoalRace, day: LocalDate)?, today: LocalDate) async throws -> Int {
         try await authorize()
         let scheduler = WorkoutScheduler.shared
         let days = Set(sessions.map(\.date) + (race.map { [$0.day] } ?? []))
         await clear(before: today) { plan, day in
-            isStrategy(plan) ? race != nil : days.contains(day) || isPlanSession(plan)
+            isStrategy(plan) ? race != nil : days.contains(day) || isPlanSession(plan) || matches(plan, day, old)
         }
         var items = sessions.sorted { $0.date < $1.date }.map { (planSession($0.workout), components($0.date)) }
         if let race { items.append((plan(race.strategy.workout(for: race.goal)), raceTime(race.goal, on: race.day))) }
@@ -154,8 +158,16 @@ enum WatchWorkouts {
     }
 
     /// Quita del Watch lo que quede del plan y, si ya no hay carrera, su estrategia. Sin permiso no hay nada que quitar.
-    static func removePlan(andStrategy: Bool, today: LocalDate) async {
+    static func removePlan(_ sessions: [PlannedSession], andStrategy: Bool, today: LocalDate) async {
         guard isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return }
-        await clear(before: today) { plan, _ in isPlanSession(plan) || (andStrategy && isStrategy(plan)) }
+        await clear(before: today) { plan, day in
+            isStrategy(plan) ? andStrategy : isPlanSession(plan) || matches(plan, day, sessions)
+        }
+    }
+
+    /// Quita del Watch todo lo que haya programado Recupera.
+    static func removeAll() async {
+        guard isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return }
+        await WorkoutScheduler.shared.removeAllWorkouts()
     }
 }

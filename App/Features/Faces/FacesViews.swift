@@ -18,7 +18,7 @@ struct FacesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                WatchStatusCard(link: link)
+                WatchStatusCard(link: link, demo: model.settings.demoMode)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
                     ForEach(library.designs) { design in
                         Button {
@@ -91,7 +91,7 @@ struct FacesView: View {
     private func update(_ change: (inout FaceLibrary) -> Void) {
         change(&library)
         if AppModel.screenshotScreen == nil { WatchLink.save(library, db: model.db) }
-        WatchLink.shared.send(library: library, data: WatchLink.faceData(model: model))
+        WatchLink.shared.push(model: model)
     }
 }
 
@@ -104,6 +104,7 @@ struct EditingFace: Identifiable {
 /// Si el reloj está listo y cuándo se mandaron las esferas por última vez.
 private struct WatchStatusCard: View {
     let link: WatchLink
+    let demo: Bool
 
     var body: some View {
         Card {
@@ -126,6 +127,7 @@ private struct WatchStatusCard: View {
 
     private var detail: String {
         if link.isReady {
+            if demo { return "En el modo demostración no se manda nada al reloj: tus esferas le llegan al salir de él." }
             if let sent = link.lastSentAt { return "Tus esferas y tus datos se mandan solos. Último envío: \(sent.formatted(date: .omitted, time: .shortened))." }
             return "Tus esferas y tus datos se mandan solos cada vez que cambian."
         }

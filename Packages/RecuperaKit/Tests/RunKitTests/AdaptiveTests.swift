@@ -155,11 +155,13 @@ import Testing
         let plan = plan(days: 3)
         let tuesday = LocalDate(year: 2026, month: 10, day: 6)
         let meters = plan.sessions(on: tuesday)[0].workout.estimatedMeters
-        func moved(_ km: Double) -> Bool {
-            PlanAdapter.proposals(plan: plan, runs: [RunDay(id: "x", date: tuesday.adding(days: 1), distanceM: km)], today: tuesday.adding(days: 1),
+        func moved(_ distance: Double, day: Int) -> Bool {
+            PlanAdapter.proposals(plan: plan, runs: [RunDay(id: "x", date: tuesday.adding(days: day), distanceM: distance)], today: tuesday.adding(days: 1),
                                   recovery: 80, zone: .high, vdot: 45).contains { $0.kind == .moveMissed }
         }
-        #expect(!moved(meters * 0.9) && moved(meters * 0.4))
+        #expect(!moved(meters * 0.9, day: 1) && moved(meters * 0.4, day: 1))
+        // Tampoco si la adelantaste a la víspera; dos días antes ya era otra cosa.
+        #expect(!moved(meters * 0.9, day: -1) && moved(meters * 0.9, day: -2))
     }
 
     /// Da igual en qué orden aceptes los ritmos nuevos y recolocar la sesión: acaba con los ritmos nuevos.
@@ -201,6 +203,35 @@ import Testing
         #expect(PlanAdapter.paces(updated).race == 252)
         let changed = zip(plan.sessions, updated.sessions).filter { $0 != $1 }.map(\.1)
         #expect(changed.allSatisfy { $0.date >= today && ($0.workout.kind == .race || $0.workout.kind == .racePace) } && changed.count >= 2)
+    }
+
+    /// Con la misma carrera no cambia nada, sea cual sea la distancia; con un objetivo que se guardó mal leído, se arregla solo.
+    @Test(arguments: [1000.0, 5000, 10_000, 21_097.5, 42_195]) func updatingWithTheSameRaceChangesNothing(meters: Double) {
+        var goal = race
+        goal.distanceM = meters
+        let plan = PlanBuilder.build(goal: goal, vdot: 45, history: history(), today: created, utcOffsetSeconds: 0, daysPerWeek: 5, longRunWeekday: 7)
+        #expect(plan.sessions.contains { $0.workout.kind == .race })
+        #expect(PlanAdapter.updating(plan, goal: goal, today: created) == plan)
+    }
+
+    @Test func plansWithAMisreadTargetAreFixed() throws {
+        var goal = race
+        goal.distanceM = 21_097.5
+        goal.targetSeconds = 105   // «1:45», leído como 1 min 45 s
+        let good = PlanBuilder.build(goal: goal, vdot: 45, history: history(), today: created, utcOffsetSeconds: 0, daysPerWeek: 5, longRunWeekday: 7)
+        let absurd = PaceSet(vdot: 45, racePace: 5)
+        var old = good
+        for w in old.weeks.indices {
+            for i in old.weeks[w].sessions.indices {
+                let workout = old.weeks[w].sessions[i].workout
+                old.weeks[w].sessions[i].workout = WorkoutLibrary.rebuild(workout, absurd, goal: goal) ?? workout
+            }
+        }
+        #expect(old != good && old.sessions.last?.workout.blocks.first?.steps.first?.expectedPace == 5)
+        let fixed = PlanAdapter.updating(old, goal: goal, today: created)
+        let paces = fixed.sessions.filter { $0.workout.kind == .race || $0.workout.kind == .racePace }
+            .flatMap { $0.workout.blocks.flatMap(\.steps) }.filter { $0.purpose == .work }.map(\.expectedPace)
+        #expect(!paces.isEmpty && paces.allSatisfy { abs($0 - 6300 / 21.0975) < 0.5 }, "\(paces)")
     }
 
     /// El día de la carrera no se toca nada, ni en planes de antes que tenían además un rodaje.

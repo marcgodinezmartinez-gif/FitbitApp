@@ -212,7 +212,7 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 ## 7. Carrera objetivo (`RacePredictor`)
 
-**Lo que pones:** nombre, día y hora, distancia, desnivel positivo y negativo o el **GPX del recorrido**, temperatura y humedad, y tu objetivo de tiempo (opcional). El objetivo se lee según la distancia: «1:45» en una media es 1 h 45 min, y «45:30» en un 10K, 45 min 30 s. Si no es un tiempo posible (entre 2:10 y 20:00 /km), lo dice y no lo guarda.
+**Lo que pones:** nombre, día y hora (la de allí: si viajas a otro huso, se conserva), distancia, desnivel positivo y negativo o el **GPX del recorrido**, temperatura y humedad, y tu objetivo de tiempo (opcional). El objetivo se lee según la distancia: «1:45» en una media es 1 h 45 min, y «45:30» en un 10K, 45 min 30 s. Si no es un tiempo posible (entre 2:10 y 20:00 /km), lo dice y no lo guarda.
 
 **Predicción:**
 
@@ -264,7 +264,7 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 - **Recuperación en amarillo, con una sesión de calidad:** versión corta, con un tercio menos de series o de tiempo y los mismos ritmos.
 - **Sesión de calidad saltada** en los últimos tres días: a un hueco de la misma semana con las mismas reglas.
   - Nunca hoy si estás en rojo o ya has corrido; si estás en amarillo, hoy va en versión corta.
-  - Si otro día sin sesión corriste al menos el 70 % de su distancia, se da por hecha.
+  - Si la víspera o después, un día sin sesión, corriste al menos el 70 % de su distancia, se da por hecha.
 - **VDOT nuevo** (1 punto o más de diferencia con el del plan): ritmos al día en todo lo que queda por hacer. Se rehace cada entreno con sus mismos números (series, distancias, tiempos), que van en su identificador. Con «Ahora no», no vuelve hasta que tu VDOT cambie otro punto.
 - **El día de la carrera** no propone nada.
 - Tras un cambio, «Actualizar en el Watch» vuelve a mandar las dos próximas semanas, y las esferas enseñan ya la sesión nueva.

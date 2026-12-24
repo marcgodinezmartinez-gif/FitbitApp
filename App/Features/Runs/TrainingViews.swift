@@ -322,7 +322,7 @@ struct GoalRaceEditor: View {
         let race = GoalRace(name: name.trimmingCharacters(in: .whitespaces), date: date, distanceM: meters, elevationGainM: gain,
                             elevationLossM: loss, profile: profile, temperatureC: hasWeather ? temperature : nil,
                             humidityPct: hasWeather ? humidity : nil, weatherSource: hasWeather ? (weatherSource ?? "lo pones tú") : nil,
-                            location: location, targetSeconds: goalTime)
+                            location: location, targetSeconds: goalTime, utcOffsetSeconds: TimeZone.current.secondsFromGMT(for: date))
         model.runs.saveGoal(race, model: model)
         Haptics.success()
         dismiss()

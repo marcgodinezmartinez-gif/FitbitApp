@@ -195,7 +195,7 @@ final class AppModel {
             handler = { [weak self] p in await self?.applyImportProgress(p) }
         }
         let report = await syncEngine.sync(reason, backfillDays: firstImport ? 180 : 90, progress: handler)
-        if let out = report.output {
+        if let out = report.output, !settings.demoMode {
             output = out
             dataVersion += 1
         }
@@ -284,7 +284,7 @@ final class AppModel {
 
     private func applyImportProgress(_ p: ImportProgress) {
         importProgress = ImportProgress(phase: p.phase, fraction: p.fraction)
-        if let out = p.output {
+        if let out = p.output, !settings.demoMode {
             output = out
             dataVersion += 1
         }
@@ -296,7 +296,7 @@ final class AppModel {
             return
         }
         guard let syncEngine else { return }
-        if let out = try? await syncEngine.recompute() {
+        if let out = try? await syncEngine.recompute(), !settings.demoMode {
             output = out
             dataVersion += 1
             loadReports()
@@ -398,6 +398,8 @@ final class AppModel {
             let input = SyntheticData.generate(days: 90, endingAt: Date(), utcOffsetSeconds: offset)
             return (input, MetricsEngine.run(input))
         }.value
+        // Si mientras tanto has salido de la demostración, sus datos no pueden acabar entre los tuyos.
+        guard settings.demoMode else { return }
         demoProfile = result.0.profile
         demoJournal = result.0.journal
         demoVO2 = result.0.vo2max
@@ -763,7 +765,7 @@ final class AppModel {
         SharedSnapshot.clear()
         SleepAlarm.cancel()
         await liveWorkout.discard()
-        await WatchWorkouts.removePlan(andStrategy: true, today: runs.today)
+        await WatchWorkouts.removeAll()
         runs.reset()
         output = nil
         selectedDate = nil
@@ -772,6 +774,8 @@ final class AppModel {
         weeklyPlan = WeeklyPlan()
         reportFailures = [:]
         reloadState()
+        // El reloj también se queda sin tus datos.
+        WatchLink.shared.push(model: self)
         phase = .onboarding
     }
 }

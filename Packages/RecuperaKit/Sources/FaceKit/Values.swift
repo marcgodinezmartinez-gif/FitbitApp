@@ -109,7 +109,7 @@ public enum FaceValues {
             guard let race = d.race else { return FaceValue(title: "CARRERA", text: missing, tint: .accent, symbol: "flag.checkered") }
             let days = daysUntil(race.date, from: now, calendar: calendar)
             let text = days > 0 ? "\(days)" : (days == 0 ? "Hoy" : "Hecha")
-            return FaceValue(title: race.name.uppercased(), text: text, unit: days > 0 ? (days == 1 ? "día" : "días") : nil,
+            return FaceValue(title: race.name.isEmpty ? "CARRERA" : race.name.uppercased(), text: text, unit: days > 0 ? (days == 1 ? "día" : "días") : nil,
                              detail: race.distanceText, fraction: days > 0 ? max(0, 1 - Double(days) / 112) : 1, tint: .accent,
                              symbol: "flag.checkered")
         case .weather:

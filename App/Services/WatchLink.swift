@@ -46,14 +46,14 @@ final class WatchLink: NSObject, WCSessionDelegate {
 
     // MARK: Envío
 
-    /// Manda tus esferas y los datos de ahora (si el reloj está listo; si no, en cuanto lo esté).
+    /// Manda tus esferas y los datos de ahora (si el reloj está listo; si no, en cuanto lo esté). En el modo demostración, nada: el
+    /// reloj sigue con lo tuyo y no con los datos de ejemplo.
     func push(model: AppModel) {
-        let library = Self.library(db: model.db)
-        let data = Self.faceData(model: model)
-        send(library: library, data: data)
+        guard !model.settings.demoMode else { return }
+        send(library: Self.library(db: model.db), data: Self.faceData(model: model))
     }
 
-    func send(library: FaceLibrary, data: FaceData) {
+    private func send(library: FaceLibrary, data: FaceData) {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default
         guard session.activationState == .activated else {
@@ -92,7 +92,7 @@ final class WatchLink: NSObject, WCSessionDelegate {
         // El plan y la carrera: los de la pestaña Correr si ya se han cargado; si no, los guardados.
         let runs = model.runs
         let plan = runs.plan ?? model.db.flatMap { try? $0.readState(RunsModel.planKey, default: RunsModel.PlanState()) }?.plan
-        let goal = runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race
+        let goal = runs.goal ?? model.db.flatMap { try? $0.readState(RunsModel.goalKey, default: RunsModel.GoalState()) }?.race?.inCurrentZone
         if let plan, let session = plan.mainSession(on: runs.today) {
             var done = false
             if case .done = runs.status(of: session, runs: runs.runDays(model: model)) { done = true }
