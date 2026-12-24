@@ -265,6 +265,11 @@ import Testing
         func runs(_ sessions: [PlannedSession]) -> [RunDay] { sessions.map { RunDay(id: $0.id, date: $0.date, distanceM: $0.workout.estimatedMeters) } }
         #expect(plan.shortfall(today: day, runs: runs(past)) == nil && plan.shortfall(today: today) == nil)
         #expect(try #require(plan.shortfall(today: day, runs: runs(past.dropLast(5)))).longestKm == left / 1000)
+        // La más larga era la justa y el GPS midió un 4 % menos: cuenta como hecha. Un 10 % menos ya no.
+        func measured(_ share: Double) -> [RunDay] {
+            runs(past).map { RunDay(id: $0.id, date: $0.date, distanceM: min($0.distanceM, 26_100) * share) }
+        }
+        #expect(plan.shortfall(today: day, runs: measured(0.96)) == nil && plan.shortfall(today: day, runs: measured(0.9)) != nil)
     }
 
     /// Lo que se aconseja cuando no se llega es lo que de verdad alarga la tirada.

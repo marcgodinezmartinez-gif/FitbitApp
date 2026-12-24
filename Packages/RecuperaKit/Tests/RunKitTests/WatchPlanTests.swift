@@ -205,6 +205,9 @@ import Testing
             PlanEdit(date: first.date, workoutID: first.workout.id, replacement: PlannedSession(date: free, workout: first.workout, adaptedOn: today)),
         ], id: "x"), to: plan)
         #expect(changes(watch, moved, race) == [.plan] && changes(watch, moved, race, on: free, todayOnly: true) == [.plan])
+        // Con solo dos sueltas en el reloj, de los demás días no se sabe: ni avisa ni lo da por mandado.
+        let loose = found([onWatch[1], onWatch[3]], strategy: nil)
+        #expect(loose.days.count == 2 && changes(loose, moved, race).isEmpty && loose.isUnsure(before: plan, after: moved, today: today))
         // Reconocida desde Hoy, sin saber aún tu forma, la estrategia no parece otra al calcularla; desde entonces sí se vigila.
         var early = found(onWatch, strategy: raceDay, vdot: nil)
         #expect(changes(early, plan, race, vdot: 47).isEmpty && !early.learn(vdot: nil) && early.learn(vdot: 47) && !early.learn(vdot: 50))

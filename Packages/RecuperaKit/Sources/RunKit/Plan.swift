@@ -103,14 +103,15 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
 
     /// Si no se va a llegar a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia de la carrera): hasta cuánto se
     /// llega y cuánto conviene. Cuentan las que quedan en el plan y lo que ya has corrido (`runs`) en los 45 días de antes de la carrera: a
-    /// diez días de una media no te faltan los 17 km que acabas de hacer, y sí los que te saltaste. No se mira cuando ya no queda ninguna.
+    /// diez días de una media no te faltan los 17 km que acabas de hacer, y sí los que te saltaste. Lo corrido, con un margen del 5 %: el GPS
+    /// no clava los 10 km. No se mira cuando ya no queda ninguna.
     public func shortfall(today: LocalDate, runs: [RunDay] = []) -> (longestKm: Double, wantedKm: Double)? {
         let left = sessions.filter { $0.date >= today && $0.workout.kind == .long }
         guard let planned = left.map({ $0.workout.estimatedMeters / 1000 }).max() else { return nil }
         let race = PlanAdapter.raceDay(self) ?? today
-        let done = runs.filter { $0.date <= today && race.days(since: $0.date) <= 45 }.map(\.distanceM).max() ?? 0
-        let longest = max(planned, done / 1000)
-        return longest < PlanBuilder.enoughLong(goal) ? (longest, PlanBuilder.wantedLong(goal.standardDistance)) : nil
+        let done = (runs.filter { $0.date <= today && race.days(since: $0.date) <= 45 }.map(\.distanceM).max() ?? 0) / 1000
+        guard max(planned, done * 1.05) < PlanBuilder.enoughLong(goal) else { return nil }
+        return (max(planned, done), PlanBuilder.wantedLong(goal.standardDistance))
     }
 
     /// Si a alguna semana que queda le tocan unas series más largas que su tirada larga. Pasaba en los planes con pocos km hechos con la
@@ -135,7 +136,7 @@ public struct PlanShortfall: Sendable, Hashable {
         case moreDays(Int, longestKm: Double)
         /// Más semanas hasta la carrera.
         case moreWeeks
-        /// Ni más días ni más semanas: antes hacen falta más km.
+        /// Con lo que corres ahora no se llega ni con más días por semana ni con más semanas: antes hacen falta más km.
         case moreKm
     }
 

@@ -54,11 +54,14 @@ public struct WatchPlan: Codable, Sendable, Hashable {
                     ?? StructuredWorkout(id: "watch", kind: .easy, title: item.title, purpose: "", blocks: [])
             })
         }
-        // Los descansos hasta el último entreno del reloj también cuentan: si luego pasa ahí una sesión, no la lleva. Los días con sesión en
-        // el plan y no en el reloj se dejan sin apuntar: puede que solo mandaras una suelta.
+        // Si lleva todas las del plan hasta su último entreno (la de hoy, quizá ya no), los descansos de en medio también se conocen: si luego
+        // pasa ahí una sesión, no la tiene. Si le falta alguna, puede que solo mandaras una suelta, y de los demás días no se sabe nada.
         if let plan, let last = days.map(\.date).max(), last >= today {
-            let known = Set(days.map(\.date)).union(plan.sessions.map(\.date))
-            days += (0...last.days(since: today)).map { today.adding(days: $0) }.filter { !known.contains($0) }.map { Day(date: $0, workouts: []) }
+            let onWatch = Set(days.map(\.date)), planned = Set(plan.sessions.map(\.date)).subtracting([raceDay])
+            if planned.allSatisfy({ $0 <= today || $0 > last || onWatch.contains($0) }) {
+                days += (0...last.days(since: today)).map { today.adding(days: $0) }
+                    .filter { !onWatch.contains($0) && !planned.contains($0) && $0 != raceDay }.map { Day(date: $0, workouts: []) }
+            }
         }
         days.sort { $0.date < $1.date }
         if let strategyDay {
