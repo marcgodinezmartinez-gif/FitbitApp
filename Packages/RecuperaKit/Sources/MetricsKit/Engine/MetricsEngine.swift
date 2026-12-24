@@ -99,14 +99,17 @@ public struct CycleMetrics: Hashable, Codable, Sendable, Identifiable {
     }
 
     /// Falta la noche (o los vitales) y aún es pronto para darla por perdida: sin noche, el día empieza a las 04:00 y se espera hasta la
-    /// una de la tarde; los vitales, 3 h desde que te despiertas.
+    /// una de la tarde; los vitales, 3 h desde que te despiertas o, si el sueño ha llegado más tarde, desde que llegó.
     public func isWaitingForNight(now: Date) -> Bool {
-        guard let missingNight else { return false }
-        return now.timeIntervalSince(cycle.start) < (missingNight == .all ? 9 : 3) * 3600
+        switch missingNight {
+        case nil: return false
+        case .all: return now.timeIntervalSince(cycle.start) < 9 * 3600
+        case .vitals: return now.timeIntervalSince(max(cycle.start, sleepSession?.arrivedAt ?? cycle.start)) < 3 * 3600
+        }
     }
 
-    /// Carga que se puede enseñar: `nil` si no ha llegado nada de hoy (un 0,0 parecería un dato).
-    public var shownStrain: Double? { missingNight == .all && strain.validHours == 0 ? nil : strain.strain }
+    /// Carga que se puede enseñar: `nil` si no ha llegado nada de ese día (un 0,0 parecería un dato).
+    public var shownStrain: Double? { strain.validHours == 0 && activities.isEmpty ? nil : strain.strain }
 
     /// Si su carga dice algo: hay pulso de buena parte del día o, al menos, algún entreno. Un día sin la pulsera no es un día de descanso.
     public var hasLoadData: Bool { strain.confidence >= .medium || !activities.isEmpty }
@@ -174,10 +177,11 @@ public struct MetricsOutput: Sendable {
     public func cycle(on date: LocalDate) -> CycleMetrics? { cycles.last { $0.date == date } }
 
     /// Hora de acostarte esta noche con el objetivo que has elegido en el planificador. Mientras se espera la noche de hoy no hay:
-    /// saldría sin contar con lo que has dormido.
-    public func bedtimePlan(profile: UserProfile, goal: SleepCalculator.PlannerGoal, now: Date,
+    /// saldría sin contar con lo que has dormido. `evenIfWaiting`: con lo que se sabe hasta ahora, para dejar puesto el aviso.
+    public func bedtimePlan(profile: UserProfile, goal: SleepCalculator.PlannerGoal, now: Date, evenIfWaiting: Bool = false,
                             params: AlgorithmParams = .default) -> BedtimePlan? {
-        guard let need = tonightNeed, let current, !(current.missingNight == .all && current.isWaitingForNight(now: now)) else { return nil }
+        guard let need = tonightNeed, let current else { return nil }
+        guard evenIfWaiting || current.missingNight != .all || !current.isWaitingForNight(now: now) else { return nil }
         let minutes = SleepCalculator.bedtime(wakeMinutes: profile.usualWakeMinutes, needMin: need.totalMin, goal: goal,
                                               usualEfficiency: usualEfficiency, usualLatency: usualLatency, params: params)
         return BedtimePlan(minutes: minutes, goal: goal, sleepMin: need.totalMin * goal.factor(params), need: need)

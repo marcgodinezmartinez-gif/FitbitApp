@@ -63,6 +63,12 @@ import Testing
         let payload = WatchPayload(library: lib, data: data, sentAt: Date(timeIntervalSince1970: 1_790_000_100))
         let back = try #require(WatchPayload.decode(try payload.encoded()))
         #expect(back.library == lib && back.version == WatchPayload.currentVersion)
+        // Lo mismo, preparado un minuto después: no hay nada nuevo que enseñar ni por lo que despertar al reloj.
+        var later = data
+        later.updatedAt = (data.updatedAt ?? .distantPast).addingTimeInterval(60)
+        #expect(WatchPayload(library: lib, data: later, sentAt: Date(timeIntervalSince1970: 1_790_000_160)).content == payload.content)
+        later.recovery = (data.recovery ?? 0) + 1
+        #expect(WatchPayload(library: lib, data: later, sentAt: payload.sentAt).content != payload.content)
         #expect(back.data.recovery == 72 && back.data.plan == data.plan && back.data.day == data.day && back.data.race == data.race)
         #expect(back.data.heartRate == nil && back.data.steps == nil && back.data.weather == nil)
         // En el reloj, lo medido allí va encima de lo del iPhone.

@@ -70,7 +70,8 @@ struct DayAnalysisView: View {
     private func run() async {
         guard let output = model.output, let cycle = output.cycle(on: date) else { return }
         let facts = DayAnalyzer.facts(for: cycle, output: output, bedtime: model.bedtimePlan, now: Date(),
-                                      journalLabels: JournalCatalog.labels, journal: model.journal(on: date).answers)
+                                      utcOffsetSeconds: TimeZone.current.secondsFromGMT(), journalLabels: JournalCatalog.labels,
+                                      journal: model.journal(on: date).answers)
         isPast = facts.isPast
         analysis = DayAnalyzer.analyze(facts)
         guard model.settings.coachEnabled, model.settings.coachMode == .personal, let coach = model.coach,

@@ -418,7 +418,7 @@ public actor CoachEngine {
         guard let cycle = snapshot.output.cycle(on: date) else { throw CoachError.noData }
         let answers = snapshot.journal.filter { $0.date == date }
         let facts = DayAnalyzer.facts(for: cycle, output: snapshot.output, bedtime: snapshot.bedtime, params: snapshot.params, now: snapshot.now,
-                                      journalLabels: JournalCatalog.labels, journal: answers)
+                                      utcOffsetSeconds: snapshot.utcOffsetSeconds, journalLabels: JournalCatalog.labels, journal: answers)
         let deterministic = DayAnalyzer.analyze(facts, params: snapshot.params)
 
         func fallback(_ note: String?, threadID: String? = nil) throws -> DayAnalysisOutcome {

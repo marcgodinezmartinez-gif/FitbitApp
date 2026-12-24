@@ -45,9 +45,9 @@ Dos fuentes: **`fitbit`** (Fitbit Air vía Google Health API, llevada 24/7, tamb
 
 Un ciclo va del **fin del sueño principal** de una noche al fin del sueño principal de la siguiente (doc. 08 §4). El ciclo «abierto» es el actual. Siestas y actividades pertenecen al ciclo en el que empiezan.
 
-- **Por la mañana, antes de que llegue la noche**: el último ciclo se cierra a las **04:00** hora local (las primeras pasadas 12 h desde que te despertaste, en el huso en el que estás) y empieza el de hoy, de reserva (`is_fallback = true`) y sin cifras. Así, lo de ayer nunca pasa por lo de hoy. Cuando llega la noche, todo se rehace con ella: ayer dura hasta que te has despertado y el de reserva desaparece.
+- **Por la mañana, antes de que llegue la noche**: el último ciclo se cierra a las **04:00** del día siguiente, te despertaras a la hora que te despertaras y en el huso en el que estás, y empieza el de hoy, de reserva (`is_fallback = true`) y sin cifras. Así, lo de ayer nunca pasa por lo de hoy, y es la misma hora a la que caducan las cifras de los *widgets* y las esferas. Cuando llega la noche, todo se rehace con ella: ayer dura hasta que te has despertado y el de reserva desaparece.
 - **Falta una noche entera** (más de 30 h entre dos sueños principales): ciclos de reserva 04:00–04:00 para los días de en medio. El último dura hasta que te despiertas, para que esas horas no cuenten como un día más en la carga media.
-- **Se espera la noche** hasta la una de la tarde (9 h desde las 04:00); si ha llegado el sueño pero no la VFC, 3 h desde que te despiertas. Después, el día sigue sin recuperación.
+- **Se espera la noche** hasta la una de la tarde (9 h desde las 04:00); si ha llegado el sueño pero no la VFC, 3 h desde que te despiertas o, si llegó más tarde, desde que llegó. Después, el día sigue sin recuperación, pero si al final llega se calcula igual. Un día del que no hay ni pulso ni entrenos no tiene carga: se enseña «—», no 0,0, y no baja las medias.
 
 ## 2. Líneas base (ALG-BAS-01)
 
@@ -431,7 +431,7 @@ Por todo ello, cada puntuación muestra su **confianza** (RNF-CAL-01), todo es r
 | Impacto de hábitos | ≥ 5 días «sí» y ≥ 5 «no» | ≥ 20 y ≥ 20 |
 | Edad fisiológica | 21 días válidos en 31 | 90 días |
 
-Con la importación inicial de 90 días de historial (RF-SYN-01), si ya llevabas la pulsera casi todo está calibrado desde el primer día.
+Con la importación inicial de 180 días de historial (RF-SYN-01), si ya llevabas la pulsera casi todo está calibrado desde el primer día.
 
 ## 12. Parámetros iniciales (`algorithm_version = 0.1.0`)
 

@@ -426,12 +426,14 @@ struct DayContent: View {
 struct MissingNightCard: View {
     @Environment(AppModel.self) private var model
     let cycle: CycleMetrics
+    @State private var openedGoogleHealthAt: Date?
 
     var body: some View {
         switch model.connection.googleStatus {
         case .active:
-            if let note = MissingNightNote.make(for: cycle, lastUpload: model.connection.deviceLastSyncAt, searching: model.isLookingForNight,
-                                                now: AppModel.now, utcOffsetSeconds: TimeZone.current.secondsFromGMT()) {
+            if let note = MissingNightNote.make(for: cycle, lastUpload: model.connection.deviceLastSyncAt,
+                                                searching: model.isLookingForNight && isExpected, now: AppModel.now,
+                                                utcOffsetSeconds: TimeZone.current.secondsFromGMT()) {
                 Card {
                     Label {
                         Text(note.title)
@@ -443,6 +445,7 @@ struct MissingNightCard: View {
                     HStack(spacing: 10) {
                         if note.offersGoogleHealth {
                             Button("Abrir Google Health") {
+                                openedGoogleHealthAt = Date()
                                 if let url = URL(string: "https://www.fitbit.com/in-app/today") { UIApplication.shared.open(url) }
                             }
                             .buttonStyle(.primary)
@@ -452,7 +455,7 @@ struct MissingNightCard: View {
                     }
                     .padding(.top, 4)
                 }
-                .task { await lookAgain() }
+                .task(id: openedGoogleHealthAt) { await lookAgain() }
             }
         case .needsReauth, .revoked:
             StateCard(symbol: "link", title: "Vuelve a conectar Google Health",
@@ -470,11 +473,16 @@ struct MissingNightCard: View {
         .buttonStyle(.glassProminent)
     }
 
+    /// Aún es pronto para darla por perdida, o acabas de abrir Google Health para que llegue.
+    private var isExpected: Bool {
+        model.isWaitingForNight || openedGoogleHealthAt.map { Date().timeIntervalSince($0) < 30 * 60 } == true
+    }
+
     /// La pulsera envía la noche al abrir Google Health, y Google tarda unos minutos en calcular el sueño.
     private func lookAgain() async {
         for seconds in [45, 60, 60, 120, 180, 300, 300, 600] {
             try? await Task.sleep(for: .seconds(seconds))
-            guard !Task.isCancelled, model.isWaitingForNight else { return }
+            guard !Task.isCancelled, isExpected, model.output?.current?.missingNight != nil else { return }
             await model.sync(.open, quietly: true)
         }
     }

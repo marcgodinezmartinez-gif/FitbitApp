@@ -91,8 +91,8 @@ public enum DayMetric: String, CaseIterable, Codable, Sendable, Identifiable {
         case .rhr: return c.vitals?.restingHR
         case .sleep: return c.sleep.map { $0.asleepMin / 60 }
         case .sleepPerformance: return c.sleep?.performance
-        case .strain: return c.strain.strain
-        case .zoneMinutes: return Double(c.strain.zoneMinutes.dropFirst().reduce(0, +))
+        case .strain: return c.shownStrain
+        case .zoneMinutes: return c.shownStrain == nil ? nil : Double(c.strain.zoneMinutes.dropFirst().reduce(0, +))
         case .steps: return c.totals.map { Double($0.steps) }
         case .stress: return c.stress.average
         case .respiratory: return c.vitals?.respiratoryRate

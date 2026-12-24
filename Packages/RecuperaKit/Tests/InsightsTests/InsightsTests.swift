@@ -28,7 +28,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let input = SyntheticData.generate(days: 45, endingAt: now)
         let out = MetricsEngine.run(input)
         for cycle in out.cycles.suffix(10) {
-            let facts = DayAnalyzer.facts(for: cycle, output: out, bedtime: plan(input, out), now: now,
+            let facts = DayAnalyzer.facts(for: cycle, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200,
                                           journalLabels: JournalCatalog.labels, journal: input.journal)
             let a = DayAnalyzer.analyze(facts)
             #expect(a.validated())
@@ -46,7 +46,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let input = SyntheticData.generate(days: 45, endingAt: now)
         let out = MetricsEngine.run(input)
         let runDay = out.cycles.last { c in c.activities.contains { $0.activity.kind.isRun && !c.isOpen } }!
-        let a = DayAnalyzer.analyze(DayAnalyzer.facts(for: runDay, output: out, bedtime: plan(input, out), now: now))
+        let a = DayAnalyzer.analyze(DayAnalyzer.facts(for: runDay, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200))
         #expect(a.actividades.contains { $0.fuentes.contains("apple_watch") && $0.distanciaKm != nil && $0.ritmoMinKm != nil })
         #expect(a.datosUsados.contains { $0.fuente == "apple_watch" })
     }
@@ -60,7 +60,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         out.usualEfficiency = 90
         out.usualLatency = 15
         func facts(_ goal: SleepCalculator.PlannerGoal, at time: Date) -> DayFacts {
-            DayAnalyzer.facts(for: cur, output: out, bedtime: plan(input, out, goal: goal, at: time), now: time)
+            DayAnalyzer.facts(for: cur, output: out, bedtime: plan(input, out, goal: goal, at: time), now: time, utcOffsetSeconds: 7200)
         }
         let evening = utc("2026-09-29T17:00")   // 19:00 en Madrid
         // 530 min de necesidad al 90 % de eficiencia y 15 min de latencia, para despertarse a las 7:00.
@@ -72,6 +72,9 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         // Pasada la hora, se dice en los dos sitios.
         #expect(facts(.peak, at: now).tonight.hasPrefix("Lo ideal era acostarte a las 20:55: acuéstate en cuanto puedas."))
         #expect(DayAnalyzer.tonightRecommendation(nil, nowMinutes: 0) == "Intenta acostarte a tu hora habitual.")
+        // Has volado a Nueva York: allí son las 17:00 y aún no ha pasado, aunque en Madrid sean las 23:00.
+        let there = DayAnalyzer.facts(for: cur, output: out, bedtime: plan(input, out, at: now), now: now, utcOffsetSeconds: -4 * 3600)
+        #expect(there.tonight.hasPrefix("Acuéstate a las 20:55") && there.dataUntilLocal == "17:00")
     }
 
     /// En un día pasado no se recomienda nada para «esta noche»: se cuenta lo que vino después.
@@ -79,12 +82,33 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let input = SyntheticData.generate(days: 45, endingAt: now)
         let out = MetricsEngine.run(input)
         let past = out.cycles[out.cycles.count - 4], next = out.cycles[out.cycles.count - 3]
-        let f = DayAnalyzer.facts(for: past, output: out, bedtime: plan(input, out), now: now)
+        let f = DayAnalyzer.facts(for: past, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200)
         let sleep = try #require(next.sleep), score = try #require(next.recovery.score)
         #expect(f.isPast && f.tonight.hasPrefix("Dormiste \(Format.duration(minutes: sleep.asleepMin)) de las "))
         #expect(f.tomorrow.hasPrefix("Tu recuperación fue del \(score) % ("))
-        #expect(!TodayRecommendation.text(for: past, bedtime: plan(input, out)).contains("Acuéstate"))
-        let today = DayAnalyzer.facts(for: out.current!, output: out, bedtime: plan(input, out), now: now)
+        // Y el consejo del día se cuenta en pasado: ni «hoy», ni «buen día para apretar», ni la hora de acostarse.
+        var day = past
+        func text() -> String { TodayRecommendation.text(for: day, bedtime: plan(input, out), nowMinutes: 480) }
+        day.recovery.score = 88
+        day.recovery.zone = .high
+        day.strain.strain = 10.4
+        day.target = TargetBand(low: 10, high: 14, center: 12)
+        #expect(text() == "Recuperación alta. Tu carga fue de 10,4, dentro de tu objetivo (10,0–14,0).")
+        day.recovery.zone = .low
+        day.target = TargetBand(low: 4, high: 8, center: 6)
+        #expect(text() == "Recuperación baja. Tu carga fue de 10,4, por encima de tu objetivo (4,0–8,0).")
+        day.recovery = .insufficient("No se detectó sueño principal", nights: 20)
+        day.target = nil
+        day.sleepSession = nil
+        #expect(text() == "Ese día no hubo recuperación: no llegó la noche. Tu carga fue de 10,4.")
+        day.strain = .empty
+        day.activities = []
+        #expect(text() == "Ese día no hubo recuperación: no llegó la noche.")
+        // Sin pulso no se inventa una carga cero.
+        let blank = DayAnalyzer.facts(for: day, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200)
+        #expect(blank.facts.first { $0.block == .strain }?.text == "No hay pulso de ese día, así que no se sabe su carga.")
+        #expect(DayMetric.strain.value(day) == nil && DayMetric.zoneMinutes.value(day) == nil && DayMetric.strain.value(past) == past.strain.strain)
+        let today = DayAnalyzer.facts(for: out.current!, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200)
         #expect(!today.isPast && today.tomorrow.contains("añana"))
     }
 
@@ -155,7 +179,8 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
     @Test func sleepWithoutVitals() throws {
         let cur = try #require(output(vitalsOnly: true).1.current)
         #expect(note(cur, last: nil)?.title == "Falta lo último de tu noche" && note(cur, last: nil)?.offersGoogleHealth == false)
-        #expect(note(cur, last: nil, at: now.addingTimeInterval(4 * 3600))?.title == "Sin recuperación hoy")
+        let late = note(cur, last: nil, at: now.addingTimeInterval(4 * 3600))
+        #expect(late?.title == "Sin recuperación hoy" && late?.message.contains("no la VFC de la noche") == true)
         // Con todo, o en un día pasado, no hay nada que decir.
         let whole = MetricsEngine.run(SyntheticData.generate(days: 30, endingAt: now))
         #expect(note(whole.current!, last: nil) == nil)
@@ -173,6 +198,40 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let (partialInput, partial) = output(vitalsOnly: true)
         #expect(TodayRecommendation.text(for: partial.current!, bedtime: plan(partialInput, partial), nowMinutes: 490)
             .hasPrefix("Tu sueño ya está; faltan la VFC"))
+        // Pasado el plazo, el consejo dice lo mismo que la tarjeta de encima.
+        #expect(TodayRecommendation.text(for: partial.current!, bedtime: plan(partialInput, partial), nowMinutes: 14 * 60)
+            .hasPrefix("Hoy no hay recuperación: no ha llegado la VFC de la noche."))
+    }
+
+    /// El informe de la semana pasada se redacta una vez: el lunes se espera a que la pulsera envíe lo que faltaba del domingo.
+    @Test func lastWeekIsCompleteWhenSundayArrives() throws {
+        func out(_ iso: String, night: Bool) -> MetricsOutput {
+            let now = ISO8601DateFormatter().date(from: iso)!
+            var input = SyntheticData.generate(days: 20, endingAt: now)
+            if !night { input.sleepSessions.removeAll { $0.end > now.addingTimeInterval(-9 * 3600) } }
+            return MetricsEngine.run(input)
+        }
+        func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
+        let monday = out("2026-09-28T05:45:00Z", night: false)   // las 07:45
+        #expect(monday.current?.date.isoWeekday == 1 && monday.current?.missingNight == .all)
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: date("2026-09-27T20:00:00Z")))
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: nil))
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: date("2026-09-28T05:40:00Z")))
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: out("2026-09-28T05:45:00Z", night: true), lastUpload: nil))
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: out("2026-09-29T05:45:00Z", night: false), lastUpload: nil))
+    }
+
+    /// La media de la semana es de los días con datos: uno sin la pulsera no baja la carga.
+    @Test func weeklyAverageSkipsDaysWithoutData() throws {
+        let end = ISO8601DateFormatter().date(from: "2026-09-29T19:00:00Z")!
+        var out = MetricsEngine.run(SyntheticData.generate(days: 20, endingAt: end))
+        let week = LocalDate(year: 2026, month: 9, day: 21)
+        let index = try #require(out.cycles.firstIndex { $0.date == week.adding(days: 2) })
+        out.cycles[index].strain = .empty
+        out.cycles[index].activities = []
+        let shown = out.cycles.filter { $0.date >= week && $0.date < week.adding(days: 7) && $0.date != week.adding(days: 2) }.map(\.strain.strain)
+        let mean = try #require(WeeklyReportBuilder.build(output: out, weekStart: week).avgStrain)
+        #expect(shown.count == 6 && abs(mean - shown.reduce(0, +) / 6) < 0.001)
     }
 
     @Test func datesOfOldFigures() {

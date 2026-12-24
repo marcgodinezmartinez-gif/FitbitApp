@@ -139,13 +139,15 @@ extension AppDatabase {
         }
     }
 
-    public func upsertSleepSessions(_ sessions: [SleepSession]) throws {
+    /// `now`: se anota como la hora a la que llegaron las que no estaban.
+    public func upsertSleepSessions(_ sessions: [SleepSession], now: Date = Date()) throws {
         try writer.write { db in
             for s in sessions {
                 try db.execute(sql: """
-                    INSERT INTO sleep_session(id, source, start_ts, end_ts, json) VALUES (?,?,?,?,?)
+                    INSERT INTO sleep_session(id, source, start_ts, end_ts, json, arrived_ts) VALUES (?,?,?,?,?,?)
                     ON CONFLICT(id) DO UPDATE SET start_ts = excluded.start_ts, end_ts = excluded.end_ts, json = excluded.json
-                    """, arguments: [s.id, s.source.rawValue, s.start.timeIntervalSince1970, s.end.timeIntervalSince1970, try Self.json(s)])
+                    """, arguments: [s.id, s.source.rawValue, s.start.timeIntervalSince1970, s.end.timeIntervalSince1970, try Self.json(s),
+                                     now.timeIntervalSince1970])
             }
         }
     }
@@ -326,6 +328,17 @@ extension AppDatabase {
         }
     }
 
+    /// El pulso de un día con la fuente que toca en cada minuto, como lo calcula el motor.
+    public func fusedHeartRate(of cycle: CycleMetrics, now: Date, params: AlgorithmParams = .default) throws -> [FusedHRMinute] {
+        var p = params
+        p.fusion.hrWorkoutPriority = try settings().hrWorkoutPriority
+        let range = cycle.cycle.range(now: now)
+        let minutes = try hrMinutes(from: range.start, to: range.end)
+        let watch = cycle.activities.flatMap(\.activity.members).filter { $0.source == .appleHealth }.map(\.range)
+        return Fusion.fuseHeartRate(fitbit: minutes.filter { $0.source == .googleHealth }, watch: minutes.filter { $0.source == .appleHealth },
+                                    watchWorkouts: watch, params: p)
+    }
+
     static func hrMinute(_ r: Row) -> HRMinute {
         HRMinute(minute: r["minute"], bpmAvg: r["bpm_avg"], bpmMin: r["bpm_min"], bpmMax: r["bpm_max"], samples: r["samples"],
                  source: DataSourceKind(rawValue: r["source"]) ?? .googleHealth)
@@ -377,9 +390,12 @@ extension AppDatabase {
         var p = params
         p.fusion.hrWorkoutPriority = settings.hrWorkoutPriority
         return try writer.read { db in
-            let sleeps = try String.fetchAll(db, sql: "SELECT json FROM sleep_session WHERE end_ts >= ? AND start_ts < ? ORDER BY end_ts",
-                                             arguments: [sinceTS, untilTS])
-                .compactMap { try? Self.decode(SleepSession.self, $0) }
+            let sleeps = try Row.fetchAll(db, sql: "SELECT json, arrived_ts FROM sleep_session WHERE end_ts >= ? AND start_ts < ? ORDER BY end_ts",
+                                          arguments: [sinceTS, untilTS]).compactMap { r -> SleepSession? in
+                guard var s = try? Self.decode(SleepSession.self, r["json"]) else { return nil }
+                s.arrivedAt = (r["arrived_ts"] as Double?).map(Date.init(timeIntervalSince1970:))
+                return s
+            }
             let vitals = try String.fetchAll(db, sql: "SELECT json FROM vitals WHERE date >= ? AND date <= ?", arguments: [sinceDate, untilDate])
                 .compactMap { try? Self.decode(NightlyVitals.self, $0) }
             let minuteRange: StatementArguments = [Int(sinceTS), Int(min(untilTS, Double(Int.max / 2)))]

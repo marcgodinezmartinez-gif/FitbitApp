@@ -114,6 +114,10 @@ public final class AppDatabase: Sendable {
         m.registerMigration("v5") { db in
             try db.execute(sql: "CREATE TABLE day_extras (date TEXT PRIMARY KEY, json TEXT NOT NULL);")
         }
+        // v6 · Cuándo llegó cada noche al iPhone: de ahí se cuenta lo que se esperan sus vitales.
+        m.registerMigration("v6") { db in
+            try db.execute(sql: "ALTER TABLE sleep_session ADD COLUMN arrived_ts REAL;")
+        }
         return m
     }
 

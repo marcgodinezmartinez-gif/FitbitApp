@@ -44,13 +44,15 @@ struct RecoveryDetailView: View {
                         }
                     }
                     if let t = cycle.target {
-                        InsightCard(text: "Carga objetivo de hoy: \(Format.decimal(t.low))–\(Format.decimal(t.high)).", symbol: "target",
-                                    tint: Palette.strain)
+                        InsightCard(text: "Carga objetivo de \(cycle.isOpen ? "hoy" : "ese día"): \(Format.decimal(t.low))–\(Format.decimal(t.high)).",
+                                    symbol: "target", tint: Palette.strain)
                     }
-                    Card {
-                        SectionHeader(title: "Qué la explica", trailing: "frente a tu referencia")
-                        ForEach(r.components) { c in
-                            ComponentBar(component: c)
+                    if !r.components.isEmpty {
+                        Card {
+                            SectionHeader(title: "Qué la explica", trailing: "frente a tu referencia")
+                            ForEach(r.components) { c in
+                                ComponentBar(component: c)
+                            }
                         }
                     }
                     Card {
@@ -59,7 +61,7 @@ struct RecoveryDetailView: View {
                                    color: Palette.recovery(r.zone), yDomain: 0...100, unit: "%")
                             .frame(height: 180)
                     }
-                    Text("La recuperación compara tu VFC, tu FC en reposo, tu sueño y otros vitales de esta noche con tu referencia de las últimas 30–60 noches. No es una medida médica.")
+                    Text("La recuperación compara tu VFC, tu FC en reposo, tu sueño y otros vitales de la noche con tu referencia de las últimas 30–60 noches. No es una medida médica.")
                         .font(.footnote).foregroundStyle(Palette.textSecondary)
                 }
                 .padding(16)
@@ -293,23 +295,33 @@ struct SleepPlannerCard: View {
 struct StrainDetailView: View {
     let date: LocalDate
     @Environment(AppModel.self) private var model
+    /// `nil` hasta que se lee.
+    @State private var heartRate: [HeartRateChart.Sample]?
 
     var body: some View {
         ScrollView {
             if let output = model.output, let cycle = output.cycle(on: date) {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 20) {
-                        RingDial(progress: cycle.strain.strain / 21, color: Palette.strain, lineWidth: 14,
+                        RingDial(progress: (cycle.shownStrain ?? 0) / 21, color: Palette.strain, lineWidth: 14,
                                  target: cycle.target.map { ($0.low / 21)...($0.high / 21) }) {
-                            Text(Format.decimal(cycle.strain.strain)).font(.metric(26)).monospacedDigit()
+                            Text(cycle.shownStrain.map { Format.decimal($0) } ?? "—").font(.metric(26)).monospacedDigit()
                         }
                         .frame(width: 120, height: 120)
                         VStack(alignment: .leading, spacing: 6) {
                             if let t = cycle.target {
                                 Text("Objetivo \(Format.decimal(t.low))–\(Format.decimal(t.high))").font(.headline)
-                                Text(targetText(t.status(of: cycle.strain.strain))).font(.subheadline).foregroundStyle(Palette.textSecondary)
                             }
-                            ConfidenceBadge(confidence: cycle.strain.confidence)
+                            if let strain = cycle.shownStrain {
+                                if let t = cycle.target {
+                                    Text(targetText(t.status(of: strain), isOpen: cycle.isOpen)).font(.subheadline)
+                                        .foregroundStyle(Palette.textSecondary)
+                                }
+                                ConfidenceBadge(confidence: cycle.strain.confidence)
+                            } else {
+                                Text(cycle.isOpen ? "Aún no ha llegado tu pulso de hoy." : "No hay pulso de este día.").font(.subheadline)
+                                    .foregroundStyle(Palette.textSecondary)
+                            }
                         }
                     }
                     Card {
@@ -318,7 +330,12 @@ struct StrainDetailView: View {
                     }
                     Card {
                         SectionHeader(title: "Frecuencia cardiaca del día")
-                        HeartRateChart(samples: dayHR(output, cycle), zones: cycle.zones)
+                        if heartRate?.isEmpty == true {
+                            Text(cycle.isOpen ? "Aún no ha llegado nada de hoy." : "La pulsera no envió nada de este día.").font(.footnote)
+                                .foregroundStyle(Palette.textSecondary)
+                        } else {
+                            HeartRateChart(samples: heartRate ?? [], zones: cycle.zones)
+                        }
                     }
                     if !cycle.activities.isEmpty { ActivitiesCard(activities: cycle.activities) }
                     Card {
@@ -330,11 +347,12 @@ struct StrainDetailView: View {
                     }
                     Card {
                         SectionHeader(title: "Últimos 30 días")
-                        TrendChart(points: series(model, until: date, days: 30) { $0.strain.strain }, color: Palette.strain, yDomain: 0...21)
+                        TrendChart(points: series(model, until: date, days: 30) { $0.shownStrain }, color: Palette.strain, yDomain: 0...21)
                             .frame(height: 180)
                     }
                 }
                 .padding(16)
+                .task(id: model.dataVersion) { heartRate = dayHR(cycle) }
             } else {
                 ContentUnavailableView("Sin datos de este día", systemImage: "figure.run")
             }
@@ -343,10 +361,8 @@ struct StrainDetailView: View {
         .navigationTitle("Carga")
     }
 
-    private func dayHR(_ output: MetricsOutput, _ cycle: CycleMetrics) -> [HeartRateChart.Sample] {
-        let range = cycle.cycle.range(now: Date())
-        let lo = range.start.minuteEpoch, hi = range.end.minuteEpoch
-        let minutes = output.fusedHR.filter { $0.minute >= lo && $0.minute < hi }
+    private func dayHR(_ cycle: CycleMetrics) -> [HeartRateChart.Sample] {
+        let minutes = model.heartRate(of: cycle)
         // Se reduce a una muestra cada 5 minutos para que el gráfico vaya fluido.
         return stride(from: 0, to: minutes.count, by: 5).map { i in
             let m = minutes[i]
@@ -362,11 +378,11 @@ struct StrainDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func targetText(_ s: TargetBand.Status) -> String {
+    private func targetText(_ s: TargetBand.Status, isOpen: Bool) -> String {
         switch s {
-        case .below: return "Aún por debajo del objetivo."
+        case .below: return isOpen ? "Aún por debajo del objetivo." : "Por debajo del objetivo."
         case .within: return "Dentro del objetivo."
-        case .above: return "Por encima del objetivo: cuida el descanso."
+        case .above: return isOpen ? "Por encima del objetivo: cuida el descanso." : "Por encima del objetivo."
         }
     }
 }

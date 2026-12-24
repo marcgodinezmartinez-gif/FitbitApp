@@ -112,6 +112,12 @@ import Testing
         #expect(cycles.count == out.cycles.count)
         #expect(cycles.last == out.cycles.last)
         #expect(try db.engineSummary()?.algorithmVersion == "0.1.0")
+        // El pulso de un día, leído de la base de datos: el mismo que el del motor.
+        for c in out.cycles.suffix(4) {
+            let r = c.cycle.range(now: now)
+            let expected = out.fusedHR.filter { $0.minute >= Int(r.start.timeIntervalSince1970) && $0.minute < Int(r.end.timeIntervalSince1970) }
+            #expect(try db.fusedHeartRate(of: c, now: now) == expected && !expected.isEmpty)
+        }
         #expect(try db.activities().count == out.cycles.flatMap(\.activities).count)
         // Al abrir la app se enseña esto mientras se recalcula: tiene que ser lo mismo, salvo la FC minuto a minuto.
         let last = try #require(try db.lastOutput())
@@ -119,6 +125,20 @@ import Testing
         #expect(last.acuteLoad == out.acuteLoad && last.habitImpacts == out.habitImpacts && last.usualLatency == out.usualLatency)
         #expect(last.fusedActivities == out.cycles.flatMap(\.activities).map(\.activity) && last.fusedHR.isEmpty)
         #expect(try AppDatabase.inMemory().lastOutput() == nil)
+    }
+
+    /// Cuándo llegó cada noche: la primera vez que se guarda, aunque luego se vuelva a leer.
+    @Test func aNightKeepsWhenItArrived() throws {
+        let db = try AppDatabase.inMemory()
+        var night = SleepSession(id: "n", start: now.addingTimeInterval(-9 * 3600), end: now.addingTimeInterval(-3600), utcOffsetSeconds: 0)
+        try db.upsertSleepSessions([night], now: now)
+        night.end = now.addingTimeInterval(-1800)
+        try db.upsertSleepSessions([night], now: now.addingTimeInterval(7200))
+        let read = try #require(try db.metricsInput(now: now, utcOffsetSeconds: 0).sleepSessions.first)
+        #expect(read.arrivedAt == now && read.end == night.end)
+        // Las que ya estaban antes de apuntarlo no lo llevan.
+        try db.writer.write { try $0.execute(sql: "UPDATE sleep_session SET arrived_ts = NULL") }
+        #expect(try db.metricsInput(now: now, utcOffsetSeconds: 0).sleepSessions.first?.arrivedAt == nil)
     }
 
     @Test func annotationsSurviveResync() throws {

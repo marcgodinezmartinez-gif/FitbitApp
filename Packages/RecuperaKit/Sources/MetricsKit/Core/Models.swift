@@ -86,10 +86,13 @@ public struct SleepSession: Hashable, Codable, Sendable, Identifiable {
     public var minutesAsleepFromSource: Int?
     public var minutesAwakeFromSource: Int?
     public var latencyFromSource: Int?
+    /// Cuándo llegó al iPhone; lo pone la base de datos la primera vez que la guarda.
+    public var arrivedAt: Date?
 
     public init(id: String, source: DataSourceKind = .googleHealth, start: Date, end: Date, utcOffsetSeconds: Int,
                 isMainFromSource: Bool? = nil, isNapFromSource: Bool? = nil, stages: [SleepStageSegment] = [],
-                minutesAsleepFromSource: Int? = nil, minutesAwakeFromSource: Int? = nil, latencyFromSource: Int? = nil) {
+                minutesAsleepFromSource: Int? = nil, minutesAwakeFromSource: Int? = nil, latencyFromSource: Int? = nil,
+                arrivedAt: Date? = nil) {
         self.id = id
         self.source = source
         self.start = start
@@ -101,6 +104,7 @@ public struct SleepSession: Hashable, Codable, Sendable, Identifiable {
         self.minutesAsleepFromSource = minutesAsleepFromSource
         self.minutesAwakeFromSource = minutesAwakeFromSource
         self.latencyFromSource = latencyFromSource
+        self.arrivedAt = arrivedAt
     }
 
     public var range: TimeRange { TimeRange(start: start, end: end) }

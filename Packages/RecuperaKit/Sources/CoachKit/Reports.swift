@@ -200,7 +200,7 @@ public enum ReportFacts {
         }
         if let prev {
             members.append(("ayer", .compact([
-                ("carga", .rounded(prev.strain.strain)),
+                ("carga", .rounded(prev.shownStrain)),
                 ("actividades", .array(prev.activities.map { a in
                     var text = a.activity.name
                     if let d = a.activity.distanceM, d > 0 { text += " de \(Format.km(d))" }

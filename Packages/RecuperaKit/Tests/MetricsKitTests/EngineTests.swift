@@ -154,12 +154,15 @@ import Testing
         #expect(cycles([night(26), night(28, wake: "17:00")], at: "2026-09-28T16:00").map(\.date.day) == [26, 27, 28, 28])
     }
 
-    /// Te levantas a las 16:30: a las 04:00 han pasado menos de 12 h y el día sigue abierto hasta las del día siguiente.
+    /// Te levantas a las 16:30: ese día también se cierra a las 04:00, cuando caducan las cifras de los *widgets* y las esferas.
     @Test func lateWakeUp() {
         let late = night(29, wake: "16:30")
-        #expect(cycles([late], at: "2026-09-30T02:30").count == 1)
-        #expect(cycles([late], at: "2026-10-01T01:59").count == 1)
-        #expect(cycles([late], at: "2026-10-01T02:00").count == 2)
+        #expect(cycles([late], at: "2026-09-30T01:59").count == 1)
+        let next = cycles([late], at: "2026-09-30T02:00")
+        #expect(next.map(\.date.day) == [29, 30] && next[0].end == utc("2026-09-30T02:00") && next[1].isFallback)
+        // Con la noche siguiente, sin días de más ni de menos: duermes de 23:00 a 07:00, o te acuestas otra vez de día.
+        #expect(cycles([late, night(30)], at: "2026-09-30T06:00").map(\.date.day) == [29, 30])
+        #expect(cycles([late, night(30, wake: "17:00")], at: "2026-09-30T16:00").map(\.date.day) == [29, 30])
     }
 
     /// Has volado a Nueva York: el día se cierra a las 04:00 de allí.
@@ -168,6 +171,15 @@ import Testing
         #expect(cycles([night(29)], at: "2026-09-30T07:59", offset: ny).count == 1)
         let after = cycles([night(29)], at: "2026-09-30T08:00", offset: ny)
         #expect(after.count == 2 && after[1].date == LocalDate(year: 2026, month: 9, day: 30) && after[1].utcOffsetSeconds == ny)
+        // De vuelta: te levantas allí a las 10:15 (16:15 en Madrid) y vuelas de noche. A la mañana siguiente, Hoy ya no es aquel día.
+        let home = cycles([night(29, wake: "10:15", offset: ny)], at: "2026-09-30T06:30")
+        #expect(home.map(\.date.day) == [29, 30] && home[1].start == utc("2026-09-30T02:00"))
+        // De Tokio a Honolulu repites fecha: el día no dura los casi dos que tarda en llegar el siguiente.
+        let pacific = Cycle(id: "c", start: utc("2026-09-28T22:00"), end: nil, sleepSessionID: "n", isFallback: false, utcOffsetSeconds: 9 * 3600)
+        #expect(pacific.date.day == 29 && CycleBuilder.closing(pacific, offset: -10 * 3600) == utc("2026-09-29T14:00"))
+        // Y de Madrid a Tokio, despertándote de noche, el cierre nunca queda antes de empezar.
+        let late = Cycle(id: "c", start: utc("2026-09-28T21:30"), end: nil, sleepSessionID: "n", isFallback: false, utcOffsetSeconds: 7200)
+        #expect(CycleBuilder.closing(late, offset: 9 * 3600) > late.start)
     }
 
     /// El motor de principio a fin: sin la noche de hoy, hoy no tiene cifras y ayer queda cerrado con las suyas.
@@ -196,6 +208,28 @@ import Testing
         #expect(half.missingNight == .vitals && half.sleep != nil && half.shownStrain != nil)
         #expect(half.isWaitingForNight(now: half.cycle.start.addingTimeInterval(2.9 * 3600)))
         #expect(!half.isWaitingForNight(now: half.cycle.start.addingTimeInterval(3 * 3600)))
+        // Y si el sueño ha llegado a media mañana, 3 h desde entonces.
+        let late = half.cycle.start.addingTimeInterval(4 * 3600)
+        let index = try #require(partial.sleepSessions.firstIndex { $0.wakeDate == today })
+        partial.sleepSessions[index].arrivedAt = late
+        let arrived = try #require(MetricsEngine.run(partial).current)
+        #expect(arrived.isWaitingForNight(now: late) && arrived.isWaitingForNight(now: late.addingTimeInterval(2.9 * 3600)))
+        #expect(!arrived.isWaitingForNight(now: late.addingTimeInterval(3 * 3600)))
+    }
+
+    /// Un día del que no llegó nada no tiene carga cero: no se sabe.
+    @Test func aDayWithoutDataHasNoStrain() throws {
+        let now = utc("2026-09-29T19:00")
+        var input = SyntheticData.generate(days: 20, endingAt: now)
+        let whole = MetricsEngine.run(input)
+        #expect(whole.cycles.allSatisfy { $0.shownStrain == $0.strain.strain })
+        let off = whole.cycles[whole.cycles.count - 5]
+        let r = off.cycle.range(now: now)
+        input.hrFitbit.removeAll { $0.minute >= r.start.minuteEpoch && $0.minute <= r.end.minuteEpoch }
+        input.hrWatch.removeAll { $0.minute >= r.start.minuteEpoch && $0.minute <= r.end.minuteEpoch }
+        input.activities.removeAll { r.contains($0.start) }
+        let gone = try #require(MetricsEngine.run(input).cycle(on: off.date))
+        #expect(!gone.isOpen && gone.shownStrain == nil && gone.strain.strain == 0)
     }
 
     /// Con la app dormida desde anoche: al abrirla, lo calculado se lleva al día de hoy igual que lo haría el motor.

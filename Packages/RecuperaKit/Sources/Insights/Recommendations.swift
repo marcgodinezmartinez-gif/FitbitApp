@@ -5,8 +5,10 @@ import MetricsKit
 public enum TodayRecommendation {
     /// `nowMinutes`: minuto del día local; si la hora de acostarse ya ha pasado, se dice que es hora de dormir.
     public static func text(for cycle: CycleMetrics, bedtime: BedtimePlan?, nowMinutes: Int? = nil) -> String {
+        guard cycle.isOpen else { return pastText(cycle) }
         // Sin la noche no hay nada que aconsejar todavía: lo único útil es saber cómo traerla.
-        if let nowMinutes, cycle.missingNight == .all, isWaitingForNight(cycle, nowMinutes: nowMinutes) {
+        let waiting = nowMinutes.map { isWaitingForNight(cycle, nowMinutes: $0) }
+        if cycle.missingNight == .all, waiting == true {
             return "Aún no ha llegado tu noche: abre Google Health para que la pulsera la envíe."
         }
         var parts: [String] = []
@@ -17,9 +19,11 @@ public enum TodayRecommendation {
         case nil:
             if case .calibrating(let n, let needed) = cycle.recovery.status {
                 parts.append("Estamos conociendo tu cuerpo: \(n) de \(needed) noches.")
+            } else if cycle.missingNight == .vitals {
+                parts.append(waiting == false ? "Hoy no hay recuperación: no ha llegado la VFC de la noche."
+                    : "Tu sueño ya está; faltan la VFC y el pulso de la noche para tu recuperación.")
             } else {
-                parts.append(cycle.missingNight == .vitals ? "Tu sueño ya está; faltan la VFC y el pulso de la noche para tu recuperación."
-                    : "Hoy no hay recuperación.")
+                parts.append("Hoy no hay recuperación.")
             }
         }
         if let t = cycle.target {
@@ -29,13 +33,37 @@ public enum TodayRecommendation {
             case .above: parts.append("Has superado tu objetivo: prioriza descansar.")
             }
         }
-        // Un día que ya ha terminado no tiene «esta noche».
-        if let bedtime, cycle.isOpen {
+        if let bedtime {
             if let nowMinutes, bedtime.hasPassed(nowMinutes: nowMinutes) {
                 parts.append("Lo ideal era acostarte a las \(Format.clock(minutes: bedtime.minutes)): acuéstate en cuanto puedas.")
             } else {
                 parts.append("Acuéstate a las \(Format.clock(minutes: bedtime.minutes)).")
             }
+        }
+        return parts.joined(separator: " ")
+    }
+
+    /// De un día que ya ha terminado se cuenta cómo fue: ni consejos, ni «hoy», ni «esta noche».
+    private static func pastText(_ cycle: CycleMetrics) -> String {
+        var parts: [String] = []
+        if let zone = cycle.recovery.zone {
+            parts.append("Recuperación \(zone.label.lowercased()).")
+        } else if case .calibrating(let n, let needed) = cycle.recovery.status {
+            parts.append("Aún te estábamos conociendo: \(n) de \(needed) noches.")
+        } else {
+            parts.append("Ese día no hubo recuperación: no llegó \(cycle.sleepSession == nil ? "la noche" : "la VFC de la noche").")
+        }
+        if let strain = cycle.shownStrain {
+            var load = "Tu carga fue de \(Format.decimal(strain))"
+            if let t = cycle.target {
+                let how = switch t.status(of: strain) {
+                case .below: "por debajo"
+                case .within: "dentro"
+                case .above: "por encima"
+                }
+                load += ", \(how) de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high)))"
+            }
+            parts.append(load + ".")
         }
         return parts.joined(separator: " ")
     }
@@ -83,7 +111,8 @@ public enum WeeklyReportBuilder {
         let week = output.cycles.filter { $0.date >= weekStart && $0.date < weekStart.adding(days: 7) }
         let prev = output.cycles.filter { $0.date >= weekStart.adding(days: -7) && $0.date < weekStart }
         let recoveries = week.compactMap { $0.recovery.score.map(Double.init) }
-        let strains = week.map(\.strain.strain)
+        // Un día sin la pulsera no es un día con carga cero.
+        let strains = week.compactMap(\.shownStrain)
         var zones: [String: Int] = ["high": 0, "medium": 0, "low": 0]
         for c in week { if let z = c.recovery.zone { zones[z.rawValue, default: 0] += 1 } }
         let sleeps = week.compactMap(\.sleep)
@@ -115,7 +144,14 @@ public enum WeeklyReportBuilder {
                             totalLoad: week.reduce(0) { $0 + $1.strain.loadRaw }, avgSleepMin: avgSleep, avgNeedMin: avgNeed,
                             zoneDays: zones, best: best, recommendations: Array(recs.prefix(3)),
                             previousAvgRecovery: Stats.mean(prev.compactMap { $0.recovery.score.map(Double.init) }),
-                            previousAvgStrain: Stats.mean(prev.map(\.strain.strain)), runs: runs.count, runDistanceKm: km)
+                            previousAvgStrain: Stats.mean(prev.compactMap(\.shownStrain)), runs: runs.count, runDistanceKm: km)
+    }
+
+    /// La semana pasada ya está entera. El lunes, hasta que la pulsera envía algo esa mañana, el domingo está a medias: su carga es la de
+    /// la última vez que envió datos. El martes ya no se espera más. `lastUpload`: cuándo envió datos la pulsera (`nil`, nunca).
+    public static func isLastWeekComplete(output: MetricsOutput, lastUpload: Date?) -> Bool {
+        guard let today = output.current else { return false }
+        return today.date.isoWeekday != 1 || today.missingNight != .all || (lastUpload.map { $0 >= today.cycle.start } ?? false)
     }
 }
 

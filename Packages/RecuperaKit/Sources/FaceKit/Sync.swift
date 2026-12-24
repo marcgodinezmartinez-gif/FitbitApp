@@ -20,6 +20,14 @@ public struct WatchPayload: Codable, Sendable, Hashable {
         self.sentAt = sentAt
     }
 
+    /// Lo que se enseña, sin las horas de preparación y envío: dos envíos con lo mismo aquí no merecen despertar al reloj.
+    public var content: WatchPayload {
+        var p = self
+        p.sentAt = .distantPast
+        p.data.updatedAt = .distantPast
+        return p
+    }
+
     public func encoded() throws -> Data {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .secondsSince1970

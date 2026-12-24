@@ -21,10 +21,14 @@ public struct PlannedNotification: Codable, Sendable, Hashable {
 }
 
 public enum NotificationPlanner {
-    /// Decide qué avisos tocan tras una sincronización. `sent` son las claves ya enviadas (con su fecha).
+    /// Los que salen solo de la noche: se pueden decidir en cuanto llega. Los demás necesitan también los pasos y el ejercicio.
+    public static let aboutTheNight: Set<String> = ["NOT-01", "NOT-04"]
+
+    /// Decide qué avisos tocan tras una sincronización. `sent` son las claves ya enviadas (con su fecha); `only`, los que se miran (`nil`,
+    /// todos).
     public static func plan(output: MetricsOutput, newWatchWorkoutIDs: [String], connection: ConnectionState, settings: AppSettings,
                             sent: [String: Date], now: Date, utcOffsetSeconds: Int,
-                            weeklyPlan: WeeklyPlanProgress? = nil) -> [PlannedNotification] {
+                            weeklyPlan: WeeklyPlanProgress? = nil, only: Set<String>? = nil) -> [PlannedNotification] {
         var out: [PlannedNotification] = []
         let todayDate = LocalDate(now, utcOffsetSeconds: utcOffsetSeconds)
         let today = todayDate.isoString
@@ -90,6 +94,7 @@ public enum NotificationPlanner {
             out.append(PlannedNotification(id: "NOT-07", key: "NOT-07", title: "Google Health", body: "Vuelve a conectar Google Health.",
                                            critical: true))
         }
+        if let only { out.removeAll { !only.contains($0.id) } }
         return limit(out, sent: sent, now: now, settings: settings, utcOffsetSeconds: utcOffsetSeconds)
     }
 

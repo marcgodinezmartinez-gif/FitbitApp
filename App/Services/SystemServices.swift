@@ -101,11 +101,12 @@ enum LocalNotifications {
         }
     }
 
-    /// NOT-02 · recordatorio de la hora de acostarse (30 min antes).
-    static func scheduleBedtime(at bedtimeMinutes: Int, body: String, enabled: Bool) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: ["NOT-02"])
-        guard enabled else { return }
+    static func cancelBedtime() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["NOT-02"])
+    }
+
+    /// NOT-02 · recordatorio de la hora de acostarse (30 min antes). Sustituye al que hubiera.
+    static func scheduleBedtime(at bedtimeMinutes: Int, body: String) {
         let reminder = ((bedtimeMinutes - 30) % 1440 + 1440) % 1440
         var components = DateComponents()
         components.hour = reminder / 60
@@ -116,7 +117,7 @@ enum LocalNotifications {
         content.sound = .default
         let request = UNNotificationRequest(identifier: "NOT-02", content: content,
                                             trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
-        center.add(request, withCompletionHandler: nil)
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
 
     /// Quita los avisos programados y los que sigan en el centro de notificaciones (al borrar los datos: llevan cifras tuyas).

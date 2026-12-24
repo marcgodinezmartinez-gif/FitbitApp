@@ -70,8 +70,8 @@ public actor SyncEngine {
     let now: @Sendable () -> Date
     let utcOffset: @Sendable () -> Int
     private var lastGoogleRun: Date?
-    /// Tras el último cálculo faltaba la noche de hoy (o sus vitales).
-    private var waitingForNight = false
+    /// Tras el último cálculo faltaba la noche de hoy (o sus vitales), se siga esperando o no.
+    private var isNightMissing = false
     private var inFlight: (reason: SyncReason, task: Task<SyncReport, Never>)?
     /// La importación del historial en marcha: solo una a la vez, porque leen y guardan el mismo estado.
     var historyRun: Task<HistoryImportState, Never>?
@@ -169,14 +169,16 @@ public actor SyncEngine {
                           snapshot: outside.snapshot)
     }
 
-    /// Los avisos que tocan (ya anotados como enviados) y lo que enseñan los *widgets*.
-    private func whatGoesOutside(_ out: MetricsOutput, newWatchWorkoutIDs: [String],
-                                 settings: AppSettings) -> (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
+    /// Los avisos que tocan (ya anotados como enviados) y lo que enseñan los *widgets*. `justTheNight`: aún faltan los totales y el ejercicio
+    /// de ayer, así que solo se avisa de lo que sale de la noche.
+    private func whatGoesOutside(_ out: MetricsOutput, newWatchWorkoutIDs: [String], settings: AppSettings,
+                                 justTheNight: Bool = false) -> (notifications: [PlannedNotification], snapshot: WidgetSnapshot?) {
         let conn = (try? db.connection()) ?? ConnectionState()
         let today = LocalDate(now(), utcOffsetSeconds: utcOffset())
+        let week = justTheNight ? nil : try? db.weeklyPlanProgress(output: out, today: today, utcOffsetSeconds: utcOffset())
         let planned = NotificationPlanner.plan(output: out, newWatchWorkoutIDs: newWatchWorkoutIDs, connection: conn, settings: settings,
-                                               sent: sentNotifications(), now: now(), utcOffsetSeconds: utcOffset(),
-                                               weeklyPlan: try? db.weeklyPlanProgress(output: out, today: today, utcOffsetSeconds: utcOffset()))
+                                               sent: sentNotifications(), now: now(), utcOffsetSeconds: utcOffset(), weeklyPlan: week,
+                                               only: justTheNight ? NotificationPlanner.aboutTheNight : nil)
         markSent(planned)
         return (planned, makeSnapshot(out))
     }
@@ -185,7 +187,7 @@ public actor SyncEngine {
     private func nightChecked(before: String?, settings: AppSettings, step: SyncStepHandler) async {
         var s = SyncStep(nightChecked: true)
         if let mark = try? db.nightMark(), mark != before, let out = try? recompute() {
-            let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings)
+            let outside = whatGoesOutside(out, newWatchWorkoutIDs: [], settings: settings, justTheNight: true)
             s.output = out
             s.notifications = outside.notifications
             s.snapshot = outside.snapshot
@@ -201,7 +203,7 @@ public actor SyncEngine {
             return true
         case .open, .pull, .healthKitDelivery:
             guard let last = lastGoogleRun else { return true }
-            return start.timeIntervalSince(last) >= (reason == .pull || waitingForNight ? 10 : 60)
+            return start.timeIntervalSince(last) >= (reason == .pull || isNightMissing ? 10 : 60)
         }
     }
 
@@ -213,7 +215,7 @@ public actor SyncEngine {
         let n = now()
         let input = try db.metricsInput(now: n, utcOffsetSeconds: utcOffset())
         let out = MetricsEngine.run(input)
-        waitingForNight = out.current?.isWaitingForNight(now: n) ?? false
+        isNightMissing = out.current?.missingNight != nil
         try db.saveMetrics(out, computedAt: n)
         return out
     }
@@ -361,18 +363,17 @@ public actor SyncEngine {
         }
     }
 
-    /// Sincronización normal: primero la noche y el pulso, que es lo que esperas al abrir la app (ocho peticiones); entonces se llama a
-    /// `nightReady`, y después llega el resto (más de veinte). Si Google contesta mal a algo de la noche, lo demás se trae igual y el
-    /// error se cuenta al final.
+    /// Sincronización normal: primero la noche y los minutos (pulso y pasos), que es lo que esperas al abrir la app (diez peticiones);
+    /// entonces se llama a `nightReady`, y después llega el resto (unas veinte). Sin los pasos, andar parecería estrés. Si Google contesta
+    /// mal a algo de la noche, lo demás se trae igual y el error se cuenta al final.
     func importGoogle(_ g: GoogleHealthClient, from: Date, to: Date, utcOffset off: Int, nightReady: () async -> Void) async throws -> Int {
         var night = NightImport()
         var failure: HealthAPIError?
         do { night = try await importGoogleNight(g, from: from, to: to, utcOffset: off) } catch let e as HealthAPIError where e.isAboutOneRequest {
             failure = e
         }
-        var records = try await night.records + importGoogleHeartRate(g, from: from, to: to)
+        var records = try await night.records + importGoogleMinutes(g, from: from, to: to)
         await nightReady()
-        records += try await importGoogleSteps(g, from: from, to: to)
         records += try await importGoogleDay(g, from: from, to: to, utcOffset: off, night: night)
         if let failure { throw failure }
         return records
@@ -408,21 +409,13 @@ public actor SyncEngine {
 
     /// FC, pasos y distancia por minuto.
     func importGoogleMinutes(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
-        try await importGoogleHeartRate(g, from: from, to: to) + importGoogleSteps(g, from: from, to: to)
-    }
-
-    private func importGoogleHeartRate(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
         let hr = GoogleMapping.hrMinutes(try await g.rollUp(.heartRate, from: from, to: to))
         try db.upsertHRMinutes(hr)
-        return hr.count
-    }
-
-    private func importGoogleSteps(_ g: GoogleHealthClient, from: Date, to: Date) async throws -> Int {
         let steps = try await g.rollUp(.steps, from: from, to: to)
         let dist = try await g.rollUp(.distance, from: from, to: to)
         let mins = GoogleMapping.activityMinutes(steps: steps, distance: dist)
         try db.upsertActivityMinutes(mins)
-        return mins.count
+        return hr.count + mins.count
     }
 
     /// Dispositivo, sueño, entrenamientos, vitales diarios, VO₂ máx. y totales del día.
@@ -470,7 +463,7 @@ public actor SyncEngine {
         let sleepPoints: [APIDataPoint]
         do { sleepPoints = try await g.reconcile(.sleep, filter: sleepFilter) } catch { sleepPoints = try await g.list(.sleep, filter: sleepFilter) }
         let sleeps = GoogleMapping.sleepSessions(sleepPoints)
-        try db.upsertSleepSessions(sleeps)
+        try db.upsertSleepSessions(sleeps, now: now())
 
         var night = NightImport()
         night.hrv = try await daily(g, .dailyHeartRateVariability, from: from, to: to, utcOffset: off)

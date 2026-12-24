@@ -21,12 +21,36 @@ struct AIReportLabel: View {
     }
 }
 
+/// Quién lo ha redactado y el botón para volver a hacerlo. `rewrite` devuelve el error, si lo hay.
+struct AIReportFooter: View {
+    @Environment(AppModel.self) private var model
+    let report: AIReport
+    let rewrite: () async -> String?
+    @State private var error: String?
+
+    var body: some View {
+        HStack {
+            AIReportLabel(report: report)
+            Spacer()
+            if report.provider != "demo" {
+                Button {
+                    Task { error = await rewrite() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(model.isWritingReport)
+                .accessibilityLabel("Volver a redactar")
+            }
+        }
+        if let error { Text(error).font(.caption).foregroundStyle(Palette.recoveryLow) }
+    }
+}
+
 /// Resumen matinal redactado (RF-COA-05): sustituye a la recomendación determinista cuando existe.
 struct MorningSummaryCard: View {
     @Environment(AppModel.self) private var model
     let report: AIReport
     let tint: Color
-    @State private var error: String?
 
     var body: some View {
         if let m = report.morning {
@@ -44,20 +68,7 @@ struct MorningSummaryCard: View {
                     Label(m.horaAcostarse, systemImage: "bed.double.fill").font(.subheadline).foregroundStyle(Palette.textPrimary)
                         .labelStyle(TintedIconLabel(tint: Palette.sleep))
                 }
-                HStack {
-                    AIReportLabel(report: report)
-                    Spacer()
-                    if report.provider != "demo" {
-                        Button {
-                            Task { error = await model.writeMorningSummary(force: true) }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .disabled(model.isWritingReport)
-                        .accessibilityLabel("Volver a redactar")
-                    }
-                }
-                if let error { Text(error).font(.caption).foregroundStyle(Palette.recoveryLow) }
+                AIReportFooter(report: report) { await model.writeMorningSummary(force: true) }
             }
             .padding(16)
             .background(Palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -100,7 +111,7 @@ struct AIWeeklyReportCard: View {
                 if !w.comparacion.isEmpty {
                     Text(w.comparacion).font(.footnote).foregroundStyle(Palette.textSecondary).padding(.top, 2)
                 }
-                AIReportLabel(report: report)
+                AIReportFooter(report: report) { await model.writeWeeklyReport(force: true) }
             }
         } else if model.settings.coachEnabled && model.settings.coachMode == .personal && !model.settings.demoMode {
             Card {

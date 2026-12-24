@@ -20,7 +20,8 @@ final class WatchLink: NSObject, WCSessionDelegate {
     private(set) var isReady = false
     private(set) var isPaired = false
     private(set) var lastSentAt: Date?
-    @ObservationIgnored private var lastData: Data?
+    /// Lo último con lo que se despertó al reloj.
+    @ObservationIgnored private var lastWakeUp: WatchPayload?
     @ObservationIgnored private var pending: (() -> Void)?
 
     func start() {
@@ -65,12 +66,11 @@ final class WatchLink: NSObject, WCSessionDelegate {
         guard let raw = try? payload.encoded() else { return }
         try? session.updateApplicationContext([WatchPayload.key: raw])
         lastSentAt = payload.sentAt
-        // Solo si cambian los datos (no la hora de envío): el reloj tiene un cupo de despertares al día.
-        let dataOnly = try? WatchPayload(library: library, data: data, sentAt: Date(timeIntervalSince1970: 0)).encoded()
-        if dataOnly != lastData, session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 {
+        // Solo si cambia algo de lo que se enseña: el reloj tiene un cupo de despertares al día.
+        if payload.content != lastWakeUp, session.isComplicationEnabled, session.remainingComplicationUserInfoTransfers > 0 {
             session.transferCurrentComplicationUserInfo([WatchPayload.key: raw])
+            lastWakeUp = payload.content
         }
-        lastData = dataOnly
     }
 
     /// Lo que enseñan las esferas y calcula el iPhone: recuperación, carga, sueño, variabilidad, reposo, hora de

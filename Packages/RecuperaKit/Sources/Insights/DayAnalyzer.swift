@@ -3,9 +3,10 @@ import MetricsKit
 
 /// ALG-ANA-01 · Análisis determinista del día («Analizar mi día» sin IA).
 public enum DayAnalyzer {
-    /// `bedtime`: el plan de esta noche; solo cuenta si el día sigue abierto.
+    /// `bedtime`: el plan de esta noche; solo cuenta si el día sigue abierto. `utcOffsetSeconds`: el huso en el que estás ahora, que puede
+    /// no ser el del día (si has viajado desde que te despertaste).
     public static func facts(for cycle: CycleMetrics, output: MetricsOutput, bedtime: BedtimePlan?,
-                             params: AlgorithmParams = .default, now: Date, journalLabels: [String: String] = [:],
+                             params: AlgorithmParams = .default, now: Date, utcOffsetSeconds: Int, journalLabels: [String: String] = [:],
                              journal: [JournalAnswer] = []) -> DayFacts {
         var facts: [DayFact] = []
         var used: [DayAnalysis.DataUsed] = []
@@ -45,24 +46,28 @@ public enum DayAnalyzer {
         }
 
         // Carga frente al objetivo.
-        let hrSources = Set(cycle.activities.compactMap(\.activity.hrSource)).union([fitbit])
-        if let t = cycle.target {
-            let st = t.status(of: cycle.strain.strain)
-            let width = max(t.high - t.low, 0.5)
-            let (tone, text): (DayAnalysis.Tone, String)
-            switch st {
-            case .within: (tone, text) = (.positivo, "Carga de \(Format.decimal(cycle.strain.strain)), dentro de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high))).")
-            case .below: (tone, text) = (.neutro, "Carga de \(Format.decimal(cycle.strain.strain)), por debajo de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high))).")
-            case .above: (tone, text) = (.aVigilar, "Carga de \(Format.decimal(cycle.strain.strain)), por encima de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high))).")
+        if let strain = cycle.shownStrain {
+            if let t = cycle.target {
+                let st = t.status(of: strain)
+                let width = max(t.high - t.low, 0.5)
+                let (tone, how): (DayAnalysis.Tone, String) = switch st {
+                case .within: (.positivo, "dentro")
+                case .below: (.neutro, "por debajo")
+                case .above: (.aVigilar, "por encima")
+                }
+                let text = "Carga de \(Format.decimal(strain)), \(how) de tu objetivo (\(Format.decimal(t.low))–\(Format.decimal(t.high)))."
+                let dist = st == .within ? 0 : min(abs(strain - t.low), abs(strain - t.high)) / width
+                facts.append(DayFact(block: .strain, metric: "strain", text: text, tone: tone, relevance: 0.5 + dist, source: fitbit,
+                                     confident: cycle.strain.confidence != .low))
+            } else {
+                facts.append(DayFact(block: .strain, metric: "strain", text: "Carga del día: \(Format.decimal(strain)).",
+                                     tone: .neutro, relevance: 0.3, source: fitbit, confident: cycle.strain.confidence != .low))
             }
-            let dist = st == .within ? 0 : min(abs(cycle.strain.strain - t.low), abs(cycle.strain.strain - t.high)) / width
-            facts.append(DayFact(block: .strain, metric: "strain", text: text, tone: tone, relevance: 0.5 + dist, source: fitbit,
-                                 confident: cycle.strain.confidence != .low))
+            for s in Set(cycle.activities.compactMap(\.activity.hrSource)).union([fitbit]) { use("strain", s) }
         } else {
-            facts.append(DayFact(block: .strain, metric: "strain", text: "Carga del día: \(Format.decimal(cycle.strain.strain)).",
-                                 tone: .neutro, relevance: 0.3, source: fitbit, confident: cycle.strain.confidence != .low))
+            facts.append(DayFact(block: .strain, metric: "strain", text: "No hay pulso de \(cycle.isOpen ? "hoy" : "ese día"), así que no se sabe su carga.",
+                                 tone: .neutro, relevance: 0.1, source: fitbit, confident: true))
         }
-        for s in hrSources { use("strain", s) }
 
         // Actividades (con la comparación de ritmo en carreras del Watch).
         var summaries: [DayAnalysis.ActivitySummary] = []
@@ -133,13 +138,14 @@ public enum DayAnalyzer {
 
         let isOpen = cycle.isOpen
         let next = isOpen ? nil : output.cycle(on: date.adding(days: 1))
-        let clock = Int(now.timeIntervalSince1970) + cycle.cycle.utcOffsetSeconds
+        let clock = Int(now.timeIntervalSince1970) + utcOffsetSeconds
         let tonight = isOpen ? tonightRecommendation(bedtime, nowMinutes: (clock % 86_400 + 86_400) % 86_400 / 60) : nightAfter(next, now: now)
         let tomorrow = isOpen ? tomorrowRecommendation(cycle: cycle) : dayAfter(next, now: now)
         let headline = headline(cycle: cycle)
         let until = isOpen ? now : (cycle.cycle.end ?? now)
-        return DayFacts(date: date.isoString, dataUntil: iso(until, offset: cycle.cycle.utcOffsetSeconds),
-                        dataUntilLocal: Format.clock(until, utcOffsetSeconds: cycle.cycle.utcOffsetSeconds), facts: facts,
+        let offset = isOpen ? utcOffsetSeconds : cycle.cycle.utcOffsetSeconds
+        return DayFacts(date: date.isoString, dataUntil: iso(until, offset: offset),
+                        dataUntilLocal: Format.clock(until, utcOffsetSeconds: offset), facts: facts,
                         activities: summaries, tonight: tonight, tomorrow: tomorrow, headline: headline, dataUsed: dedupe(used),
                         isPast: !isOpen)
     }

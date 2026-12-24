@@ -667,11 +667,23 @@ final class AppModel {
         output?.bedtimePlan(profile: displayProfile, goal: settings.sleepGoal, now: Self.now)
     }
 
+    /// Mientras se espera la noche no se enseña ninguna hora, pero el aviso se deja puesto con lo que se sabe hasta ahora: si no llega y no
+    /// vuelves a abrir la app, suena igual. Cuando llega, se rehace.
     func scheduleBedtimeReminder() {
-        guard !settings.demoMode, let plan = bedtimePlan else { return }
-        LocalNotifications.scheduleBedtime(at: plan.minutes,
-                                           body: "Para dormir \(Format.duration(minutes: plan.sleepMin)), acuéstate a las \(Format.clock(minutes: plan.minutes)).",
-                                           enabled: settings.bedtimeReminder && settings.isOn("NOT-02"))
+        guard !settings.demoMode else { return }
+        guard settings.bedtimeReminder, settings.isOn("NOT-02") else { return LocalNotifications.cancelBedtime() }
+        guard let plan = output?.bedtimePlan(profile: displayProfile, goal: settings.sleepGoal, now: Self.now, evenIfWaiting: true) else { return }
+        LocalNotifications.scheduleBedtime(at: plan.minutes, body: "Para dormir \(Format.duration(minutes: plan.sleepMin)), acuéstate a las \(Format.clock(minutes: plan.minutes)).")
+    }
+
+    /// El pulso de un día, con la fuente que toca en cada minuto. Recién abierta la app, lo último que se calculó no lo lleva (ocupa mucho) y
+    /// se lee de la base de datos.
+    func heartRate(of cycle: CycleMetrics) -> [FusedHRMinute] {
+        let range = cycle.cycle.range(now: Self.now)
+        let lo = range.start.minuteEpoch, hi = range.end.minuteEpoch
+        let known = (output?.fusedHR ?? []).filter { $0.minute >= lo && $0.minute < hi }
+        guard known.isEmpty, !settings.demoMode, let db else { return known }
+        return (try? db.fusedHeartRate(of: cycle, now: Self.now)) ?? []
     }
 
     // MARK: Diario y anotaciones
@@ -842,12 +854,18 @@ final class AppModel {
                 reportFailures[key] = Date()
             }
         }
-        if settings.aiWeeklyReport, let monday = lastWeekStart, weeklyAIReport?.periodStart != monday.isoString {
+        if settings.aiWeeklyReport, let monday = lastWeekStart, weeklyAIReport?.periodStart != monday.isoString, isLastWeekComplete {
             let key = "weekly:\(monday.isoString)"
             if canRetry(key), let error = await writeWeeklyReport(force: false), !error.isEmpty, !Task.isCancelled {
                 reportFailures[key] = Date()
             }
         }
+    }
+
+    /// El informe se redacta una vez por semana: el lunes se espera a que la pulsera envíe lo que faltaba del domingo.
+    private var isLastWeekComplete: Bool {
+        guard connection.googleStatus == .active, let output else { return true }
+        return WeeklyReportBuilder.isLastWeekComplete(output: output, lastUpload: connection.deviceLastSyncAt)
     }
 
     private func canRetry(_ key: String) -> Bool {

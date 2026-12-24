@@ -257,6 +257,7 @@ final class ManualClock: @unchecked Sendable {
         // Llega la noche: cifras, aviso, y Google otra vez como mucho una vez por minuto, salvo que lo pidas tú.
         try db.upsertSleepSessions(night)
         try db.mergeVitals(synthetic.vitals.filter { $0.date == today })
+        try db.upsertHRMinutes(synthetic.hrFitbit)
         clock.advance(20)
         let arrived = await engine.sync(.open)
         #expect(arrived.snapshot?.recovery != nil && arrived.snapshot?.strain != nil && arrived.snapshot?.bedtime != nil)
@@ -273,6 +274,23 @@ final class ManualClock: @unchecked Sendable {
         #expect(await engine.sync(.open).google.skipped)
         #expect(await engine.sync(.pull).google.skipped == false)
         clock.advance(61)
+        #expect(await engine.sync(.open).google.skipped == false)
+    }
+
+    /// Pasada la una ya no se espera, pero al volver de Google Health se mira igual de pronto.
+    @Test func afterOneItStillLooksAgainSoon() async throws {
+        let clock = ManualClock(ISO8601DateFormatter().date(from: "2026-09-29T11:35:00Z")!)   // las 13:35
+        let today = LocalDate(year: 2026, month: 9, day: 29)
+        let db = try AppDatabase.inMemory()
+        let synthetic = SyntheticData.generate(days: 10, endingAt: clock.now, utcOffsetSeconds: 7200)
+        try db.upsertSleepSessions(synthetic.sleepSessions.filter { $0.wakeDate != today })
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: CannedTransport([:]),
+                                        tokens: tokens, sleep: { _ in })
+        let engine = SyncEngine(db: db, google: google, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+        let first = await engine.sync(.open)
+        #expect(first.output?.current?.missingNight == .all && first.output?.current?.isWaitingForNight(now: clock.now) == false)
+        clock.advance(40)
         #expect(await engine.sync(.open).google.skipped == false)
     }
 }
@@ -359,19 +377,37 @@ actor StepLog {
         let (engine, _) = try engine(transport)
         let log = StepLog()
         let report = await engine.sync(.open, step: { await log.add($0, transport.paths.count) })
-        // Dispositivo, sueño, los cinco vitales de la noche y el pulso; el resto, después.
-        #expect(transport.paths.prefix(8).map { $0.replacingOccurrences(of: "dataTypes/", with: "") } == [
+        // Dispositivo, sueño, los cinco vitales de la noche, el pulso y los pasos (sin ellos, andar parecería estrés); el resto, después.
+        #expect(transport.paths.prefix(10).map { $0.replacingOccurrences(of: "dataTypes/", with: "") } == [
             "pairedDevices", "sleep/dataPoints:reconcile", "daily-heart-rate-variability/dataPoints", "daily-resting-heart-rate/dataPoints",
             "daily-respiratory-rate/dataPoints", "daily-oxygen-saturation/dataPoints", "daily-sleep-temperature-derivations/dataPoints",
-            "heart-rate/dataPoints:rollUp"])
+            "heart-rate/dataPoints:rollUp", "steps/dataPoints:rollUp", "distance/dataPoints:rollUp"])
         let steps = await log.items
-        #expect(steps.count == 1 && steps[0].requests == 8 && transport.paths.count > 25)
+        #expect(steps.count == 1 && steps[0].requests == 10 && transport.paths.count > 25)
         let step = try #require(steps.first?.step)
         #expect(step.nightChecked && step.output?.current?.date == today && step.output?.current?.recovery.score != nil)
         #expect(step.snapshot?.recovery == step.output?.current?.recovery.score && step.notifications.contains { $0.id == "NOT-01" })
         // El aviso no se repite al terminar, y lo de antes y lo de después es lo mismo.
         #expect(!report.notifications.contains { $0.id == "NOT-01" })
         #expect(report.output?.current?.recovery.score == step.output?.current?.recovery.score)
+    }
+
+    /// Llega el sueño a media mañana y la VFC no: se espera desde que llegó, no desde que te despertaste, y volver a mirar no lo alarga.
+    @Test func vitalsAreExpectedSinceTheSleepArrived() async throws {
+        let clock = ManualClock(now.addingTimeInterval(3 * 3600))   // las 11:10; te despertaste a las 07:05
+        let db = try AppDatabase.inMemory()
+        let tokens = InMemoryTokenStore(TokenSet(accessToken: "a", refreshToken: "r", expiresAt: .distantFuture, scope: nil))
+        let transport = OrderedTransport(["dataTypes/sleep/dataPoints:reconcile": Self.night])
+        let google = GoogleHealthClient(config: OAuthConfig(clientID: "c", reversedClientID: "r"), transport: transport, tokens: tokens,
+                                        sleep: { _ in })
+        let engine = SyncEngine(db: db, google: google, apple: nil, now: { clock.now }, utcOffset: { 7200 })
+        let arrival = clock.now
+        let first = try #require(await engine.sync(.open).output?.current)
+        #expect(first.missingNight == .vitals && first.isWaitingForNight(now: clock.now))
+        clock.advance(2 * 3600)
+        let second = try #require(await engine.sync(.open).output?.current)
+        #expect(second.sleepSession?.arrivedAt == arrival && second.isWaitingForNight(now: arrival.addingTimeInterval(2.9 * 3600)))
+        #expect(!second.isWaitingForNight(now: arrival.addingTimeInterval(3 * 3600)))
     }
 
     /// Si la noche no está, se sabe enseguida; y no se recalcula nada hasta el final.
@@ -461,6 +497,15 @@ actor StepLog {
                                               sent: [:], now: monday, utcOffsetSeconds: 7200)
         #expect(weekly.contains { $0.id == "NOT-05" && $0.key == "NOT-05:2026-09-28" })
         #expect(!weekly.contains { $0.id == "NOT-11" })
+        // En cuanto llega la noche, antes de tener los totales de ayer, solo se avisa de ella: el porcentaje del plan saldría mal.
+        settings.notifications["NOT-01"] = true
+        func ids(_ out: MetricsOutput, _ now: Date, _ progress: WeeklyPlanProgress?, _ only: Set<String>?) -> [String] {
+            NotificationPlanner.plan(output: out, newWatchWorkoutIDs: [], connection: ConnectionState(), settings: settings, sent: [:], now: now,
+                                     utcOffsetSeconds: 7200, weeklyPlan: progress, only: only).map(\.id)
+        }
+        #expect(ids(out, friday, progress, nil).contains("NOT-11") && ids(mondayOut, monday, nil, nil).contains("NOT-05"))
+        #expect(ids(out, friday, progress, NotificationPlanner.aboutTheNight) == ["NOT-01"])
+        #expect(ids(mondayOut, monday, nil, NotificationPlanner.aboutTheNight) == ["NOT-01"])
     }
 
     @Test func noPlanNoReview() throws {

@@ -143,9 +143,13 @@ public enum CycleBuilder {
         return out
     }
 
-    /// Cuándo se cierra un día si no llega la noche siguiente: las primeras 04:00 pasadas 12 h desde que te despertaste.
+    /// Cuándo se cierra un día si no llega la noche siguiente: a las 04:00 del día siguiente en el huso en el que estás, te hayas
+    /// despertado a la hora que sea. Es cuando también caducan las cifras de los *widgets* y las esferas.
     public static func closing(_ cycle: Cycle, offset: Int) -> Date {
-        next0400(after: cycle.start.addingTimeInterval((cycle.isFallback ? 1 : 12) * 3600), offset: offset)
+        var next = cycle.date.adding(days: 1).startDate(utcOffsetSeconds: offset).addingTimeInterval(4 * 3600)
+        while next <= cycle.start { next = next.addingTimeInterval(86_400) }
+        // Si has cruzado el Pacífico hacia el este, repites fecha y ese día siguiente tarda casi dos en llegar: ya has dormido antes.
+        return min(next, next0400(after: cycle.start.addingTimeInterval(12 * 3600), offset: offset))
     }
 
     /// Te despertaste (`wake`) menos de 12 h después de esas 04:00: aún era la noche de ese día, no otro día entero.

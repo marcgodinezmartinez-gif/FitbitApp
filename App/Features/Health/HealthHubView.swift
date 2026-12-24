@@ -230,7 +230,7 @@ struct HealthLinksCard: View {
     var body: some View {
         Card(padding: 6) {
             link("Recuperación", "bolt.heart.fill", cycle.recovery.score.map { "\($0) %" }, .recovery(cycle.date))
-            link("Carga y frecuencia cardiaca", "flame.fill", Format.decimal(cycle.strain.strain), .strain(cycle.date))
+            link("Carga y frecuencia cardiaca", "flame.fill", cycle.shownStrain.map { Format.decimal($0) }, .strain(cycle.date))
             link("Estrés, salud y edad fisiológica", "brain.head.profile", cycle.stress.average.map { Format.decimal($0) }, .health(cycle.date))
             link("Diario de hábitos", "book.closed", nil, .journal(cycle.date))
         }

@@ -331,7 +331,7 @@ public enum CoachTools {
 
     static func strain(_ c: CycleMetrics) -> JSONValue {
         .compact([
-            ("valor", .rounded(c.strain.strain)),
+            ("valor", .rounded(c.shownStrain)),
             ("objetivo_min", .rounded(c.target?.low)),
             ("objetivo_max", .rounded(c.target?.high)),
             ("modo", .string(c.strainMode.rawValue)),
@@ -430,7 +430,7 @@ public enum CoachTools {
 
     static func dayDetail(_ c: CycleMetrics, _ s: CoachDataSnapshot) -> JSONValue {
         let answers = s.journal.filter { $0.date == c.date }
-        let facts = DayAnalyzer.facts(for: c, output: s.output, bedtime: s.bedtime, params: s.params, now: s.now,
+        let facts = DayAnalyzer.facts(for: c, output: s.output, bedtime: s.bedtime, params: s.params, now: s.now, utcOffsetSeconds: s.utcOffsetSeconds,
                                       journalLabels: JournalCatalog.labels, journal: answers)
         var value = (try? JSONValue(encoding: facts)) ?? .object([])
         if let note = s.journalNotes[c.date.isoString], !note.isEmpty {
@@ -447,7 +447,7 @@ public enum CoachTools {
     static func metricValue(_ metric: String, _ c: CycleMetrics) -> JSONValue {
         switch metric {
         case "recovery": return .rounded(c.recovery.score)
-        case "strain": return .rounded(c.strain.strain)
+        case "strain": return .rounded(c.shownStrain)
         case "strain_target": return .rounded(c.target?.center)
         case "sleep_performance": return .rounded(c.sleep?.performance, 0)
         case "sleep_hours": return .rounded(c.sleep.map { $0.asleepMin / 60 }, 2)

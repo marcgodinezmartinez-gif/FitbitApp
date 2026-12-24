@@ -10,13 +10,13 @@ public struct MissingNightNote: Sendable, Hashable {
     /// Google aún no ha contestado si la tiene.
     public var isSearching = false
 
-    /// `lastUpload`: cuándo envió datos la pulsera por última vez. `searching`: Google aún no ha contestado, así que no se sabe si falta
-    /// de verdad. `nil` si no falta nada.
+    /// `lastUpload`: cuándo envió datos la pulsera por última vez. `searching`: se espera la noche y Google aún no ha contestado, así que no
+    /// se sabe si falta de verdad. `nil` si no falta nada.
     public static func make(for cycle: CycleMetrics, lastUpload: Date?, searching: Bool = false, now: Date,
                             utcOffsetSeconds: Int) -> MissingNightNote? {
         guard let missing = cycle.missingNight else { return nil }
         let waiting = cycle.isWaitingForNight(now: now)
-        if waiting, searching {
+        if searching {
             return MissingNightNote(title: missing == .all ? "Buscando tu noche…" : "Buscando lo que falta de tu noche…",
                                     message: "Preguntando a Google si ya la tiene.", offersGoogleHealth: false, isSearching: true)
         }
@@ -25,7 +25,7 @@ public struct MissingNightNote: Sendable, Hashable {
             return MissingNightNote(title: waiting ? "Falta lo último de tu noche" : "Sin recuperación hoy",
                                     message: waiting
                                         ? "Tu sueño ya está. La VFC y el pulso en reposo suelen llegar unos minutos después, y con ellos tu recuperación."
-                                        : "Ha llegado tu sueño, pero no la VFC de la noche, y sin ella no se puede calcular tu recuperación.",
+                                        : "Ha llegado tu sueño, pero no la VFC de la noche. Si al final llega, tu recuperación aparecerá aquí.",
                                     offersGoogleHealth: false)
         case .all where !waiting:
             return MissingNightNote(title: "Hoy no ha llegado tu noche",
