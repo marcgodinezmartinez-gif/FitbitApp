@@ -201,7 +201,7 @@ extension CoachEngine {
         guard let decoded = try? JSONValue.parse(text).decode(RunNarrative.self), let parsed = decoded.normalized(),
               CoachSafety.violations(in: parsed.allText).isEmpty else { throw ReportError.invalidResponse }
         let report = AIReport(kind: .run, periodStart: runID, createdAt: clock(), provider: provider, model: model, costUSD: cost,
-                              usedFallback: response.usedFallback ? true : nil, run: parsed)
+                              usedFallback: response.usedFallback ? true : nil, run: parsed, basis: snapshot.basis)
         try db.saveAIReport(report)
         return report
     }

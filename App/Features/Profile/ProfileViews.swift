@@ -186,12 +186,16 @@ struct ProfileEditor: View {
 
     private var recommendedSleep: Double { SleepCalculator.recommendedNeed(age: edited.age(on: today), params: .default) }
 
-    /// Deja de usar la que alcanzaste en dos entrenos (y no la vuelve a proponer hasta que la superes).
+    /// Vuelve a la de tu edad y no propone otra hasta que pases de lo que ya has visto. El botón solo sale con el campo vacío, así que la
+    /// que hubiera puesta a mano también se quita: si no, seguiría mandando ella.
     private func forgetObserved(_ bpm: Double) {
         draft.observedHRMaxConfirmed = nil
-        model.updateSettings { $0.dismissedHRMax = bpm }
+        draft.hrMaxOverride = nil
+        hrMaxText = ""
+        model.updateSettings { $0.dismissedHRMax = max($0.dismissedHRMax ?? 0, bpm) }
         var saved = model.profile
         saved.observedHRMaxConfirmed = nil
+        saved.hrMaxOverride = nil
         Task { await model.saveProfile(saved) }
     }
 

@@ -80,6 +80,55 @@ import Testing
         var first = samples(a.start, top: 180, source: .appleHealth)
         first[0].bpm = 215
         #expect(peaks([(a, first)]).map(\.bpm) == [180])
+        // Tampoco las tres o cuatro primeras, ni las que llegan al recuperar el contacto: hacen falta 20 s seguidos.
+        for i in 0..<4 { first[i].bpm = 215 }
+        #expect(peaks([(a, first)]).map(\.bpm) == [180])
+        for gap in [15.0, 25, 60] {
+            var after = samples(a.start, top: 180, source: .appleHealth).filter {
+                let t = $0.time.timeIntervalSince(a.start)
+                return t <= 600 || t > 600 + gap
+            }
+            for i in after.indices where after[i].time > a.start.addingTimeInterval(600) && after[i].time <= a.start.addingTimeInterval(615 + gap) {
+                after[i].bpm = 212
+            }
+            #expect(peaks([(a, after)]).map(\.bpm) == [180], "hueco de \(gap) s")
+        }
+        // Sostenido 20 s, sí: con una lectura cada segundo, cada 5 o cada 10.
+        for every in [1.0, 5, 10] {
+            #expect(peaks([(a, samples(a.start, top: 192, hold: 40, every: every, source: .appleHealth))]).map(\.bpm) == [192], "cada \(every) s")
+        }
+    }
+
+    /// Una salida partida en dos, o dos entrenos del mismo día, es una sola prueba: si el sensor falla en uno, suele fallar en el otro.
+    @Test func twoWorkoutsOnTheSameDayCountOnce() {
+        func part(_ id: String, _ time: String) -> ActivitySession {
+            ActivitySession(source: .appleHealth, sourceRecordID: id, kind: .running, start: utc(time), end: utc(time).addingTimeInterval(1200),
+                            utcOffsetSeconds: 0, distanceM: 4000)
+        }
+        let a = part("w1", "2026-12-03T18:00"), b = part("w2", "2026-12-03T18:25")
+        let both = peaks([(a, samples(a.start, top: 200, source: .appleHealth)), (b, samples(b.start, top: 198, source: .appleHealth))])
+        #expect(both.map(\.bpm) == [200])
+        #expect(StrainCalculator.observedHRMax(peaks: both) == nil)
+    }
+
+    /// Solo lo que cambia la carga o el sueño de los días pasados obliga a rehacer el historial.
+    @Test func onlySomeOfYourDataChangesThePast() {
+        let day = LocalDate(year: 2026, month: 12, day: 3)
+        let me = UserProfile(birthDate: LocalDate(year: 1990, month: 5, day: 12), sex: .male, heightCm: 178, weightKg: 74)
+        func changes(_ edit: (inout UserProfile) -> Void) -> Bool {
+            var p = me
+            edit(&p)
+            return p.changesPastDays(from: me, on: day)
+        }
+        #expect(!changes { _ in })
+        #expect(!changes { $0.weightKg = 76; $0.waistCm = 82; $0.sports = ["Fuerza"]; $0.usualWakeMinutes = 390 })
+        // Escribir a mano lo mismo que ya se usaba no cambia nada.
+        #expect(!changes { $0.sleepBaseOverrideMin = 480 })
+        #expect(changes { $0.hrMaxOverride = 193 })
+        #expect(changes { $0.observedHRMaxConfirmed = 193 })
+        #expect(changes { $0.sleepBaseOverrideMin = 450 })
+        #expect(changes { $0.sex = .female })
+        #expect(changes { $0.birthDate = LocalDate(year: 1988, month: 5, day: 12) })
     }
 }
 

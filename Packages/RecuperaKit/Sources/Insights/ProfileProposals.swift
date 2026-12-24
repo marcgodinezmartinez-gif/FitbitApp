@@ -3,7 +3,7 @@ import MetricsKit
 
 // Lo que la app ha aprendido de ti y propone poner en «Tus datos». Nunca lo cambia sola.
 
-/// Has pasado de la FC máxima que se usa en dos entrenamientos distintos (ALG-CAR-06, ALG-FUS-07).
+/// Has pasado de la FC máxima que se usa en entrenamientos de dos días distintos (ALG-CAR-06, ALG-FUS-07).
 public struct HRMaxProposal: Sendable, Hashable {
     public var bpm: Int
     public var title: String
@@ -49,7 +49,8 @@ public struct SleepBaseProposal: Sendable, Hashable {
     static let windowDays = 90, minNights = 8
 
     /// A medio camino entre lo que se recomienda a tu edad y la mediana de lo que duermes los sábados y domingos (con 8 noches o más de
-    /// los últimos 90 días), entre 6 h 30 y 9 h 30. `nil` si faltan noches, si cambia menos de un cuarto de hora o si ya dijiste que no.
+    /// los últimos 90 días), entre 6 h 30 y 9 h 30. `dismissed`: la última que contestaste, con sí o con no; no se vuelve a preguntar hasta
+    /// que cambie media hora. `nil` si faltan noches, si cambia menos de un cuarto de hora o si ya contestaste.
     public static func make(cycles: [CycleMetrics], profile: UserProfile, dismissed: Double?, today: LocalDate,
                             params: AlgorithmParams = .default) -> SleepBaseProposal? {
         let free = cycles.compactMap { c -> Double? in

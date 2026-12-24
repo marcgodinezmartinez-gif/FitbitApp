@@ -33,6 +33,8 @@ public struct CoachDataSnapshot: Sendable {
 
     public var today: LocalDate { LocalDate(now, utcOffsetSeconds: utcOffsetSeconds) }
     public var bedtime: BedtimePlan? { output.bedtimePlan(profile: profile, goal: sleepGoal, now: now, params: params) }
+    /// Los datos tuyos con los que se redacta un informe (`AIReport.basis`).
+    var basis: ReportBasis { ReportBasis(profile: profile, on: today, params: params) }
 }
 
 /// Referencia a los datos consultados, para «Datos usados» bajo cada respuesta (RF-COA-03).
@@ -135,7 +137,8 @@ public enum CoachTools {
             inputSchema: object(range, required: ["start_date", "end_date"])),
         CoachToolDefinition(
             name: "get_behavior_impacts",
-            description: "Efecto estimado de cada hábito del diario sobre la recuperación (en puntos), con intervalo de confianza del 95 % y nº de días.",
+            description: "Efecto estimado de cada hábito del diario sobre la recuperación, con los días que lo hiciste y los que no. Solo con "
+                + "estado «efecto» hay puntos e intervalo de confianza del 95 %; en los demás no des cifras: todavía puede ser casualidad.",
             inputSchema: object([], required: [])),
         CoachToolDefinition(
             name: "get_profile_and_goals",
@@ -544,13 +547,21 @@ public enum CoachTools {
     static func impacts(_ s: CoachDataSnapshot) -> JSONValue {
         let labels = JournalCatalog.labels
         return ["habitos": .array(s.output.habitImpacts.map { h in
-            .compact([
+            // Con cifras, solo lo que Tendencias enseña con cifras: lo demás aún puede ser casualidad.
+            let sure = h.status == .effect
+            let status: String
+            switch h.status {
+            case .effect: status = "efecto"
+            case .hint: status = (h.effect ?? 0) >= 0 ? "parece_que_suma" : "parece_que_resta"
+            case .noClearEffect: status = "sin_efecto_claro"
+            case .notSeparable: status = "no_se_distingue_del_fin_de_semana_o_la_carga"
+            case .needMoreData: status = "faltan_datos"
+            }
+            return .compact([
                 ("habito", .string(labels[h.questionKey] ?? h.questionKey)),
-                ("estado", .string(["effect": "efecto", "hint": "indicio", "noClearEffect": "sin_efecto_claro", "notSeparable": "no_se_distingue_del_fin_de_semana_o_la_carga",
-                                    "needMoreData": "faltan_datos"][h.status.rawValue]
-                    ?? h.status.rawValue)),
-                ("efecto_en_recuperacion_puntos", .rounded(h.effect)),
-                ("ic95_min", .rounded(h.ciLow)), ("ic95_max", .rounded(h.ciHigh)),
+                ("estado", .string(status)),
+                ("efecto_en_recuperacion_puntos", sure ? .rounded(h.effect) : .null),
+                ("ic95_min", sure ? .rounded(h.ciLow) : .null), ("ic95_max", sure ? .rounded(h.ciHigh) : .null),
                 ("dias_si", .from(h.nYes)), ("dias_no", .from(h.nNo)),
             ])
         })]

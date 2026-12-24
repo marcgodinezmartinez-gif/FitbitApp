@@ -105,6 +105,53 @@ struct GatedProvider: LLMProvider {
         #expect(spend.questions == 0 && spend.costUSD == report.costUSD)
     }
 
+    /// Si cambias la FC máxima o las horas que necesitas, las cifras del texto ya no son las de la app: se rehace al pedirlo otra vez.
+    @Test func reportsAreRewrittenWhenYourDataChange() async throws {
+        let reply = ClaudeSSE.reply([ClaudeSSE.start(), ClaudeSSE.text(0, [Self.morningJSON]), ClaudeSSE.stop("end_turn")])
+        let http = ScriptedHTTP([reply, reply])
+        let (engine, db) = try setup(http)
+        let snapshot = makeSnapshot(now: now)
+        let first = try await engine.morningSummary(snapshot: snapshot)
+        #expect(first.basis == ReportBasis(profile: snapshot.profile, on: snapshot.today))
+        var changed = snapshot
+        changed.profile.observedHRMaxConfirmed = 193
+        let old = try #require(first.basis)
+        #expect(first.outdated(now: changed.basis) == "Escrito con una FC máxima de \(old.hrMax) lpm; ahora se usa 193.")
+        let second = try await engine.morningSummary(snapshot: changed)
+        #expect(http.requestCount == 2 && second.basis?.hrMax == 193 && second.outdated(now: changed.basis) == nil)
+        _ = try await engine.morningSummary(snapshot: changed)
+        #expect(http.requestCount == 2)
+
+        // Las horas de sueño cuentan en la mañana y en la semana, no en una carrera. Los informes de antes de apuntarlo se dan por buenos.
+        func report(_ kind: AIReport.Kind, _ basis: ReportBasis?) -> AIReport {
+            AIReport(kind: kind, periodStart: "2026-09-21", createdAt: now, provider: "anthropic", model: "m", costUSD: 0, basis: basis)
+        }
+        let before = ReportBasis(hrMax: 183, sleepBaseMin: 480), after = ReportBasis(hrMax: 183, sleepBaseMin: 510)
+        #expect(report(.weekly, before).outdated(now: after) == "Escrito contando con que necesitas dormir 8 h; ahora se usan 8 h 30 min.")
+        #expect(report(.run, before).outdated(now: after) == nil)
+        #expect(report(.run, before).outdated(now: ReportBasis(hrMax: 193, sleepBaseMin: 480)) != nil)
+        #expect(report(.weekly, nil).outdated(now: after) == nil)
+        try db.saveAIReport(report(.weekly, nil))
+        #expect(db.aiReport(.weekly, periodStart: LocalDate(year: 2026, month: 9, day: 21))?.basis == nil)
+    }
+
+    /// El Coach solo recibe cifras de los hábitos que Tendencias enseña con cifras.
+    @Test func habitsWithoutAClearEffectHaveNoFigures() throws {
+        var snapshot = makeSnapshot(now: now)
+        func habit(_ key: String, _ effect: Double?, _ low: Double?, _ high: Double?, clear: Bool, days: Int = 20) -> HabitImpact {
+            HabitImpact(questionKey: key, effect: effect, ciLow: low, ciHigh: high, nYes: days, nNo: 20, isClear: clear)
+        }
+        snapshot.output.habitImpacts = [habit("alcohol", -9.4, -14, -5, clear: true), habit("caffeine_late", -11.3, -21.1, -1.4, clear: false),
+                                        habit("magnesium", 6.2, 0.4, 12, clear: false), habit("screen", -8.2, -19.9, 3.5, clear: false),
+                                        habit("sauna", 30, 10, 50, clear: true, days: 3)]
+        let rows = try #require(CoachTools.impacts(snapshot)["habitos"]?.arrayValue)
+        #expect(rows.map { $0["estado"]?.stringValue } == ["efecto", "parece_que_resta", "parece_que_suma", "sin_efecto_claro", "faltan_datos"])
+        #expect(rows[0]["efecto_en_recuperacion_puntos"] != nil && rows[0]["ic95_min"] != nil)
+        for r in rows.dropFirst() {
+            #expect(r["efecto_en_recuperacion_puntos"] == nil && r["ic95_min"] == nil && r["ic95_max"] == nil && r["dias_si"] != nil)
+        }
+    }
+
     @Test func morningSummaryNeedsRecoveryAndFollowsIt() async throws {
         let http = ScriptedHTTP([ClaudeSSE.reply([ClaudeSSE.start(), ClaudeSSE.text(0, [Self.morningJSON]), ClaudeSSE.stop("end_turn")])])
         let (engine, db) = try setup(http)

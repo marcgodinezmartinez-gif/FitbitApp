@@ -376,6 +376,14 @@ public struct UserProfile: Hashable, Codable, Sendable {
         guard let b = birthDate else { return nil }
         return Double(date.days(since: b)) / 365.25
     }
+
+    /// Si con estos datos salen otras cifras de los días pasados que con `old`: la carga depende de la FC máxima y del sexo, y la necesidad
+    /// de sueño, de las horas de base.
+    public func changesPastDays(from old: UserProfile, on date: LocalDate, params: AlgorithmParams = .default) -> Bool {
+        sex != old.sex || birthDate != old.birthDate
+            || StrainCalculator.hrMax(profile: self, on: date) != StrainCalculator.hrMax(profile: old, on: date)
+            || SleepCalculator.baseNeed(profile: self, date: date, params: params) != SleepCalculator.baseNeed(profile: old, date: date, params: params)
+    }
 }
 
 // MARK: - Diario

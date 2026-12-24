@@ -77,6 +77,24 @@ public struct WeeklyNarrative: Codable, Sendable, Hashable {
     var allText: String { ([resumen, comparacion] + logros + mejoras).joined(separator: ". ") }
 }
 
+/// Los datos tuyos de los que salen las cifras de un informe: si los cambias, lo que dice deja de cuadrar con la app.
+public struct ReportBasis: Codable, Sendable, Hashable {
+    /// Redondeada: la que sale de tu edad baja un poco cada día.
+    public var hrMax: Int
+    /// Horas que necesitas dormir, en minutos.
+    public var sleepBaseMin: Int
+
+    public init(hrMax: Int, sleepBaseMin: Int) {
+        self.hrMax = hrMax
+        self.sleepBaseMin = sleepBaseMin
+    }
+
+    public init(profile: UserProfile, on date: LocalDate, params: AlgorithmParams = .default) {
+        self.init(hrMax: Int(StrainCalculator.hrMax(profile: profile, on: date).rounded()),
+                  sleepBaseMin: Int(SleepCalculator.baseNeed(profile: profile, date: date, params: params).rounded()))
+    }
+}
+
 /// Informe guardado en la tabla `report` (tipo `ai_morning` o `ai_weekly`).
 public struct AIReport: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable {
@@ -99,10 +117,12 @@ public struct AIReport: Codable, Sendable, Hashable {
     public var run: RunNarrative?
     /// Recuperación con la que se redactó el resumen matinal: si cambia (llegan tarde los vitales), se rehace.
     public var recoveryScore: Int?
+    /// Con qué datos tuyos se redactó. `nil` en los de antes de apuntarlo: se dan por buenos.
+    public var basis: ReportBasis?
 
     public init(kind: Kind, periodStart: String, createdAt: Date, provider: String, model: String, costUSD: Double,
                 usedFallback: Bool? = nil, morning: MorningSummary? = nil, weekly: WeeklyNarrative? = nil, recoveryScore: Int? = nil,
-                run: RunNarrative? = nil) {
+                run: RunNarrative? = nil, basis: ReportBasis? = nil) {
         self.kind = kind
         self.periodStart = periodStart
         self.createdAt = createdAt
@@ -114,6 +134,17 @@ public struct AIReport: Codable, Sendable, Hashable {
         self.weekly = weekly
         self.recoveryScore = recoveryScore
         self.run = run
+        self.basis = basis
+    }
+
+    /// Qué dato tuyo ha cambiado desde que se redactó: sus cifras ya no son las de la app. `nil` si sigue valiendo.
+    public func outdated(now: ReportBasis) -> String? {
+        guard let basis else { return nil }
+        if basis.hrMax != now.hrMax { return "Escrito con una FC máxima de \(basis.hrMax) lpm; ahora se usa \(now.hrMax)." }
+        // La carga y los ritmos de una carrera no dependen de lo que duermas.
+        guard kind != .run, basis.sleepBaseMin != now.sleepBaseMin else { return nil }
+        return "Escrito contando con que necesitas dormir \(Format.duration(minutes: Double(basis.sleepBaseMin))); ahora se usan "
+            + "\(Format.duration(minutes: Double(now.sleepBaseMin)))."
     }
 }
 
@@ -267,10 +298,11 @@ public enum ReportFacts {
 // MARK: - Generación
 
 extension CoachEngine {
-    /// Resumen matinal de hoy. Si ya existe con la misma recuperación, lo devuelve sin llamar a la IA (salvo `force`).
+    /// Resumen matinal de hoy. Si ya existe con la misma recuperación y los mismos datos tuyos, lo devuelve sin llamar a la IA (salvo `force`).
     public func morningSummary(snapshot: CoachDataSnapshot, force: Bool = false) async throws -> AIReport {
         guard let cur = snapshot.output.current else { throw ReportError.notReady("Todavía no hay datos de hoy.") }
-        if !force, let existing = db.aiReport(.morning, periodStart: cur.date), existing.recoveryScore == cur.recovery.score {
+        if !force, let existing = db.aiReport(.morning, periodStart: cur.date), existing.recoveryScore == cur.recovery.score,
+           existing.outdated(now: snapshot.basis) == nil {
             return existing
         }
         guard cur.sleep != nil else { throw ReportError.notReady("El resumen se prepara cuando llega el sueño de anoche.") }
@@ -286,15 +318,15 @@ extension CoachEngine {
               CoachSafety.violations(in: parsed.allText).isEmpty else { throw ReportError.invalidResponse }
         let report = AIReport(kind: .morning, periodStart: cur.date.isoString, createdAt: clock(), provider: provider, model: model,
                               costUSD: cost, usedFallback: response.usedFallback ? true : nil, morning: parsed, weekly: nil,
-                              recoveryScore: cur.recovery.score)
+                              recoveryScore: cur.recovery.score, basis: snapshot.basis)
         try db.saveAIReport(report)
         return report
     }
 
-    /// Informe de la semana que empieza en `weekStart` (lunes). Si ya existe, lo devuelve (salvo `force`).
+    /// Informe de la semana que empieza en `weekStart` (lunes). Si ya existe con los mismos datos tuyos, lo devuelve (salvo `force`).
     public func weeklyNarrative(snapshot: CoachDataSnapshot, weekStart: LocalDate, plan: WeeklyPlanProgress?,
                                 force: Bool = false) async throws -> AIReport {
-        if !force, let existing = db.aiReport(.weekly, periodStart: weekStart) { return existing }
+        if !force, let existing = db.aiReport(.weekly, periodStart: weekStart), existing.outdated(now: snapshot.basis) == nil { return existing }
         guard let facts = ReportFacts.weekly(snapshot: snapshot, weekStart: weekStart, plan: plan) else {
             throw ReportError.notReady("Hacen falta al menos 3 días con datos en la semana.")
         }
@@ -303,7 +335,7 @@ extension CoachEngine {
         guard let decoded = try? JSONValue.parse(text).decode(WeeklyNarrative.self), let parsed = decoded.normalized(),
               CoachSafety.violations(in: parsed.allText).isEmpty else { throw ReportError.invalidResponse }
         let report = AIReport(kind: .weekly, periodStart: weekStart.isoString, createdAt: clock(), provider: provider, model: model,
-                              costUSD: cost, usedFallback: response.usedFallback ? true : nil, morning: nil, weekly: parsed)
+                              costUSD: cost, usedFallback: response.usedFallback ? true : nil, morning: nil, weekly: parsed, basis: snapshot.basis)
         try db.saveAIReport(report)
         return report
     }

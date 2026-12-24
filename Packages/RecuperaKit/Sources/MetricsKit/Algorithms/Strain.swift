@@ -70,27 +70,30 @@ public enum StrainCalculator {
         return 208 - 0.7 * age
     }
 
-    /// El pulso más alto que se ha sostenido: mediana móvil de 30 s de la FC de alta resolución. Hacen falta al menos 20 s seguidos de
-    /// muestras: la primera lectura tras ponerse el reloj o perder el contacto no vale.
+    /// El pulso más alto que se ha sostenido 20 s seguidos: el mínimo de cada tramo de 20 s de la FC de alta resolución, y de todos, el mayor.
+    /// Unas pocas lecturas altas al ponerse el reloj, o al recuperar el contacto, no llegan a 20 s y no valen.
     static func sustainedPeak(_ samples: [HRSample]) -> Double? {
         let s = Validity.filterSamples(samples)
         guard s.count >= 10 else { return nil }
         var best = 0.0
         var window: [HRSample] = []
         for x in s {
+            // Tras un hueco se empieza de nuevo: no se sabe qué pasó en medio.
+            if let last = window.last, x.time.timeIntervalSince(last.time) > 15 { window = [] }
             window.append(x)
-            while let f = window.first, x.time.timeIntervalSince(f.time) > 30 { window.removeFirst() }
-            guard window.count >= 3, let f = window.first, x.time.timeIntervalSince(f.time) >= 20 else { continue }
-            if let med = Stats.median(window.map(\.bpm)) { best = max(best, med) }
+            // El tramo más corto que llega a 20 s.
+            while window.count > 1, x.time.timeIntervalSince(window[1].time) >= 20 { window.removeFirst() }
+            guard let f = window.first, x.time.timeIntervalSince(f.time) >= 20, let low = window.map(\.bpm).min() else { continue }
+            best = max(best, low)
         }
         return best > 0 ? best : nil
     }
 
-    /// El pico de cada entrenamiento, del más alto al más bajo. Uno grabado por la Fitbit y por el Watch cuenta una vez, con la fuente
-    /// que se usa para su FC.
+    /// El pico de cada día con entrenamientos, del más alto al más bajo. Uno grabado por la Fitbit y por el Watch cuenta una vez, con la
+    /// fuente que se usa para su FC. Dos del mismo día también: el sensor que falla en uno suele fallar en el otro.
     public static func heartRatePeaks(fused: [FusedActivity], samples: [String: [HRSample]], params: AlgorithmParams) -> [HRPeak] {
         let first: DataSourceKind = params.fusion.prefersWatchInWorkouts ? .appleHealth : .googleHealth
-        return fused.filter { !$0.isLeftover }.compactMap { a in
+        let peaks = fused.filter { !$0.isLeftover }.compactMap { a -> HRPeak? in
             for source in [first, first == .appleHealth ? .googleHealth : .appleHealth] {
                 let own = a.members.filter { $0.source == source }.flatMap { samples[$0.id] ?? [] }
                 if let bpm = sustainedPeak(own) {
@@ -99,10 +102,11 @@ public enum StrainCalculator {
             }
             return nil
         }
-        .sorted { ($0.bpm, $0.date) > ($1.bpm, $1.date) }
+        return Dictionary(grouping: peaks, by: \.date).values.compactMap { $0.max { $0.bpm < $1.bpm } }
+            .sorted { ($0.bpm, $0.date) > ($1.bpm, $1.date) }
     }
 
-    /// Máxima observada robusta: el segundo pico más alto, es decir, la que has alcanzado en dos entrenamientos distintos.
+    /// Máxima observada robusta: el segundo pico más alto, es decir, la que has alcanzado en entrenamientos de dos días distintos.
     public static func observedHRMax(peaks: [HRPeak]) -> Double? { peaks.count >= 2 ? peaks[1].bpm : nil }
 
     public static func zones(hrMax: Double, restingRef: Double) -> HRZones {

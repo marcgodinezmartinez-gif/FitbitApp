@@ -132,7 +132,7 @@ public struct MetricsOutput: Sendable {
     public var fusedActivities: [FusedActivity]
     public var nights: [NightValues]
     public var hrMax: Double
-    /// La que has alcanzado en dos entrenamientos distintos (ALG-CAR-06) y esos dos picos.
+    /// La que has alcanzado en entrenamientos de dos días distintos (ALG-CAR-06) y esos dos picos.
     public var observedHRMax: Double?
     public var observedHRPeaks: [HRPeak]
     public var acuteLoad: Double?

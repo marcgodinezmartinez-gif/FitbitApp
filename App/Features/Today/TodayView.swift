@@ -375,7 +375,7 @@ struct DayContent: View {
             if waiting {
                 EmptyView()
             } else if let report = model.morningReport, report.periodStart == cycle.date.isoString, report.morning != nil,
-               report.recoveryScore == cycle.recovery.score {
+               report.recoveryScore == cycle.recovery.score, report.outdated(now: model.reportBasis) == nil {
                 MorningSummaryCard(report: report, tint: Palette.recovery(cycle.recovery.zone))
             } else {
                 let clock = Calendar.current.dateComponents([.hour, .minute], from: Date())

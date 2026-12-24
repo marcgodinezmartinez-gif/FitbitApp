@@ -503,10 +503,19 @@ final class AppModel {
     }
 
     func saveProfile(_ p: UserProfile) async {
+        let pastChanges = p.changesPastDays(from: profile, on: today)
+        // Si cambias las horas, con la propuesta o a mano, ya la has contestado: un cuarto de hora arriba o abajo de una semana a otra no es
+        // para volver a preguntar.
+        if p.sleepBaseOverrideMin != profile.sleepBaseOverrideMin, let asked = sleepBaseProposal { dismiss(asked) }
         profile = p
         try? db?.saveProfile(p)
         BackgroundSync.schedule(usualWakeMinutes: p.usualWakeMinutes)
         await recompute()
+        // Lo de hace más de seis meses se calculó con los datos de antes: se rehace por detrás, o en las gráficas largas quedaría un escalón.
+        guard pastChanges, !settings.demoMode else { return }
+        await restartHistory(google: false, apple: false)
+        forgetHistoryCycles()
+        continueHistoryImport()
     }
 
     // MARK: Propuestas de «Tus datos»
@@ -834,27 +843,32 @@ final class AppModel {
         output?.current.map { WeeklyPlanner.weekStart(of: $0.date).adding(days: -7) }
     }
 
+    /// Tus datos de ahora: los informes que se escribieron con otros se rehacen, o dicen con cuáles se escribieron.
+    var reportBasis: ReportBasis { ReportBasis(profile: displayProfile, on: today) }
+
     func loadReports() {
         guard !settings.demoMode, let db, let today = output?.current?.date else { return }
         morningReport = db.aiReport(.morning, periodStart: today)
         weeklyAIReport = lastWeekStart.flatMap { db.aiReport(.weekly, periodStart: $0) }
     }
 
-    /// Tras sincronizar: resumen de esta mañana (cuando ya hay recuperación; se rehace si cambia) e informe de la semana
-    /// pasada, si están activados. Un intento fallido no se repite hasta pasadas 3 horas.
+    /// Tras sincronizar: resumen de esta mañana (cuando ya hay recuperación) e informe de la semana pasada, si están activados. Se rehacen
+    /// si cambia la recuperación o los datos tuyos con los que se escribieron. Un intento fallido no se repite hasta pasadas 3 horas.
     func generateReportsIfNeeded() async {
         guard !reportsInFlight, !settings.demoMode, settings.coachEnabled, settings.coachMode == .personal,
               let cur = output?.current else { return }
         reportsInFlight = true
         defer { reportsInFlight = false }
         if settings.aiMorningSummary, cur.sleep != nil, let score = cur.recovery.score,
-           morningReport?.periodStart != cur.date.isoString || morningReport?.recoveryScore != score {
+           morningReport?.periodStart != cur.date.isoString || morningReport?.recoveryScore != score
+            || morningReport?.outdated(now: reportBasis) != nil {
             let key = "morning:\(cur.date.isoString):\(score)"
             if canRetry(key), let error = await writeMorningSummary(force: false), !error.isEmpty, !Task.isCancelled {
                 reportFailures[key] = Date()
             }
         }
-        if settings.aiWeeklyReport, let monday = lastWeekStart, weeklyAIReport?.periodStart != monday.isoString, isLastWeekComplete {
+        if settings.aiWeeklyReport, let monday = lastWeekStart, isLastWeekComplete,
+           weeklyAIReport?.periodStart != monday.isoString || weeklyAIReport?.outdated(now: reportBasis) != nil {
             let key = "weekly:\(monday.isoString)"
             if canRetry(key), let error = await writeWeeklyReport(force: false), !error.isEmpty, !Task.isCancelled {
                 reportFailures[key] = Date()

@@ -21,7 +21,7 @@ struct AIReportLabel: View {
     }
 }
 
-/// Quién lo ha redactado y el botón para volver a hacerlo. `rewrite` devuelve el error, si lo hay.
+/// Quién lo ha redactado y el botón para volver a hacerlo, y con qué datos tuyos si ya son otros. `rewrite` devuelve el error, si lo hay.
 struct AIReportFooter: View {
     @Environment(AppModel.self) private var model
     let report: AIReport
@@ -41,6 +41,9 @@ struct AIReportFooter: View {
                 .disabled(model.isWritingReport)
                 .accessibilityLabel("Volver a redactar")
             }
+        }
+        if let old = report.outdated(now: model.reportBasis) {
+            Text(old).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         if let error { Text(error).font(.caption).foregroundStyle(Palette.recoveryLow) }
     }

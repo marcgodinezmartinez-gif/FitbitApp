@@ -233,6 +233,9 @@ struct RunAICard: View {
                     Label(p, systemImage: "arrow.up.forward.circle.fill").font(.subheadline).foregroundStyle(Palette.recoveryMedium)
                 }
                 Label(n.proximaSesion, systemImage: "calendar").font(.subheadline.weight(.semibold))
+                if let old = report?.outdated(now: model.reportBasis) {
+                    Text(old).font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
                 if report?.provider != "demo" {
                     Button("Volver a analizar") { Task { await write(force: true) } }.font(.footnote).disabled(working)
                 }

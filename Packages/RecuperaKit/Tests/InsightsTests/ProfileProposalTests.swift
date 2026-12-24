@@ -73,6 +73,12 @@ import MetricsKit
         #expect(SleepBaseProposal.make(cycles: cycles(weeks: 8, workday: 390, weekend: 480), profile: UserProfile(), dismissed: nil, today: today) == nil)
         #expect(SleepBaseProposal.make(cycles: c, profile: UserProfile(sleepBaseOverrideMin: 450), dismissed: nil, today: today) == nil)
         #expect(SleepBaseProposal.make(cycles: c, profile: UserProfile(), dismissed: 450, today: today) == nil)
+        // Aceptadas 7 h 30, un cuarto de hora más tampoco es para preguntar otra vez; más de media hora, sí.
+        let mine = UserProfile(sleepBaseOverrideMin: 450)
+        let later = cycles(weeks: 8, workday: 390, weekend: 450)
+        #expect(SleepBaseProposal.make(cycles: later, profile: mine, dismissed: nil, today: today)?.minutes == 465)
+        #expect(SleepBaseProposal.make(cycles: later, profile: mine, dismissed: 450, today: today) == nil)
+        #expect(SleepBaseProposal.make(cycles: cycles(weeks: 8, workday: 390, weekend: 560), profile: mine, dismissed: 450, today: today)?.minutes == 525)
     }
 
     /// Con menos horas de base, menos deuda y una hora de acostarse más tarde.
