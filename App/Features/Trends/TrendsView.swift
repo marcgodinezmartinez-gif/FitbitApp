@@ -310,31 +310,60 @@ struct WeeklyReportCard: View {
     }
 }
 
-/// Impacto de cada hábito del diario sobre la recuperación (± puntos, IC 95 %, días).
+/// Impacto de cada hábito del diario sobre la recuperación del día siguiente: puntos, entre qué valores y con cuántos días.
 struct HabitImpactCard: View {
     let impacts: [HabitImpact]
 
     var body: some View {
         let labels = JournalCatalog.labels
         let shown = impacts.filter { $0.status != .needMoreData }
+        let early = impacts.filter { $0.status == .needMoreData && $0.nYes > 0 }
         Card {
             SectionHeader(title: "Qué afecta a tu recuperación")
-            if shown.isEmpty {
-                Text("Responde el diario unos días (al menos 5 con y 5 sin cada hábito) para ver su efecto.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+            ForEach(shown, id: \.questionKey) { h in row(h, label: labels[h.questionKey] ?? h.questionKey) }
+            if !early.isEmpty {
+                let list = early.map { "\(labels[$0.questionKey] ?? $0.questionKey) (\(progress($0)))" }.joined(separator: ", ")
+                Text("Aún es pronto para saberlo: \(list).").font(.footnote).foregroundStyle(Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(shown, id: \.questionKey) { h in
-                HStack {
-                    Text(labels[h.questionKey] ?? h.questionKey).font(.subheadline)
-                    Spacer()
-                    if h.status == .effect, let e = h.effect {
-                        Text("\(Format.signed(e, digits: 1)) puntos").font(.subheadline.weight(.semibold)).monospacedDigit()
-                            .foregroundStyle(e >= 0 ? Palette.recoveryHigh : Palette.recoveryLow)
-                    } else {
-                        Text("sin efecto claro").font(.footnote).foregroundStyle(Palette.textSecondary)
-                    }
-                }
+            if shown.isEmpty {
+                Text("Responde el diario cada día. Con \(HabitImpact.minEach) días con un hábito, \(HabitImpact.minEach) sin él y cuatro semanas en total, aquí verás si te afecta.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private func row(_ h: HabitImpact, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.subheadline)
+                Spacer()
+                switch h.status {
+                case .effect:
+                    Text("\(Format.signed(h.effect ?? 0)) puntos").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle((h.effect ?? 0) >= 0 ? Palette.recoveryHigh : Palette.recoveryLow)
+                case .hint:
+                    Text((h.effect ?? 0) >= 0 ? "parece que suma" : "parece que resta").font(.footnote.weight(.semibold))
+                case .noClearEffect, .notSeparable, .needMoreData:
+                    Text(h.status == .notSeparable ? "no se puede saber" : "sin efecto claro").font(.footnote).foregroundStyle(Palette.textSecondary)
+                }
+            }
+            Text(detail(h)).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func detail(_ h: HabitImpact) -> String {
+        if h.status == .notSeparable { return "Coincide casi siempre con el fin de semana o con tu carga: no se distingue cuál es" }
+        let days = "\(h.nYes) días con él, \(h.nNo) sin él"
+        guard h.status == .effect, let lo = h.ciLow, let hi = h.ciHigh else { return days }
+        return "entre \(Format.signed(lo)) y \(Format.signed(hi)) · \(days)"
+    }
+
+    /// Lo que lleva de lo que hace falta: «4 de 10 días con él».
+    private func progress(_ h: HabitImpact) -> String {
+        if h.nYes < HabitImpact.minEach { return "\(h.nYes) de \(HabitImpact.minEach) días con él" }
+        if h.nNo < HabitImpact.minEach { return "\(h.nNo) de \(HabitImpact.minEach) días sin él" }
+        return "\(h.nYes + h.nNo) de \(HabitImpact.minDays) días"
     }
 }

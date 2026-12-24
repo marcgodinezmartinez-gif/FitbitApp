@@ -199,17 +199,34 @@ public enum HealthMonitor {
 
 public struct HabitImpact: Hashable, Codable, Sendable {
     public var questionKey: String
+    /// Puntos de recuperación al día siguiente y su intervalo de confianza del 95 %.
     public var effect: Double?
     public var ciLow: Double?
     public var ciHigh: Double?
     public var nYes: Int
     public var nNo: Int
+    /// El intervalo del 99 % tampoco incluye el 0. Con el del 95 %, uno de cada veinte hábitos que no hacen nada parecería que sí.
+    public var isClear: Bool?
 
-    public enum Status: String, Codable, Sendable { case needMoreData, noClearEffect, effect }
+    public enum Status: String, Codable, Sendable {
+        /// Aún es pronto para saberlo.
+        case needMoreData
+        /// Coincide siempre con el fin de semana o con la carga: no se puede saber cuál de los dos es.
+        case notSeparable
+        case noClearEffect
+        /// Apunta a que afecta, pero todavía puede ser casualidad.
+        case hint
+        case effect
+    }
+
+    /// Diez días con el hábito, diez sin él y cuatro semanas en total: con menos, lo que pasa el corte sale muy exagerado.
+    public static let minEach = 10, minDays = 28
 
     public var status: Status {
-        guard nYes >= 5, nNo >= 5, let lo = ciLow, let hi = ciHigh else { return .needMoreData }
-        return (lo <= 0 && hi >= 0) ? .noClearEffect : .effect
+        guard nYes >= Self.minEach, nNo >= Self.minEach, nYes + nNo >= Self.minDays else { return .needMoreData }
+        guard let lo = ciLow, let hi = ciHigh else { return .notSeparable }
+        if lo <= 0, hi >= 0 { return .noClearEffect }
+        return isClear == true ? .effect : .hint
     }
 }
 
@@ -228,43 +245,57 @@ public struct HabitDay: Hashable, Sendable {
 }
 
 public enum HabitImpactCalculator {
-    /// Recuperación_{t+1} = β₀ + β_h·h_t + β_c·Carga_t + β_f·FinDeSemana_t; IC 95 % por *bootstrap* por bloques de 7 días.
-    public static func impact(questionKey: String, days: [HabitDay], resamples: Int = 1000, seed: UInt64 = 42) -> HabitImpact {
+    /// Recuperación_{t+1} = β₀ + β_h·h_t + β_c·Carga_t + β_f·FinDeSemana_t, por mínimos cuadrados. El intervalo es el de la t de Student,
+    /// ensanchado si el hábito y la recuperación van por rachas (dos días seguidos parecidos no son dos pruebas).
+    public static func impact(questionKey: String, days: [HabitDay]) -> HabitImpact {
         let sorted = days.sorted { $0.date < $1.date }
         let nYes = sorted.filter(\.habit).count
-        let nNo = sorted.count - nYes
-        guard nYes >= 5, nNo >= 5 else {
-            return HabitImpact(questionKey: questionKey, effect: nil, ciLow: nil, ciHigh: nil, nYes: nYes, nNo: nNo)
-        }
-        guard let beta = fit(sorted) else {
-            return HabitImpact(questionKey: questionKey, effect: nil, ciLow: nil, ciHigh: nil, nYes: nYes, nNo: nNo)
-        }
-        // Bootstrap por bloques de 7 días.
-        let blocks = stride(from: 0, to: sorted.count, by: 7).map { Array(sorted[$0..<min($0 + 7, sorted.count)]) }
-        var rng = SeededGenerator(seed: seed)
-        var estimates: [Double] = []
-        for _ in 0..<resamples {
-            var sample: [HabitDay] = []
-            while sample.count < sorted.count {
-                sample.append(contentsOf: blocks[Int.random(in: 0..<blocks.count, using: &rng)])
-            }
-            if let b = fit(Array(sample.prefix(sorted.count))) { estimates.append(b) }
-        }
-        let lo = Stats.percentile(estimates, 2.5)
-        let hi = Stats.percentile(estimates, 97.5)
-        return HabitImpact(questionKey: questionKey, effect: (beta * 10).rounded() / 10,
-                           ciLow: lo.map { ($0 * 10).rounded() / 10 }, ciHigh: hi.map { ($0 * 10).rounded() / 10 },
-                           nYes: nYes, nNo: nNo)
+        var out = HabitImpact(questionKey: questionKey, effect: nil, ciLow: nil, ciHigh: nil, nYes: nYes, nNo: sorted.count - nYes, isClear: nil)
+        guard out.status != .needMoreData, let f = fit(sorted) else { return out }
+        func rounded(_ x: Double) -> Double { (x * 10).rounded() / 10 }
+        let half = Stats.tQuantile(z: 1.959964, df: f.df) * f.standardError
+        out.effect = rounded(f.effect)
+        out.ciLow = rounded(f.effect - half)
+        out.ciHigh = rounded(f.effect + half)
+        out.isClear = abs(f.effect) > Stats.tQuantile(z: 2.575829, df: f.df) * f.standardError
+        return out
     }
 
-    static func fit(_ days: [HabitDay]) -> Double? {
-        let yes = days.filter(\.habit).count
-        guard yes > 0, yes < days.count else { return nil }
-        let x = days.map { [1.0, $0.habit ? 1 : 0, $0.strain, $0.date.isWeekend ? 1 : 0] }
-        let y = days.map(\.nextDayRecovery)
-        if let b = Stats.ols(x, y) { return b[1] }
-        // Si la matriz es singular (p. ej. sin fines de semana), se quita esa columna.
-        let x2 = days.map { [1.0, $0.habit ? 1 : 0, $0.strain] }
-        return Stats.ols(x2, y)?[1]
+    /// El efecto y su error típico (Frisch–Waugh: lo que el hábito tiene de propio, sin la carga ni el fin de semana).
+    static func fit(_ days: [HabitDay]) -> (effect: Double, standardError: Double, df: Int)? {
+        let habit = days.map { $0.habit ? 1.0 : 0 }, y = days.map(\.nextDayRecovery)
+        let full = days.map { [1.0, $0.strain, $0.date.isWeekend ? 1 : 0] }
+        // Si la matriz es singular (p. ej. sin fines de semana, o la misma carga siempre), se quita la columna que sobra.
+        for other in [full, days.map { [1.0, $0.strain] }, days.map { [1.0, $0.date.isWeekend ? 1 : 0] }, days.map { _ in [1.0] }] {
+            guard let own = residuals(other, habit), let rest = residuals(other, y) else { continue }
+            let xx = own.reduce(0) { $0 + $1 * $1 }, df = days.count - other[0].count - 1
+            // Si el hábito coincide con el fin de semana (o con la carga), no se puede saber cuál de los dos es.
+            guard xx > 0.05 * Double(days.count) * 0.25, df >= 10 else { return nil }
+            let effect = zip(own, rest).reduce(0) { $0 + $1.0 * $1.1 } / xx
+            let e = zip(own, rest).map { $1 - effect * $0 }
+            let variance = e.reduce(0) { $0 + $1 * $1 } / Double(df)
+            guard variance > 0 else { return nil }
+            let r = autocorrelation(e, days: days), n = Double(days.count)
+            let together = max(0, min(0.9, r + (1 + 3 * r) / n)) * max(0, autocorrelation(own, days: days))
+            return (effect, (variance / xx * (1 + together) / (1 - together)).squareRoot(), df)
+        }
+        return nil
+    }
+
+    private static func residuals(_ x: [[Double]], _ y: [Double]) -> [Double]? {
+        guard let b = Stats.ols(x, y) else { return nil }
+        return zip(x, y).map { row, v in v - zip(row, b).reduce(0) { $0 + $1.0 * $1.1 } }
+    }
+
+    /// Parecido entre un día y el siguiente (solo días seguidos).
+    private static func autocorrelation(_ v: [Double], days: [HabitDay]) -> Double {
+        let total = v.reduce(0) { $0 + $1 * $1 }
+        var sum = 0.0, pairs = 0
+        for i in 1..<max(1, v.count) where days[i].date.days(since: days[i - 1].date) == 1 {
+            sum += v[i] * v[i - 1]
+            pairs += 1
+        }
+        guard total > 0, pairs >= 5 else { return 0 }
+        return max(-1, min(0.95, sum / Double(pairs) / (total / Double(v.count))))
     }
 }

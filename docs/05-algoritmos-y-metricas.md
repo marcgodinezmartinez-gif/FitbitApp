@@ -295,7 +295,30 @@ Para cada hábito `h` con respuestas en los últimos 180 días:
 Recuperación_{t+1} = β₀ + β_h · h_t + β_c · Carga_t + β_f · FinDeSemana_t + ε
 ```
 
-Mínimos cuadrados; `β_h` = efecto en puntos de recuperación; IC 95 % por *bootstrap* por bloques de 7 días (1 000 remuestreos). Solo con ≥ 5 días «sí» y ≥ 5 «no» (mismo umbral que WHOOP). Si el IC incluye 0: «Sin efecto claro todavía». No se ajusta por el sueño de esa noche porque es parte del mecanismo. Es una asociación personal, no causalidad. Los efectos medios de [R48] sirven de referencia en los textos («en otras personas el alcohol reduce la VFC en torno a un 12 %»).
+Mínimos cuadrados; `β_h` = efecto en puntos de recuperación. No se ajusta por el sueño de esa noche porque es parte del mecanismo. Es una asociación personal, no causalidad.
+
+**Cuándo se dice algo** (`HabitImpact.status`):
+
+| Estado | Condición | Qué se enseña |
+|---|---|---|
+| Aún es pronto | Menos de 10 días con el hábito, de 10 sin él o de 28 en total | Lo que falta: «4 de 10 días con él» |
+| No se puede saber | El hábito coincide casi siempre con el fin de semana o con la carga (queda < 5 % de su variación propia) | Se dice, sin cifra |
+| Sin efecto claro | El intervalo del 95 % incluye el 0 | Sin cifra |
+| Parece que suma o resta | El del 95 % no incluye el 0, el del 99 % sí | Sin cifra |
+| Efecto | El del 99 % tampoco lo incluye | Puntos, intervalo del 95 % y días |
+
+Solo el último estado llega al análisis del día y al informe semanal.
+
+**Intervalo**: el de la t de Student con el error típico de mínimos cuadrados multiplicado por `√((1 + r_h·r_e) / (1 − r_h·r_e))`, donde `r_h` y `r_e` son el parecido de un día al siguiente del hábito (lo que tiene de propio) y del residuo: si los dos van por rachas, dos días seguidos no son dos pruebas. Hasta la 0.1.0 se usaba un *bootstrap* por bloques de 7 días y bastaban 5 días de cada. Con pocas semanas hay muy pocos bloques y el intervalo salía demasiado estrecho. Simulación con hábitos que no hacen nada (recuperación con ± 15 puntos de ruido y parecido de 0,4 entre días; 300 casos el método anterior y unos 2 000 el nuevo): veces que dice que sí afectan.
+
+| Días | Antes | Ahora, «parece» o «efecto» | Ahora, «efecto» |
+|---|---|---|---|
+| 14 | 39–57 % | (no se enseña) | (no se enseña) |
+| 28 | 15–22 % | 4–10 % | ≈ 1 % (3 % si el hábito va por rachas) |
+| 42 | 13–17 % | 4–8 % | ≈ 1 % (2 %) |
+| 90 | 7–13 % | 4–6 % | ≈ 1 % (2 %) |
+
+A cambio, un efecto real tarda en darse por bueno: uno de 10 puntos se ve como «efecto» en 1 de cada 4 casos a las seis semanas y en 2 de cada 3 a los tres meses (antes, como «parece»: la mitad y el 85 %).
 
 ## 8 bis. Análisis del día (ALG-ANA-01)
 

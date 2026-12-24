@@ -150,7 +150,7 @@ La Fitbit Air se lleva 24/7; el Apple Watch, solo para correr. Reglas completas 
 | RF-DIA-03 | Autoevaluación diaria de recuperación/energía (1–5), usada también para validar las métricas (doc. 13). | S | F2 | — |
 | RF-DIA-04 | Recordatorio opcional (NOT-08). | C | F2 | — |
 | RF-DIA-05 | Notas libres por día (tratadas como datos no confiables para el Coach, RNF-SEG-09). | C | F2 | — |
-| RF-DIA-06 | **Impacto de hábitos**: efecto estimado de cada hábito sobre la recuperación del día siguiente, con intervalo de confianza y nº de días; solo se muestra con ≥ 5 días «sí» y ≥ 5 días «no». | S | F3 | DIA-01 |
+| RF-DIA-06 | **Impacto de hábitos**: efecto estimado de cada hábito sobre la recuperación del día siguiente, con intervalo de confianza y nº de días. Con menos de 10 días «sí», 10 «no» o 28 en total se dice que aún es pronto y cuánto falta; la cifra solo sale cuando es muy difícil que sea casualidad. | S | F3 | DIA-01 |
 
 ## 10. Tendencias e informes (TEN, INF)
 
@@ -358,8 +358,8 @@ Y la app vuelve a la pantalla de bienvenida
 **RF-DIA-06 · Impacto de hábitos**
 
 ```gherkin
-Dado un usuario con 8 días «alcohol: sí» y 20 días «alcohol: no» con recuperación calculada al día siguiente
-Cuando abre «Impacto de hábitos»
-Entonces ve el efecto estimado (p. ej. «−9 puntos de recuperación, IC 95 % −15 a −3, 28 días»)
-Y los hábitos con menos de 5 días en alguno de los grupos aparecen como «Necesitamos más datos»
+Dado un usuario con 20 días «alcohol: sí» y 40 días «alcohol: no» con recuperación calculada al día siguiente
+Cuando abre Tendencias › «Qué afecta a tu recuperación»
+Entonces ve el efecto estimado, su intervalo y los días (p. ej. «−14 puntos · entre −21 y −7 · 20 días con él, 40 sin él»)
+Y los hábitos con menos de 10 días en alguno de los grupos aparecen en «Aún es pronto para saberlo», con lo que les falta
 ```

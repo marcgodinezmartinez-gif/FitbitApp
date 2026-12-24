@@ -58,6 +58,12 @@ public enum Stats {
         return sxy / (sxx * syy).squareRoot()
     }
 
+    /// Cuantil de la t de Student a partir del de la normal (desarrollo de Cornish–Fisher; error < 0,5 % con 10 grados de libertad o más).
+    public static func tQuantile(z: Double, df: Int) -> Double {
+        let v = Double(max(1, df)), z3 = z * z * z, z5 = z3 * z * z
+        return z + (z3 + z) / (4 * v) + (5 * z5 + 16 * z3 + 3 * z) / (96 * v * v)
+    }
+
     /// Mínimos cuadrados: devuelve los coeficientes β para X (filas = observaciones, con la columna
     /// de unos ya incluida) e y. Resuelve (XᵀX)β = Xᵀy por eliminación gaussiana con pivote.
     public static func ols(_ x: [[Double]], _ y: [Double]) -> [Double]? {
@@ -84,7 +90,7 @@ public enum Stats {
     }
 }
 
-/// Generador pseudoaleatorio determinista (SplitMix64) para *bootstrap* reproducible.
+/// Generador pseudoaleatorio determinista (SplitMix64): los datos de ejemplo salen siempre iguales.
 public struct SeededGenerator: RandomNumberGenerator, Sendable {
     private var state: UInt64
 

@@ -166,20 +166,64 @@ import Testing
 }
 
 @Suite struct HabitTests {
-    @Test func detectsNegativeEffect() {
+    /// Días seguidos con un hábito que pesa `effect` puntos y ruido de ± 15 que se parece de un día a otro, como la recuperación.
+    func days(_ n: Int, effect: Double, chance: Double, seed: UInt64) -> [HabitDay] {
+        var rng = SeededGenerator(seed: seed)
+        func normal() -> Double {
+            (-2 * log(Double.random(in: 1e-9...1, using: &rng))).squareRoot() * cos(2 * .pi * Double.random(in: 0...1, using: &rng))
+        }
+        var noise = normal()
+        return (0..<n).map { i in
+            noise = 0.4 * noise + 0.84.squareRoot() * normal()
+            let habit = Double.random(in: 0...1, using: &rng) < chance, strain = max(0, min(21, 10 + 4 * normal()))
+            return HabitDay(date: LocalDate(year: 2026, month: 7, day: 1).adding(days: i), habit: habit, strain: strain,
+                            nextDayRecovery: 60 + (habit ? effect : 0) - 0.8 * (strain - 10) + 15 * noise)
+        }
+    }
+
+    @Test func detectsNegativeEffect() throws {
         var days: [HabitDay] = []
         for i in 0..<40 {
             let habit = i % 3 == 0
             days.append(HabitDay(date: LocalDate(year: 2026, month: 7, day: 1).adding(days: i), habit: habit,
                                  strain: Double(10 + i % 4), nextDayRecovery: (habit ? 50 : 65) + Double(i % 5)))
         }
-        let r = HabitImpactCalculator.impact(questionKey: "alcohol", days: days, resamples: 300)
+        let r = HabitImpactCalculator.impact(questionKey: "alcohol", days: days)
         #expect(r.status == .effect)
-        #expect((r.effect ?? 0) < -10)
+        #expect(try #require(r.effect) < -10 && #require(r.ciLow) < #require(r.effect) && #require(r.ciHigh) < 0)
     }
 
-    @Test func needsFiveOfEach() {
-        let days = (0..<8).map { HabitDay(date: LocalDate(year: 2026, month: 7, day: 1 + $0), habit: $0 < 3, strain: 10, nextDayRecovery: 60) }
-        #expect(HabitImpactCalculator.impact(questionKey: "x", days: days).status == .needMoreData)
+    /// Diez días de cada y cuatro semanas en total.
+    @Test func needsEnoughDays() {
+        let all = days(60, effect: -20, chance: 0.5, seed: 3)
+        #expect(HabitImpactCalculator.impact(questionKey: "x", days: Array(all.prefix(27))).status == .needMoreData)
+        #expect(HabitImpactCalculator.impact(questionKey: "x", days: all).status == .effect)
+        let few = all.filter { !$0.habit } + all.filter(\.habit).prefix(9)
+        let r = HabitImpactCalculator.impact(questionKey: "x", days: few)
+        #expect(r.status == .needMoreData && r.nYes == 9 && r.effect == nil)
+    }
+
+    /// Hábitos que no hacen nada: casi nunca se dice que sí (con el método anterior, uno de cada siete a las seis semanas).
+    @Test func habitsThatDoNothingStayQuiet() {
+        let results = (0..<400).map { HabitImpactCalculator.impact(questionKey: "x", days: days(42, effect: 0, chance: 0.45, seed: UInt64($0) &* 7919 &+ 11)).status }
+        let known = results.filter { $0 != .needMoreData }
+        #expect(known.count > 350)
+        #expect(known.filter { $0 == .effect }.count <= known.count / 40)
+        #expect(known.filter { $0 != .noClearEffect }.count <= known.count / 12)
+    }
+
+    /// Y uno que resta 12 puntos se ve en unos meses, con el valor real dentro del intervalo.
+    @Test func realEffectsShowUp() {
+        let results = (0..<100).map { HabitImpactCalculator.impact(questionKey: "x", days: days(120, effect: -12, chance: 0.35, seed: UInt64($0) &* 104_729 &+ 5)) }
+        #expect(results.filter { $0.status == .effect }.count >= 80)
+        #expect(results.filter { ($0.ciLow ?? 0) <= -12 && ($0.ciHigh ?? 0) >= -12 }.count >= 88)
+    }
+
+    /// Si solo bebes los fines de semana, no se puede separar una cosa de la otra: mejor callar.
+    @Test func aHabitThatIsTheWeekendSaysNothing() {
+        let weekend = days(60, effect: -15, chance: 0.5, seed: 9).map {
+            HabitDay(date: $0.date, habit: $0.date.isWeekend, strain: $0.strain, nextDayRecovery: $0.nextDayRecovery)
+        }
+        #expect(HabitImpactCalculator.impact(questionKey: "x", days: weekend).status == .notSeparable)
     }
 }

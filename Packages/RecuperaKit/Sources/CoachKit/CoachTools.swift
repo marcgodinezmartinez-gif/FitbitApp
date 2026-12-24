@@ -546,7 +546,8 @@ public enum CoachTools {
         return ["habitos": .array(s.output.habitImpacts.map { h in
             .compact([
                 ("habito", .string(labels[h.questionKey] ?? h.questionKey)),
-                ("estado", .string(["effect": "efecto", "noClearEffect": "sin_efecto_claro", "needMoreData": "faltan_datos"][h.status.rawValue]
+                ("estado", .string(["effect": "efecto", "hint": "indicio", "noClearEffect": "sin_efecto_claro", "notSeparable": "no_se_distingue_del_fin_de_semana_o_la_carga",
+                                    "needMoreData": "faltan_datos"][h.status.rawValue]
                     ?? h.status.rawValue)),
                 ("efecto_en_recuperacion_puntos", .rounded(h.effect)),
                 ("ic95_min", .rounded(h.ciLow)), ("ic95_max", .rounded(h.ciHigh)),
