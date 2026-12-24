@@ -191,6 +191,31 @@ import Testing
         }
     }
 
+    /// Un plan hecho cuando la tirada larga de la semana ya ha pasado, o la has corrido hoy: la siguiente crece un 10 % desde lo que has
+    /// corrido de verdad, no desde la que el plan habría puesto.
+    @Test func theNextLongRunGrowsFromWhatYouRan() throws {
+        for (hoy, larga, corrida) in [(4, 7, true), (4, 6, false), (1, 3, false), (3, 3, true), (3, 3, false)] {
+            // `hoy`: días desde el miércoles 30; `corrida`: la larga se ha hecho hoy.
+            let day = today.adding(days: hoy)
+            for km in [20.0, 35, 50] {
+                var runs = history(weeklyKm: km, longestKm: km / 3).summaries
+                let longest = (runs.map(\.distanceM).max() ?? 0) / 1000
+                if corrida {
+                    var run = runs[0]
+                    run.id = "hoy"
+                    run.start = day.startDate(utcOffsetSeconds: 0).addingTimeInterval(8 * 3600)
+                    run.distanceM = longest * 1000
+                    runs.append(run)
+                }
+                let race = GoalRace(name: "", date: day.adding(days: 70).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: 21_097.5)
+                let plan = PlanBuilder.build(goal: race, vdot: 42, history: RunHistory(summaries: runs), today: day, utcOffsetSeconds: 0,
+                                             daysPerWeek: 4, longRunWeekday: larga)
+                let next = try #require(plan.sessions.first { $0.workout.kind == .long && !(corrida && $0.date == day) })
+                #expect(next.workout.estimatedMeters / 1000 <= longest * 1.1 + 0.01, "\(Int(km)) km, hoy +\(hoy), larga \(larga), corrida \(corrida)")
+            }
+        }
+    }
+
     /// Con 30 km por semana, una media llega a tiradas de 17 km; con 40, un maratón se queda corto y se dice.
     @Test func longRunsReachWhatTheRaceNeedsOrItSaysSo() throws {
         func plan(_ meters: Double, km: Double, weeks: Int, days: Int) -> TrainingPlan {
@@ -208,6 +233,47 @@ import Testing
         #expect(plan(10_000, km: 15, weeks: 4, days: 3).shortfall(today: today)?.wantedKm == 12)
         // Pasada la última tirada larga, ya no hay nada que avisar.
         #expect(marathon.shortfall(today: LocalDate(marathon.goal.date, utcOffsetSeconds: 0).adding(days: -3)) == nil)
+    }
+
+    /// A diez días de una media, los 17 km de hace cuatro cuentan; sin ellos, se avisa con lo más largo que has corrido.
+    @Test func whatYouHaveAlreadyRunCounts() throws {
+        func short(_ longest: Double, days: Int, ago: Int = 4) -> (longestKm: Double, wantedKm: Double)? {
+            let race = GoalRace(name: "", date: today.adding(days: days).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: 21_097.5)
+            let plan = PlanBuilder.build(goal: race, vdot: 42, history: history(weeklyKm: 30, longestKm: 10), today: today, utcOffsetSeconds: 0,
+                                         daysPerWeek: 4, longRunWeekday: 7)
+            return plan.shortfall(today: today, runs: [RunDay(id: "r", date: today.adding(days: -ago), distanceM: longest * 1000)])
+        }
+        #expect(short(17, days: 10) == nil && short(17, days: 17) == nil)
+        #expect(try #require(short(11, days: 10)).longestKm == 11)
+        // En un plan de 16 semanas, una tirada de hoy no calla el aviso: para entonces ya no contará.
+        #expect(try #require(short(17, days: 18 * 7, ago: 0)?.longestKm ?? 0) < 15.3 || short(17, days: 18 * 7, ago: 0) == nil)
+        let marathon = GoalRace(name: "", date: today.adding(days: 112).startDate(utcOffsetSeconds: 0), distanceM: 42_195)
+        let plan = PlanBuilder.build(goal: marathon, vdot: 42, history: history(weeklyKm: 40, longestKm: 14), today: today, utcOffsetSeconds: 0,
+                                     daysPerWeek: 4, longRunWeekday: 7)
+        #expect(plan.shortfall(today: today, runs: [RunDay(id: "r", date: today, distanceM: 29_000)])?.wantedKm == 29)
+    }
+
+    /// Lo que se aconseja cuando no se llega es lo que de verdad alarga la tirada.
+    @Test func theAdviceIsWhatWouldHelp() throws {
+        func advice(_ meters: Double, km: Double, weeks: Int, days: Int, now: Double? = nil) throws -> PlanShortfall? {
+            let race = GoalRace(name: "", date: today.adding(days: weeks * 7 + 4).startDate(utcOffsetSeconds: 0).addingTimeInterval(9 * 3600), distanceM: meters)
+            let plan = PlanBuilder.build(goal: race, vdot: 42, history: history(weeklyKm: km, longestKm: km / 3), today: today, utcOffsetSeconds: 0,
+                                         daysPerWeek: days, longRunWeekday: 7)
+            return PlanBuilder.shortfall(of: plan, vdot: 42, history: history(weeklyKm: now ?? km, longestKm: (now ?? km) / 3), runs: [], today: today,
+                                         utcOffsetSeconds: 0)
+        }
+        // Un maratón con 60 km por semana en 4 días: se queda en 25 km por mucho que se aplace; con 5, llega.
+        let four = try #require(try advice(42_195, km: 60, weeks: 14, days: 4))
+        guard case .moreDays(5, let longest) = four.remedy else { Issue.record("\(four)"); return }
+        #expect(four.longestKm <= 25 && longest >= 0.9 * 29)
+        // Con 40 km no caben ni más días ni sirven más semanas: faltan km.
+        #expect(try advice(42_195, km: 40, weeks: 20, days: 6)?.remedy == .moreKm)
+        // Un 10K a cuatro semanas con 15 km por semana: con más tiempo, sí.
+        #expect(try advice(10_000, km: 15, weeks: 4, days: 3)?.remedy == .moreWeeks)
+        // Desde que lo hiciste corres el doble: basta con rehacerlo.
+        guard case .rebuild(let now) = try #require(try advice(21_097.5, km: 15, weeks: 8, days: 3, now: 35)).remedy else { Issue.record("no propone rehacerlo"); return }
+        #expect(now >= 0.9 * 17)
+        #expect(try advice(21_097.5, km: 30, weeks: 12, days: 4) == nil)
     }
 
     /// Un plan de la versión anterior, con unas series de 13 km y una tirada de 11: se propone rehacerlo.

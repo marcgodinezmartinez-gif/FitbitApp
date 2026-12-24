@@ -21,7 +21,7 @@ struct RunsHubView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if runs.summaries.isEmpty {
-                        if runs.isLoading {
+                        if runs.isLoading || !model.hasLoaded || (model.output != nil && !runs.hasLoaded) {
                             ProgressView("Analizando tus carreras…").frame(maxWidth: .infinity).padding(.top, 80)
                         } else {
                             StateCard(symbol: "figure.run", title: "Aún no hay carreras",

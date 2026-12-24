@@ -433,7 +433,7 @@ struct TrainingCard: View {
                 if let reason = runs.rebuildReason {
                     RebuildPlanNotice(reason: reason) { settingUp = true }
                 } else {
-                    PlanShortfallNotice(plan: plan, today: runs.today)
+                    PlanShortfallNotice(plan: plan, shortfall: runs.shortfall) { settingUp = true }
                 }
                 NavigationLink {
                     PlanView()
@@ -469,19 +469,40 @@ struct TrainingCard: View {
     }
 }
 
-/// Con tus km y las semanas que quedan, el plan no llega a la tirada larga que pide la carrera.
+/// El plan no llega a la tirada larga que pide la carrera: hasta dónde llega y qué la alargaría.
 struct PlanShortfallNotice: View {
     let plan: TrainingPlan
-    let today: LocalDate
+    let shortfall: PlanShortfall?
+    let rebuild: () -> Void
 
     var body: some View {
-        if let s = plan.shortfall(today: today) {
-            Label {
-                Text("Con los km que corres ahora y las semanas que quedan, tu tirada más larga será de \(RunFormat.distance(s.longestKm * 1000)), y para esta carrera conviene llegar a unos \(Int(s.wantedKm)) km. Subir más deprisa sería arriesgado: si puedes, date más semanas o prepara antes una más corta.")
-                    .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.recoveryMedium)
+        if let s = shortfall {
+            VStack(alignment: .leading, spacing: 8) {
+                Label {
+                    Text(text(s)).font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.recoveryMedium)
+                }
+                switch s.remedy {
+                case .rebuild, .moreDays: Button("Rehacer el plan", action: rebuild).buttonStyle(.bordered).font(.subheadline.weight(.semibold))
+                case .moreWeeks, .moreKm: EmptyView()
+                }
             }
+        }
+    }
+
+    private func text(_ s: PlanShortfall) -> String {
+        func km(_ value: Double) -> String { RunFormat.distance(value * 1000) }
+        let reach = "tu tirada más larga será de \(km(s.longestKm)), y para esta carrera conviene llegar a unos \(Int(s.wantedKm)) km."
+        switch s.remedy {
+        case .rebuild(let longest):
+            return "En este plan, \(reach) Con lo que corres ahora, si lo rehaces llegará a \(km(longest))."
+        case .moreDays(let days, let longest):
+            return "Con \(plan.daysPerWeek) días por semana, \(reach) Con \(days) llegaría a \(km(longest)): puedes cambiarlo al rehacer el plan."
+        case .moreWeeks:
+            return "Con los km que corres ahora y las semanas que quedan, \(reach) Subir más deprisa sería arriesgado: si puedes, date más semanas o prepara antes una más corta."
+        case .moreKm:
+            return "Con los km que corres ahora, \(reach) Subir más deprisa sería arriesgado: conviene sumar antes más km por semana o preparar una más corta."
         }
     }
 }
@@ -618,7 +639,7 @@ struct PlanView: View {
                     if let reason = runs.rebuildReason {
                         RebuildPlanNotice(reason: reason) { settingUp = true }
                     } else {
-                        PlanShortfallNotice(plan: plan, today: runs.today)
+                        PlanShortfallNotice(plan: plan, shortfall: runs.shortfall) { settingUp = true }
                     }
                     if let message { Text(message).font(.footnote) }
                 }

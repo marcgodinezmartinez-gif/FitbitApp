@@ -101,14 +101,15 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
         sessions.filter { $0.workout.kind == .long }.map { $0.workout.estimatedMeters / 1000 }.max()
     }
 
-    /// Si con tus km y las semanas que quedan el plan no llega a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia
-    /// de la carrera): hasta cuánto llega y cuánto conviene. No se mira cuando ya no queda ninguna.
-    public func shortfall(today: LocalDate) -> (longestKm: Double, wantedKm: Double)? {
-        let wanted = PlanBuilder.wantedLong(goal.standardDistance)
-        guard sessions.contains(where: { $0.date >= today && $0.workout.kind == .long }), let longest = longestLongKm,
-              longest < min(0.9 * wanted, goal.distanceM / 1000)
-        else { return nil }
-        return (longest, wanted)
+    /// Si el plan no llega a la tirada larga que conviene para esa carrera (ni al 90 % ni a la distancia de la carrera): hasta cuánto llega
+    /// y cuánto conviene. `runs`: lo que ya has corrido, que cuenta si es de los 45 días de antes de la carrera (si no, a diez días de una
+    /// media diría que te faltan 17 km que acabas de hacer). No se mira cuando ya no queda ninguna tirada.
+    public func shortfall(today: LocalDate, runs: [RunDay] = []) -> (longestKm: Double, wantedKm: Double)? {
+        guard sessions.contains(where: { $0.date >= today && $0.workout.kind == .long }), let planned = longestLongKm else { return nil }
+        let race = PlanAdapter.raceDay(self) ?? today
+        let done = runs.filter { $0.date <= today && race.days(since: $0.date) <= 45 }.map(\.distanceM).max() ?? 0
+        let longest = max(planned, done / 1000)
+        return longest < PlanBuilder.enoughLong(goal) ? (longest, PlanBuilder.wantedLong(goal.standardDistance)) : nil
     }
 
     /// Si a alguna semana que queda le tocan unas series más largas que su tirada larga. Pasaba en los planes con pocos km hechos con la
@@ -122,6 +123,25 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
 
     /// Próxima sesión desde hoy (incluida).
     public func next(from today: LocalDate) -> PlannedSession? { sessions.filter { $0.date >= today }.min { $0.date < $1.date } }
+}
+
+/// El plan no llega a la tirada larga que conviene para su carrera, y qué la alargaría.
+public struct PlanShortfall: Sendable, Hashable {
+    public enum Remedy: Sendable, Hashable {
+        /// Rehacerlo tal cual: ahora corres más que cuando se hizo.
+        case rebuild(longestKm: Double)
+        /// Salir más días por semana.
+        case moreDays(Int, longestKm: Double)
+        /// Más semanas hasta la carrera.
+        case moreWeeks
+        /// Ni más días ni más semanas: antes hacen falta más km.
+        case moreKm
+    }
+
+    /// Hasta cuánto llega la más larga y cuánto conviene (km).
+    public var longestKm: Double
+    public var wantedKm: Double
+    public var remedy: Remedy
 }
 
 public enum SessionStatus: Hashable, Sendable {
@@ -163,6 +183,37 @@ public enum PlanBuilder {
         case .half: return 17
         default: return 29
         }
+    }
+
+    /// Con una tirada así ya se llega bien a la carrera: el 90 % de la que conviene o la distancia entera (km).
+    static func enoughLong(_ goal: GoalRace) -> Double { min(0.9 * wantedLong(goal.standardDistance), goal.distanceM / 1000) }
+
+    /// Si el plan se queda corto, qué lo arreglaría: se prueba a rehacerlo cambiando una sola cosa cada vez. Gana lo primero que llegue a la
+    /// tirada que conviene; si nada llega, lo que más la alargue (un 10 % al menos).
+    public static func shortfall(of plan: TrainingPlan, vdot: Double, history: RunHistory, runs: [RunDay], today: LocalDate,
+                                 utcOffsetSeconds: Int) -> PlanShortfall? {
+        guard let short = plan.shortfall(today: today, runs: runs) else { return nil }
+        func longest(days: Int, weeksLater: Int = 0) -> Double {
+            var goal = plan.goal
+            goal.date += Double(weeksLater) * 7 * 86_400
+            return build(goal: goal, vdot: vdot, history: history, today: today, utcOffsetSeconds: utcOffsetSeconds, daysPerWeek: days,
+                         longRunWeekday: plan.longRunWeekday).longestLongKm ?? 0
+        }
+        let same = longest(days: plan.daysPerWeek)
+        var options: [(remedy: PlanShortfall.Remedy, km: Double)] = [(.rebuild(longestKm: same), same)]
+        let most = maxDays(history: history, today: today)
+        if most > plan.daysPerWeek {
+            options += ((plan.daysPerWeek + 1)...most).map { days in
+                let km = longest(days: days)
+                return (.moreDays(days, longestKm: km), km)
+            }
+        }
+        // El plan más largo es de 24 semanas.
+        let weeks = RunHistory.weekStart(LocalDate(plan.goal.date, utcOffsetSeconds: utcOffsetSeconds)).days(since: RunHistory.weekStart(today)) / 7 + 1
+        if weeks < 24 { options.append((.moreWeeks, longest(days: plan.daysPerWeek, weeksLater: 24 - weeks))) }
+        let best = options.first { $0.km >= enoughLong(plan.goal) }
+            ?? options.filter { $0.km >= short.longestKm * 1.1 }.max { $0.km < $1.km }
+        return PlanShortfall(longestKm: short.longestKm, wantedKm: short.wantedKm, remedy: best?.remedy ?? .moreKm)
     }
 
     static func growth(_ d: RaceDistance) -> Double {
@@ -247,6 +298,8 @@ public enum PlanBuilder {
 
         var weeks: [PlanWeek] = []
         var longSoFar = longest30
+        // Si la tirada larga de esta semana ya ha pasado (o es hoy y ya has corrido), no va a correrse: la siguiente crece desde lo hecho.
+        let firstLeft = history.summaries.contains { $0.date == today } ? today.adding(days: 1) : today
         // Lo que suman de verdad la última semana entera y la mayor: con pocos días y muchos km, no todo el volumen cabe, y la descarga y el
         // afinamiento tienen que bajar de ahí.
         var lastPlanned = Double.infinity, topPlanned = 0.0
@@ -307,7 +360,9 @@ public enum PlanBuilder {
                 longKm = min(longCap, max(longKm, (target - qualityKm) / (1 + easyShare * Double(easyCount))))
             }
             longKm = min((longKm * 2).rounded(), (longCap * 2).rounded(.down)) / 2
-            if !cutbacks[w] && phase != .taper && !isRaceWeek { longSoFar = max(longSoFar, longKm) }
+            if !cutbacks[w], phase != .taper, !isRaceWeek, start.adding(days: longRunWeekday - 1) >= firstLeft {
+                longSoFar = max(longSoFar, longKm)
+            }
             let easyKm = max(minEasy, (min((target - longKm - qualityKm) / Double(max(1, easyCount)), easyShare * longKm) * 2).rounded() / 2)
             if w < buildWeeks, !cutbacks[w] {
                 lastPlanned = longKm + qualityKm + easyKm * Double(easyCount)

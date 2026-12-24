@@ -167,6 +167,18 @@ enum WatchWorkouts {
         return (sent, true)
     }
 
+    /// Lo que el reloj tiene programado de hoy en adelante: las sesiones del plan (las marcadas y las de versiones que no las marcaban, si
+    /// están en él) y el día de la estrategia. Sin permiso no hay nada.
+    static func scheduled(from today: LocalDate, plan sessions: [PlannedSession]) async -> (sessions: [(date: LocalDate, title: String)], strategyDay: LocalDate?) {
+        guard isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return ([], nil) }
+        var found: [(date: LocalDate, title: String)] = [], strategyDay: LocalDate?
+        for item in await WorkoutScheduler.shared.scheduledWorkouts {
+            guard let day = day(item.date), day >= today, let title = title(item.plan) else { continue }
+            if isStrategy(item.plan) { strategyDay = day } else if isPlanSession(item.plan) || matches(item.plan, day, sessions) { found.append((day, title)) }
+        }
+        return (found, strategyDay)
+    }
+
     /// Quita del Watch lo que quede del plan y, si ya no hay carrera, su estrategia. Sin permiso no hay nada que quitar.
     static func removePlan(_ sessions: [PlannedSession], andStrategy: Bool, today: LocalDate) async {
         guard isSupported, await WorkoutScheduler.shared.authorizationState == .authorized else { return }

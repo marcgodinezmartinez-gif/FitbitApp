@@ -134,7 +134,12 @@ struct TodayView: View {
             openScreenshotScreen()
             // El plan, para la propuesta de hoy, aunque aún no se haya abierto Correr (el de ejemplo se hace al analizar las
             // carreras de ejemplo).
-            if model.settings.demoMode { await model.runs.refresh(model: model) } else { model.runs.loadPlanIfNeeded(model: model) }
+            if model.settings.demoMode {
+                await model.runs.refresh(model: model)
+            } else {
+                model.runs.loadPlanIfNeeded(model: model)
+                await model.runs.adoptWatch(model: model)
+            }
         }
         .sheet(isPresented: $showAnalysis) {
             if let date = model.displayedCycle?.date {

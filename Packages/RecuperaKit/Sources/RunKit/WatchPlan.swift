@@ -35,6 +35,24 @@ public struct WatchPlan: Codable, Sendable, Hashable {
         self.race = race
     }
 
+    /// Lo que mandó una versión que aún no lo apuntaba, visto en el propio reloj: el día y el nombre de cada entreno, y el día de la
+    /// estrategia. Si ya no es lo que toca ese día, se apunta como otra cosa: así sale el aviso.
+    public init(found sessions: [(date: LocalDate, title: String)], strategyOn strategyDay: LocalDate?, plan: TrainingPlan?, goal: GoalRace,
+                seconds: Double?, zone: TimeZone) {
+        let raceDay = LocalDate(goal.date, timeZone: zone)
+        days = Dictionary(grouping: sessions.filter { $0.date != raceDay }, by: \.date).map { date, items in
+            Day(date: date, workouts: items.map { item in
+                plan?.sessions.first { $0.date == date && $0.workout.title == item.title }?.workout
+                    ?? StructuredWorkout(id: "watch", kind: .easy, title: item.title, purpose: "", blocks: [])
+            })
+        }.sorted { $0.date < $1.date }
+        if let strategyDay, let seconds {
+            var sent = goal
+            sent.date += Double(strategyDay.days(since: raceDay)) * 86_400
+            race = Race(goal: sent, seconds: seconds)
+        }
+    }
+
     public var isEmpty: Bool { days.isEmpty && race == nil }
 
     /// Si de ese día se sabe lo que lleva el reloj (aunque no sea nada).
@@ -71,7 +89,10 @@ public struct WatchPlan: Codable, Sendable, Hashable {
                 days[i].workouts = now.filter { $0.date == days[i].date }.map(\.workout)
             }
         }
-        if race != nil, let goal, let strategy, !todayOnly || raceDay == today { race = Race(goal: goal, seconds: strategy.targetSeconds) }
+        // La estrategia de una carrera que ya ha pasado no está en el reloj.
+        if let old = race, let goal, let strategy, !todayOnly || raceDay == today {
+            race = old.isAhead(today: today, zone: zone) ? Race(goal: goal, seconds: strategy.targetSeconds) : nil
+        }
     }
 
     /// Lo que ha cambiado desde que lo mandaste y aún está por hacer. `vdot`: el de ahora, si ya se ha calculado; sin él, de la
@@ -88,8 +109,8 @@ public struct WatchPlan: Codable, Sendable, Hashable {
                 parts.insert(.plan)
             }
         }
-        if let race, let goal, let raceDay, raceDay >= today, !(ranToday && raceDay == today), !(todayOnly && raceDay != today),
-           race.isBehind(goal: goal, vdot: vdot, zone: zone) {
+        if let race, race.isAhead(today: today, zone: zone), let goal, let raceDay, raceDay >= today, !(ranToday && raceDay == today),
+           !(todayOnly && raceDay != today), race.isBehind(goal: goal, vdot: vdot, zone: zone) {
             parts.insert(.strategy)
         }
         return parts
@@ -97,6 +118,9 @@ public struct WatchPlan: Codable, Sendable, Hashable {
 }
 
 extension WatchPlan.Race {
+    /// Si esa carrera aún está por correr: al pasar su día, la estrategia ya no está en el reloj.
+    func isAhead(today: LocalDate, zone: TimeZone) -> Bool { LocalDate(goal.moved(to: zone).date, timeZone: zone) >= today }
+
     /// Si la estrategia de ahora es otra: has cambiado la carrera, o tu forma ya da un tiempo bastante distinto.
     func isBehind(goal now: GoalRace, vdot: Double?, zone: TimeZone) -> Bool {
         let before = goal.moved(to: zone), now = now.moved(to: zone)

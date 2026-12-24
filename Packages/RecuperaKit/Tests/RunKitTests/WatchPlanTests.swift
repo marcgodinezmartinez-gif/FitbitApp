@@ -150,6 +150,46 @@ import Testing
         #expect(changes(watch, plan, race.moved(to: tokyo), zone: tokyo).isEmpty)
     }
 
+    /// Corrida la carrera, poner la siguiente no avisa por una estrategia que ya no está en el reloj, ni al cerrar otro aviso se apunta.
+    @Test func theNextRaceIsNotBehindTheLastOne() throws {
+        let plan = plan(for: race), after = raceDay.adding(days: 4)
+        var next = race
+        next.date += 84 * 86_400
+        let watch = try sent(plan, race)
+        #expect(changes(watch, nil, next, on: raceDay.adding(days: -1)) == [.plan, .strategy])
+        #expect(changes(watch, nil, next, on: after).isEmpty)
+        var closed = watch
+        closed.settle(plan: nil, goal: next, strategy: RaceStrategist.plan(goal: next, vdot: 45), runs: [], today: after, zone: utc)
+        #expect(closed.race == nil && changes(closed, nil, next, vdot: 50, on: after).isEmpty)
+    }
+
+    /// Lo que mandó una versión que no lo apuntaba, reconocido en el reloj por el día y el nombre.
+    @Test func whatAnOlderVersionSentIsRecognised() throws {
+        let plan = plan(for: race), last = today.adding(days: 13)
+        let sent = WatchPlan.sessions(of: plan, today: today, through: last, raceDay: raceDay, runs: [])
+        let onWatch = sent.map { (date: $0.date, title: $0.workout.title) }
+        let seconds = try #require(RaceStrategist.plan(goal: race, vdot: 45)).targetSeconds
+        func found(_ items: [(date: LocalDate, title: String)], strategy: LocalDate?) -> WatchPlan {
+            WatchPlan(found: items, strategyOn: strategy, plan: plan, goal: race, seconds: seconds, zone: utc)
+        }
+        let watch = found(onWatch, strategy: raceDay)
+        #expect(sent.count >= 5 && watch.days.count == sent.count && changes(watch, plan, race).isEmpty)
+        // Al rehacer el plan o aplazar la carrera, avisa.
+        let other = PlanBuilder.build(goal: race, vdot: 45, history: RunHistory(summaries: []), today: today, utcOffsetSeconds: 0, daysPerWeek: 3, longRunWeekday: 6)
+        var later = race
+        later.date += 7 * 86_400
+        #expect(changes(watch, other, race) == [.plan] && changes(watch, plan, later).contains(.strategy))
+        // Si ya iba por detrás (otra sesión ese día, una de un día que se ha quedado libre o la estrategia de otra fecha), también.
+        var old = onWatch
+        old[0].title = "Otra cosa"
+        #expect(changes(found(old, strategy: nil), plan, race) == [.plan])
+        let free = try #require((1...10).map { today.adding(days: $0) }.first { day in !plan.sessions.contains { $0.date == day } })
+        #expect(changes(found(onWatch + [(free, onWatch[0].title)], strategy: nil), plan, race) == [.plan])
+        #expect(changes(found([], strategy: raceDay.adding(days: -7)), plan, race) == [.strategy])
+        // Una sola sesión en el reloj no obliga a llevar las demás, y sin nada no hay nada que vigilar.
+        #expect(changes(found([onWatch[1]], strategy: nil), plan, race).isEmpty && found([], strategy: nil).isEmpty)
+    }
+
     /// Una sola sesión mandada desde su detalle: solo se vigila ese día.
     @Test func aSingleSessionOnlyCoversItsDay() throws {
         let plan = plan(for: race)

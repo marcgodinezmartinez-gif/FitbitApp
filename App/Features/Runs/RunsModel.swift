@@ -28,6 +28,8 @@ final class RunsModel {
     var assignments: [String: String] = [:]
     var vo2: [VO2MaxValue] = []
     var isLoading = false
+    /// Si ya se han analizado una vez: hasta entonces no se sabe si hay carreras o no.
+    private(set) var hasLoaded = false
     /// Carreras que fueron récord el día que se corrieron (para marcarlas en la lista).
     var recordIDs: Set<String> = []
     /// Riesgo de lesión: carga de todo el día (aguda frente a crónica) y picos de distancia.
@@ -35,6 +37,8 @@ final class RunsModel {
     /// Carrera objetivo y plan de entrenamiento hacia ella (doc. 18 §7).
     var goal: GoalRace?
     var plan: TrainingPlan?
+    /// Si el plan no llega a la tirada larga que conviene para la carrera, y qué lo arreglaría.
+    private(set) var shortfall: PlanShortfall?
     /// Propuestas del plan que has dejado para otro momento («Ahora no»).
     private(set) var dismissed = DismissedState()
     /// El último cambio del plan que has aceptado, para deshacerlo.
@@ -124,7 +128,10 @@ final class RunsModel {
                                              daysPerWeek: 4, longRunWeekday: 7)
                 }
             }
+            updateShortfall(model: model)
             isLoading = false
+            hasLoaded = true
+            await adoptWatch(model: model)
             await refreshSegments(model: model, runs: result.1)
         } while refreshAgain
     }
@@ -160,6 +167,8 @@ final class RunsModel {
         risk = nil
         goal = nil
         plan = nil
+        shortfall = nil
+        hasLoaded = false
         dismissed = DismissedState()
         lastChange = nil
         onWatch = nil
@@ -211,6 +220,13 @@ final class RunsModel {
     /// Días por semana que caben en el plan con los km que corres ahora.
     var maxPlanDays: Int { PlanBuilder.maxDays(history: history, today: today) }
 
+    @MainActor
+    private func updateShortfall(model: AppModel) {
+        shortfall = plan.flatMap {
+            PlanBuilder.shortfall(of: $0, vdot: currentVDOT ?? $0.vdot, history: history, runs: runDays(model: model), today: today, utcOffsetSeconds: offset)
+        }
+    }
+
     /// Guarda la carrera. Si no cambia de día ni de distancia, el plan se pone al día con ella (nombre, objetivo, recorrido…); si
     /// cambia, `isPlanOutdated` lo avisa.
     @MainActor
@@ -260,6 +276,7 @@ final class RunsModel {
     private func save(_ plan: TrainingPlan?, model: AppModel) {
         replaced += self.plan?.sessions ?? []
         self.plan = plan
+        updateShortfall(model: model)
         if !model.settings.demoMode { try? model.db?.writeState(Self.planKey, PlanState(plan: plan)) }
         WatchLink.shared.push(model: model)
     }
@@ -304,6 +321,19 @@ final class RunsModel {
     private func setOnWatch(_ state: WatchPlan?, model: AppModel) {
         onWatch = state.flatMap { $0.isEmpty ? nil : $0 }
         if !model.settings.demoMode { try? model.db?.writeState(Self.watchKey, WatchState(plan: onWatch)) }
+    }
+
+    /// Si no hay nada apuntado, mira lo que lleva el Watch: lo pudo mandar una versión que no lo apuntaba, y sin eso no se podría avisar al
+    /// rehacer el plan o cambiar la carrera.
+    @MainActor
+    func adoptWatch(model: AppModel) async {
+        guard onWatch == nil, !model.settings.demoMode, let goal else { return }
+        let started = generation, plan = self.plan, seconds = strategy?.targetSeconds
+        let found = await WatchWorkouts.scheduled(from: today, plan: plan?.sessions ?? [])
+        guard generation == started, onWatch == nil else { return }
+        // Sin plan, lo que quede de él se está quitando del reloj.
+        setOnWatch(WatchPlan(found: plan == nil ? [] : found.sessions, strategyOn: found.strategyDay, plan: plan, goal: goal, seconds: seconds,
+                             zone: .current), model: model)
     }
 
     /// Qué ha cambiado en el plan o en la carrera desde que lo mandaste al Watch. En Hoy (`todayOnly`), solo si es lo de hoy.
