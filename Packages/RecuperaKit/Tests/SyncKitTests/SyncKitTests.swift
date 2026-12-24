@@ -608,12 +608,13 @@ actor StepLog {
     /// «Tu informe semanal está listo» no se dice con el domingo a medias: ese lunes la tarjeta aún lo está esperando.
     @Test func theWeeklyNoticeWaitsForSunday() {
         let sunday = friday.addingTimeInterval(2 * 86_400 + 3 * 3600), monday = friday.addingTimeInterval(3 * 86_400 - 6.25 * 3600)   // 17:00 y 07:45
-        func keys(_ now: Date, upload: Date?, status: ConnectionState.Status = .active, sent: [String: Date] = [:]) -> [String] {
+        func keys(_ now: Date, upload: Date?, download: Date? = nil, status: ConnectionState.Status = .active, sent: [String: Date] = [:]) -> [String] {
             var input = SyntheticData.generate(days: 30, endingAt: now, utcOffsetSeconds: 7200)
             input.sleepSessions.removeAll { $0.end > sunday }
             var connection = ConnectionState(), settings = AppSettings()
             connection.googleStatus = status
             connection.deviceLastSyncAt = upload
+            connection.lastSuccessSyncAt = download ?? now
             settings.quietHoursStart = 0
             settings.quietHoursEnd = 0
             return NotificationPlanner.plan(output: MetricsEngine.run(input), newWatchWorkoutIDs: [], connection: connection, settings: settings, sent: sent,
@@ -624,6 +625,10 @@ actor StepLog {
         // Sin Google no hay nada que esperar; y si la pulsera no envía nada, el martes no se espera más.
         #expect(keys(monday, upload: nil, status: .disconnected) == [key] && keys(tuesday, upload: sunday) == [key])
         #expect(keys(tuesday, upload: sunday, sent: [key: monday]).isEmpty && keys(tuesday.addingTimeInterval(86_400), upload: sunday).isEmpty)
+        // Con el permiso de Google caducado o la descarga a medias, el domingo sigue incompleto: se espera igual, hasta el martes.
+        #expect(keys(monday, upload: sunday, download: sunday, status: .needsReauth).isEmpty)
+        #expect(keys(monday, upload: monday.addingTimeInterval(-300), download: sunday).isEmpty)
+        #expect(keys(tuesday, upload: sunday, download: sunday, status: .needsReauth) == [key])
         // El domingo de madrugada aún es sábado, y el lunes, domingo.
         #expect(keys(monday.addingTimeInterval(-6 * 3600), upload: monday).isEmpty)
     }

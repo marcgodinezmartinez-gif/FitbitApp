@@ -251,7 +251,8 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
             .hasPrefix("Hoy no hay recuperación: no ha llegado la VFC de la noche."))
     }
 
-    /// El informe de la semana pasada se redacta una vez: el lunes se espera a que la pulsera envíe lo que faltaba del domingo.
+    /// El informe de la semana pasada se redacta una vez: el lunes se espera a que la pulsera envíe lo que faltaba del domingo y a haberlo
+    /// descargado entero.
     @Test func lastWeekIsCompleteWhenSundayArrives() throws {
         func out(_ iso: String, night: Bool) -> MetricsOutput {
             let now = ISO8601DateFormatter().date(from: iso)!
@@ -262,11 +263,16 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         func date(_ iso: String) -> Date { ISO8601DateFormatter().date(from: iso)! }
         let monday = out("2026-09-28T05:45:00Z", night: false)   // las 07:45
         #expect(monday.current?.date.isoWeekday == 1 && monday.current?.missingNight == .all)
-        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: date("2026-09-27T20:00:00Z")))
-        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: nil))
-        #expect(WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: date("2026-09-28T05:40:00Z")))
-        #expect(WeeklyReportBuilder.isLastWeekComplete(output: out("2026-09-28T05:45:00Z", night: true), lastUpload: nil))
-        #expect(WeeklyReportBuilder.isLastWeekComplete(output: out("2026-09-29T05:45:00Z", night: false), lastUpload: nil))
+        let sunday = date("2026-09-27T20:00:00Z"), now = date("2026-09-28T05:44:00Z")
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: sunday, lastDownload: now))
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: nil, lastDownload: now))
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: monday, lastUpload: date("2026-09-28T05:40:00Z"), lastDownload: now))
+        let withNight = out("2026-09-28T05:45:00Z", night: true)
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: withNight, lastUpload: nil, lastDownload: now))
+        // La noche llega antes que el pulso del domingo: si la descarga se ha quedado a medias, falta.
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: withNight, lastUpload: now, lastDownload: sunday))
+        #expect(!WeeklyReportBuilder.isLastWeekComplete(output: withNight, lastUpload: now, lastDownload: nil))
+        #expect(WeeklyReportBuilder.isLastWeekComplete(output: out("2026-09-29T05:45:00Z", night: false), lastUpload: nil, lastDownload: nil))
     }
 
     /// La media de la semana es de los días con datos: uno sin la pulsera no baja la carga.

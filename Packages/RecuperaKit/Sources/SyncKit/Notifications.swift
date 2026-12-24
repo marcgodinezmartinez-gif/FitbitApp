@@ -21,9 +21,11 @@ public struct PlannedNotification: Codable, Sendable, Hashable {
 }
 
 extension WeeklyReportBuilder {
-    /// Con Google conectado, el lunes se espera a que la pulsera envíe lo que faltaba del domingo; sin él, no hay nada que esperar.
+    /// Con Google, el lunes se espera a que llegue lo que faltaba del domingo, también si su permiso ha caducado y tienes que volver a entrar.
+    /// Sin conectarlo no hay nada que esperar.
     public static func isLastWeekComplete(output: MetricsOutput, connection: ConnectionState) -> Bool {
-        connection.googleStatus != .active || isLastWeekComplete(output: output, lastUpload: connection.deviceLastSyncAt)
+        connection.googleStatus == .disconnected
+            || isLastWeekComplete(output: output, lastUpload: connection.deviceLastSyncAt, lastDownload: connection.lastSuccessSyncAt)
     }
 }
 
@@ -69,7 +71,7 @@ public enum NotificationPlanner {
                                            body: WeeklyPlanner.fridayReview(p)))
         }
 
-        // NOT-05 · informe de la semana pasada, el lunes en cuanto está entera o, si la pulsera no envía nada, el martes (RF-INF-01).
+        // NOT-05 · informe de la semana pasada, el lunes en cuanto está entera o, si no llega lo que falta, el martes (RF-INF-01).
         if allowed("NOT-05"), let day = output.current?.date, day.isoWeekday <= 2,
            WeeklyReportBuilder.isLastWeekComplete(output: output, connection: connection) {
             let monday = WeeklyPlanner.weekStart(of: day), lastWeek = monday.adding(days: -7)

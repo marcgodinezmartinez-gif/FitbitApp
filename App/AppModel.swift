@@ -908,7 +908,7 @@ final class AppModel {
         }
     }
 
-    /// El informe se redacta una vez por semana: el lunes se espera a que la pulsera envíe lo que faltaba del domingo.
+    /// El informe se redacta una vez por semana: el lunes se espera a que llegue lo que faltaba del domingo.
     var isLastWeekComplete: Bool { output.map { WeeklyReportBuilder.isLastWeekComplete(output: $0, connection: connection) } ?? true }
 
     private func canRetry(_ key: String) -> Bool {

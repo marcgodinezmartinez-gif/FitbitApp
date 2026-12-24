@@ -148,11 +148,14 @@ public enum WeeklyReportBuilder {
                             previousAvgStrain: Stats.mean(prev.compactMap(\.shownStrain)), runs: runs.count, runDistanceKm: km)
     }
 
-    /// La semana pasada ya está entera. El lunes, hasta que la pulsera envía algo esa mañana, el domingo está a medias: su carga es la de
-    /// la última vez que envió datos. El martes ya no se espera más. `lastUpload`: cuándo envió datos la pulsera (`nil`, nunca).
-    public static func isLastWeekComplete(output: MetricsOutput, lastUpload: Date?) -> Bool {
+    /// La semana pasada ya está entera. El lunes, el domingo está a medias (su carga es la de la última vez que envió datos) hasta que la
+    /// pulsera envía algo esa mañana y se descarga entero: la noche llega antes que el pulso. El martes ya no se espera más. `lastUpload`:
+    /// cuándo envió datos la pulsera; `lastDownload`, la última descarga que terminó bien (`nil`, nunca).
+    public static func isLastWeekComplete(output: MetricsOutput, lastUpload: Date?, lastDownload: Date?) -> Bool {
         guard let today = output.current else { return false }
-        return today.date.isoWeekday != 1 || today.missingNight != .all || (lastUpload.map { $0 >= today.cycle.start } ?? false)
+        guard today.date.isoWeekday == 1 else { return true }
+        func isFromToday(_ date: Date?) -> Bool { date.map { $0 >= today.cycle.start } ?? false }
+        return isFromToday(lastDownload) && (today.missingNight != .all || isFromToday(lastUpload))
     }
 }
 

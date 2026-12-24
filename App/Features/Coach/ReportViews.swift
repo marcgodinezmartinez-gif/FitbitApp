@@ -126,8 +126,8 @@ struct AIWeeklyReportCard: View {
 
     /// Ahora saldría con el domingo a medias, y se redacta una sola vez.
     private var waiting: some View {
-        Text(model.settings.aiWeeklyReport ? "El Coach lo redactará en cuanto la pulsera envíe lo que falta del domingo."
-             : "Podrás pedírselo al Coach en cuanto la pulsera envíe lo que falta del domingo.")
+        Text(model.settings.aiWeeklyReport ? "El Coach lo redactará en cuanto llegue lo que falta del domingo."
+             : "Podrás pedírselo al Coach en cuanto llegue lo que falta del domingo.")
             .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
     }
 
