@@ -276,5 +276,7 @@ Se dibujan en `Shared/WidgetViews.swift`, con los colores y las esferas de la ap
 - Tuteo, frases cortas, verbos de acción («Acuéstate a las 23:10»).
 - Números con su referencia («58 ms, +6 sobre tu media»). Si la diferencia no se nota (menos de lo que oscila esa medida sola), «como siempre».
 - La cifra y su unidad no se separan al partir la línea («7 h 30 min», «8 km»). En lo que se planea, sin decimales de más: «8 km», no «8,00 km».
+- «Algo» delante si una medida se aparta de lo habitual sin salirse de tu rango («respiras algo más rápido»). El rango habitual de una constante es el mismo en todas las pantallas.
+- Los días, con su inicial: L M X J V S D (el miércoles, «X»).
 - Nunca diagnósticos, alarmismo ni culpa; incertidumbre explicada y, si hace falta, «consulta a un profesional sanitario».
 - Términos coherentes con el [glosario](glosario.md).
