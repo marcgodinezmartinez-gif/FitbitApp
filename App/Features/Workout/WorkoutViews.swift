@@ -603,6 +603,11 @@ private struct ExerciseCard: View {
     let focus: FocusState<Bool>.Binding
     /// Lo que mide, como poco, la casilla de una serie.
     @ScaledMetric(relativeTo: .title2) private var tileSide: CGFloat = 76
+    /// La de un peso largo, como «101,25 kg».
+    @ScaledMetric(relativeTo: .title2) private var wideTile: CGFloat = 96
+
+    /// Todas las casillas miden lo mismo: lo que pida el peso más largo.
+    private var isWide: Bool { own.contains { $0.weightKg.map { kilos($0).count > 4 } ?? false } }
 
     private var own: [StrengthSet] {
         let key = StrengthCatalog.normalized(summary.exercise)
@@ -613,7 +618,7 @@ private struct ExerciseCard: View {
         let own = self.own
         Card(spacing: 14) {
             header
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: tileSide), spacing: 8)], alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: isWide ? wideTile : tileSide), spacing: 8)], alignment: .leading, spacing: 8) {
                 ForEach(Array(own.enumerated()), id: \.element.id) { i, item in tile(item, number: i + 1) }
             }
             if let item = own.first(where: { $0.id == editing }) {
@@ -645,8 +650,8 @@ private struct ExerciseCard: View {
 
     /// «4 series · 20 rep. · máx. 100 kg · 1RM ≈ 117 kg».
     private var figures: String {
-        [RunFormat.count(summary.sets, "serie", "series"), "\(summary.reps) rep.", summary.topWeightKg.map { "máx. \(kilos($0)) kg" },
-         summary.bestOneRepMax.map { "1RM ≈ \(Format.decimal($0, digits: 0)) kg" }].compactMap { $0 }.joined(separator: " · ")
+        [RunFormat.count(summary.sets, "serie", "series"), "\(summary.reps) rep.", summary.topWeightKg.map { "máx.\(Format.space)\(kilos($0))\(Format.space)kg" },
+         summary.bestOneRepMax.map { "1RM\(Format.space)≈\(Format.space)\(Format.decimal($0, digits: 0))\(Format.space)kg" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func tile(_ item: StrengthSet, number: Int) -> some View {
@@ -658,7 +663,7 @@ private struct ExerciseCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 Quantity("\(item.reps)", unit: "×", size: 28, color: ink)
                 if let kg = item.weightKg {
-                    Quantity(kilos(kg), unit: "kg", size: 20, weight: .semibold, color: ink)
+                    Quantity(kilos(kg), unit: "kg", size: isWide ? 17 : 20, weight: .semibold, color: ink)
                 } else {
                     Text("corporal").font(.subheadline.weight(.semibold)).foregroundStyle(ink.opacity(0.75)).lineLimit(1).minimumScaleFactor(0.7)
                 }

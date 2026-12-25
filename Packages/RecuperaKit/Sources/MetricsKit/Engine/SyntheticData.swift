@@ -29,6 +29,7 @@ public enum SyntheticData {
         for k in stride(from: days, through: 0, by: -1) {
             let day = today.adding(days: -k)
             let midnight = day.startDate(utcOffsetSeconds: utcOffsetSeconds)
+            // La noche siguiente a beber: la VFC baja y el pulso sube.
             let drank = k % 7 == 5
             // Sueño: de 23:15 ± 30 min a 07:00 ± 20 min.
             let bed = midnight.addingTimeInterval(-45 * 60 + noise(1800))
@@ -49,8 +50,8 @@ public enum SyntheticData {
                 }
                 sleeps.append(SleepSession(id: "s\(day.isoString)", start: bed, end: wake, utcOffsetSeconds: utcOffsetSeconds,
                                            isMainFromSource: true, stages: stages))
-                let rmssd = 52 + noise(6) - (drank ? 8 : 0)
-                vitals.append(NightlyVitals(date: day, restingHR: 52 + noise(1.5) + (drank ? 3 : 0), hrvRmssdAvg: rmssd,
+                let rmssd = 52 + noise(6) - (drank ? 4 : 0)
+                vitals.append(NightlyVitals(date: day, restingHR: 52 + noise(1.5) + (drank ? 1 : 0), hrvRmssdAvg: rmssd,
                                             hrvRmssdDeep: rmssd + 6, respiratoryRate: 14 + noise(0.4),
                                             skinTempC: 34.2 + noise(0.15), spo2Avg: 96 + noise(0.7)))
                 var m = bed.minuteEpoch
@@ -117,7 +118,7 @@ public enum SyntheticData {
                 totals[day] = DailySourceTotals(steps: steps, distanceM: distance, caloriesKcal: 2300 + Double(steps) * 0.04)
             }
             if k > 0 {
-                journal.append(JournalAnswer(date: day, questionKey: "alcohol", yes: drank))
+                journal.append(JournalAnswer(date: day, questionKey: "alcohol", yes: (k - 1) % 7 == 5))
                 journal.append(JournalAnswer(date: day, questionKey: "late_caffeine", yes: k % 4 == 0))
             }
         }

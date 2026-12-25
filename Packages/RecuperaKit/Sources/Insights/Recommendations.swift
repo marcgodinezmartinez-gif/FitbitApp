@@ -116,6 +116,8 @@ public enum TodayRecommendation {
         func usual(_ what: String, _ difference: String) -> (String, String?) {
             ("\(what) \(verb) \(difference) de lo habitual", "\(what), \(difference)")
         }
+        // Sin salirse de su rango, es solo «algo» más.
+        let some = abs(c.z) < 2 ? "algo " : ""
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0, abs(v / b - 1) >= 0.03 else { return nil }
@@ -125,9 +127,9 @@ public enum TodayRecommendation {
             return usual("tu pulso en reposo", "\(Int(abs(v - b).rounded())) lpm más \(v > b ? "alto" : "bajo")")
         case .respiratoryRate:
             let what = isPast ? "respirabas" : "respiras"
-            return ("\(what) más rápido de lo habitual", "\(what) más rápido")
-        case .skinTemp: return usual("tu temperatura", "más alta")
-        case .spo2: return usual("tu SpO₂", "más baja")
+            return ("\(what) \(some)más rápido de lo habitual", "\(what) \(some)más rápido")
+        case .skinTemp: return usual("tu temperatura", "\(some)más alta")
+        case .spo2: return usual("tu SpO₂", "\(some)más baja")
         case .sleep:
             if c.z > 0 {
                 let enough = (c.value ?? 0) >= 98

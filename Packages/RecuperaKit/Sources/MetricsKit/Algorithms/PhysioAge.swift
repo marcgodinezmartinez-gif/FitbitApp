@@ -113,7 +113,7 @@ public enum PhysioAgeCalculator {
             let deltaMET = (vo2 - referenceVO2(age: age, sex: input.sex)) / 3.5
             let hr = pow(0.87, deltaMET) // cada MET ⇒ RR 0,87 [R28]
             factors.append(PhysioAgeFactor(key: "vo2max",
-                                           label: input.vo2maxEstimated ? "Forma cardiorrespiratoria (estimada)" : "Forma cardiorrespiratoria",
+                                           label: input.vo2maxEstimated ? "VO₂ máx. estimado" : "VO₂ máx.",
                                            value: String(format: "%.0f ml/kg/min", vo2), deltaYears: years(hrRelative: hr, params: params)))
         }
         if let steps = input.stepsPerDay {
@@ -142,12 +142,14 @@ public enum PhysioAgeCalculator {
         }
         if let h = input.sleepHours {
             let pts: [(Double, Double)] = [(5, 1.12), (6, 1.06), (7, 1.0), (8, 1.0), (9, 1.15), (10, 1.30)] // [R31]
-            factors.append(PhysioAgeFactor(key: "sleep_hours", label: "Horas de sueño", value: String(format: "%.1f h", h).replacingOccurrences(of: ".", with: ","),
+            let minutes = Int((h * 60).rounded())
+            factors.append(PhysioAgeFactor(key: "sleep_hours", label: "Horas de sueño",
+                                           value: "\(minutes / 60)\u{00A0}h" + (minutes % 60 == 0 ? "" : "\u{00A0}\(minutes % 60)\u{00A0}min"),
                                            deltaYears: years(hrRelative: logInterp(h, pts), params: params)))
         }
         if let sri = input.sri {
             let pts: [(Double, Double)] = [(60, 1.25), (70, 1.10), (81, 1.0), (90, 0.95)] // [R19] [heurístico]
-            factors.append(PhysioAgeFactor(key: "sri", label: "Regularidad del sueño", value: String(format: "%.0f", sri),
+            factors.append(PhysioAgeFactor(key: "sri", label: "Regularidad del sueño", value: String(format: "%.0f de 100", sri),
                                            deltaYears: years(hrRelative: logInterp(sri, pts), params: params)))
         }
         guard !factors.isEmpty else { return nil }

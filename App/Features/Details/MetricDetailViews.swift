@@ -296,7 +296,7 @@ struct SleepDetailView: View {
         let usual = past.count < 10 ? nil : Stats.percentile(past, 20).flatMap { low in Stats.percentile(past, 80).map { low...Swift.max(low, $0) } }
         let from = usual.map { format($0.lowerBound) }, to = usual.map { format($0.upperBound) }
         return Measure(name: name, value: value.map(format), unit: unit,
-                       note: from.flatMap { from in to.map { from == $0 ? "sueles \(from)" : "sueles \(from)–\($0)" } }) {
+                       note: from.flatMap { from in to.map { from == $0 ? "sueles \(from)" : "sueles \(from)\u{2060}–\u{2060}\($0)" } }) {
             if let value, let usual { RangeMeter(value: value, band: usual.lowerBound...(usual.upperBound + 0.5)) }
         }
     }

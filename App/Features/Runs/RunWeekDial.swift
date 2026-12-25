@@ -45,7 +45,7 @@ struct RunWeekDial: View {
             case .missed, .today, .upcoming: break
             }
             arcs.append(DialArc(range: from...max(from, to), color: isDone ? Palette.strain : Palette.textSecondary, isOn: isDone,
-                                mark: .letter(["L", "M", "X", "J", "V", "S", "D"][s.date.isoWeekday - 1])))
+                                mark: .letter(Format.weekdayLetter(s.date))))
             from = max(from, to)
         }
         return arcs

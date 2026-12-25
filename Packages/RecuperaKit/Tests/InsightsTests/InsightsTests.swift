@@ -31,6 +31,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
     }
 
     @Test func formatting() {
+        #expect((21...27).map { Format.weekdayLetter(LocalDate(year: 2026, month: 12, day: $0)) }.joined() == "LMXJVSD")
         #expect(Format.duration(minutes: 461) == "7\u{00A0}h\u{00A0}41\u{00A0}min")
         #expect(Format.duration(minutes: 45) == "45\u{00A0}min")
         #expect(Format.clock(minutes: -50) == "23:10")
@@ -247,7 +248,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         #expect(reasons() == ["Respiras más rápido de lo habitual y te han faltado 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño",
                               "Respirabas más rápido de lo habitual y te faltaron 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño"])
         set(.low, [short, RecoveryComponent(kind: .skinTemp, z: -0.6, weight: 0.3, value: 34, baseline: 33)])
-        #expect(reasons()[0] == "Te han faltado 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño y tu temperatura está más alta de lo habitual")
+        #expect(reasons()[0] == "Te han faltado 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño y tu temperatura está algo más alta de lo habitual")
         // En un día alto no se cuenta lo que resta, ni en uno bajo lo que suma; y si nada se sale de lo normal, nada.
         let good = RecoveryComponent(kind: .hrv, z: 1.1, weight: 0.5, value: 57, baseline: 50)
         let rested = RecoveryComponent(kind: .sleep, z: 1.5, weight: 0.25, value: 100, baseline: 85)

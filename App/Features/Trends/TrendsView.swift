@@ -248,7 +248,7 @@ private struct MetricSlice: Identifiable {
     let previous: [DayPoint]
     let mean: Double?
     let change: MetricChange?
-    /// Entre qué valores te mueves casi siempre (el 80 % de los días).
+    /// Entre qué valores te mueves casi siempre. El de una constante de la noche es el mismo que en Salud; el de las demás, el 80 % de los días.
     let band: ClosedRange<Double>?
 
     var id: DayMetric { metric }
@@ -272,7 +272,7 @@ private struct MetricSlice: Identifiable {
         mean = Stats.mean(points.map(\.value))
         change = MetricChange(metric, now: points.map(\.value), before: previous.map(\.value))
         // Siete días no dicen qué es lo habitual: se miran los últimos treinta.
-        band = Self.usual(period == .week ? series(model, until: last, days: TrendPeriod.month.rawValue, value) : points)
+        band = metric.usualRange(model, on: last) ?? Self.usual(period == .week ? series(model, until: last, days: TrendPeriod.month.rawValue, value) : points)
     }
 
     private static func usual(_ points: [DayPoint]) -> ClosedRange<Double>? {
@@ -373,8 +373,9 @@ private struct HeroFigure: View {
         .lineLimit(1)
         .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) {
             if value != nil, let unit = metric.figureUnit {
-                Text(unit).metric(Self.size * 0.32, .medium).foregroundStyle(Palette.textSecondary)
-                    .fixedSize().alignmentGuide(.trailing) { $0[.leading] - 4 }
+                // Cuelga a la derecha: la cifra se queda en el centro.
+                Text(unit).metric(Self.size * 0.32, .medium).tracking(0).foregroundStyle(Palette.textSecondary)
+                    .fixedSize().padding(.leading, 5).frame(width: 0, alignment: .leading)
             }
         }
         // «12.345» a este tamaño ya llena la pantalla.
@@ -885,7 +886,7 @@ private struct WeekMornings: View {
                 }
                 .frame(height: Self.full + 40, alignment: .bottom)
                 VStack(spacing: 1) {
-                    Text(Format.weekdayName(date).prefix(1).uppercased()).font(.footnote.weight(.semibold))
+                    Text(Format.weekdayLetter(date)).font(.footnote.weight(.semibold))
                     Text("\(date.day)").font(.caption).monospacedDigit()
                 }
                 .foregroundStyle(isBest ? Palette.textPrimary : Palette.textSecondary)

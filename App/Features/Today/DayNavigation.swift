@@ -115,7 +115,7 @@ struct WeekCard: View {
                 }
                 .frame(height: Self.full + 40, alignment: .bottom)
                 VStack(spacing: 1) {
-                    Text(Format.weekdayName(date).prefix(1).uppercased()).font(.footnote.weight(.semibold)).foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
+                    Text(Format.weekdayLetter(date)).font(.footnote.weight(.semibold)).foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
                     Text("\(date.day)").font(.caption).monospacedDigit().foregroundStyle(selected ? Palette.textPrimary : Palette.textSecondary)
                 }
             }

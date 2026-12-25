@@ -84,17 +84,25 @@ struct SectionHeader: View {
     var tint: Color = Palette.textSecondary
     /// La tarjeta entera se abre al tocarla.
     var opens = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true) }
-            Text(title).font(.headline).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if let trailing {
-                Text(trailing).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary).multilineTextAlignment(.trailing)
+        // Con la letra muy grande, lo de la derecha pasa debajo: al lado, el título se partiría por la mitad de una palabra.
+        let isTall = typeSize.isAccessibilitySize
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if let symbol { Image(systemName: symbol).font(.subheadline.weight(.semibold)).foregroundStyle(tint).accessibilityHidden(true) }
+                Text(title).font(.headline).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let trailing, !isTall { detail(trailing).multilineTextAlignment(.trailing) }
+                if opens { Chevron() }
             }
-            if opens { Chevron() }
+            if let trailing, isTall { detail(trailing) }
         }
+    }
+
+    private func detail(_ text: String) -> some View {
+        Text(text).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
     }
 }
 

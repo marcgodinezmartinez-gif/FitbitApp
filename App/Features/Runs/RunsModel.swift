@@ -668,14 +668,15 @@ final class RunsModel {
     static func demoReport(run: FusedActivity, analysis r: RunAnalysis) -> AIReport {
         let pace = r.avgPace.map { Format.pace(secondsPerKm: $0) } ?? "—"
         let decoupling = r.decouplingPct.map { "\(Format.decimal($0)) %" } ?? "bajo"
+        let series = r.intervals.map { "Series de \($0.label), \(($0.fadePct ?? 0) < 0 ? "de menos a más" : "bien repartidas")" }
         let narrative = RunNarrative(
-            titular: "Rodaje controlado con buen reparto del esfuerzo",
+            titular: series ?? "Rodaje controlado con buen reparto del esfuerzo",
             resumen: "Has corrido \(Format.km(r.distanceM)) a \(pace) /km de media, casi todo en zonas 2 y 3. "
                 + "El desacoplamiento (\(decoupling)) indica que tu base aeróbica aguanta bien este ritmo.",
-            puntosFuertes: ["Parciales regulares, sin cebarte al principio",
+            puntosFuertes: [series == nil ? "Parciales regulares, sin cebarte al principio" : "Series parejas, sin cebarte en la primera",
                             "Cadencia de \(Int((r.avgCadence ?? 170).rounded())) ppm con poco rebote"],
             aMejorar: ["En los repechos sube la cadencia y acorta la zancada para no disparar la FC"],
-            proximaSesion: "Mañana, 40 minutos suaves en zona 2; el jueves, 5 × 1 km a ritmo de umbral.")
+            proximaSesion: "Mañana, 40 minutos suaves en zona 2. Las próximas series, 5 × 1 km a ritmo de umbral, con la recuperación en verde.")
         return AIReport(kind: .run, periodStart: run.id, createdAt: Date(), provider: "demo", model: "ejemplo", costUSD: 0, run: narrative)
     }
 }

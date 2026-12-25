@@ -280,7 +280,7 @@ struct SessionRow: View {
         let isToday = session.date == today
         HStack(spacing: 12) {
             VStack(spacing: -1) {
-                Text(["L", "M", "X", "J", "V", "S", "D"][session.date.isoWeekday - 1]).font(.caption.weight(.semibold)).opacity(0.75)
+                Text(Format.weekdayLetter(session.date)).font(.caption.weight(.semibold)).opacity(0.75)
                 Text("\(session.date.day)").metric(17, .semibold)
             }
             .foregroundStyle(isToday ? Palette.onColor : Palette.textPrimary)
@@ -593,8 +593,11 @@ private struct PlanWeekCard: View {
                     Text("Semana \(week.index)").font(.headline).foregroundStyle(Palette.textPrimary).lineLimit(1).fixedSize()
                     if isCurrent { Pill(text: "Ahora", color: Palette.strain) }
                 }
-                Text("\(RunFormat.week(week.start)) · \(Int(week.plannedKm.rounded()))\(Format.space)km" + (week.isCutback ? " · descarga" : ""))
-                    .font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                Group {
+                    Text("\(RunFormat.week(week.start)) · \(Int(week.plannedKm.rounded()))\(Format.space)km")
+                    if week.isCutback { Text("Semana de descarga") }
+                }
+                .font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 8)
             if !isOpen, !typeSize.isAccessibilitySize { dots }
@@ -611,7 +614,7 @@ private struct PlanWeekCard: View {
             ForEach(0..<7, id: \.self) { i in
                 if let s = week.sessions.first(where: { $0.date == week.start.adding(days: i) }) {
                     let isDone = Self.isDone(runs.status(of: s, runs: days))
-                    Text(["L", "M", "X", "J", "V", "S", "D"][i]).font(.system(size: 10, weight: .bold, design: .rounded))
+                    Text(Format.weekdayLetter(s.date)).font(.system(size: 10, weight: .bold, design: .rounded))
                         .foregroundStyle(isDone ? Palette.onColor : Palette.strain)
                         .frame(width: 18, height: 18)
                         .background(isDone ? Palette.strain : Palette.strain.opacity(0.16), in: Circle())

@@ -201,6 +201,16 @@ extension VitalKind {
     }
 }
 
+extension DayMetric {
+    /// Lo habitual en ti para una constante de la noche, según el último día que lo sabe. `nil`, si no es una constante.
+    @MainActor
+    func usualRange(_ model: AppModel, on last: LocalDate) -> ClosedRange<Double>? {
+        let known = model.output?.cycles.last { $0.date <= last && $0.health?.vitals.contains { $0.kind.metric == self } == true }
+        guard let status = known?.health?.vitals.first(where: { $0.kind.metric == self }), status.rangeHigh > status.rangeLow else { return nil }
+        return status.rangeLow...status.rangeHigh
+    }
+}
+
 extension VitalMeterRow {
     init(kind: VitalKind, cycle: CycleMetrics, surface: Color = Palette.surface) {
         self.init(name: kind.title, value: cycle.vitals?[keyPath: kind.key], unit: kind.unit, digits: kind.digits,

@@ -1004,13 +1004,14 @@ final class AppModel {
         }
         summary += "."
         if let worst = cur.recovery.components.min(by: { $0.z < $1.z }), worst.z < -0.5 {
+            let some = worst.z > -2 ? "algo " : ""
             switch worst.kind {
-            case .hrv: summary += " Tu VFC está por debajo de lo habitual."
-            case .restingHR: summary += " Tu FC en reposo está por encima de lo habitual."
+            case .hrv: summary += " Tu VFC está \(some)por debajo de lo habitual."
+            case .restingHR: summary += " Tu FC en reposo está \(some)por encima de lo habitual."
             case .sleep: summary += " Lo que más te resta es el sueño."
-            case .respiratoryRate: summary += " Tu frecuencia respiratoria está por encima de lo habitual."
+            case .respiratoryRate: summary += " Tu frecuencia respiratoria está \(some)por encima de lo habitual."
             case .skinTemp: summary += " Tu temperatura nocturna se sale de lo habitual."
-            case .spo2: summary += " Tu SpO₂ está por debajo de lo habitual."
+            case .spo2: summary += " Tu SpO₂ está \(some)por debajo de lo habitual."
             }
         } else {
             summary += " Tus vitales nocturnos están en tu rango habitual."

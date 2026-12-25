@@ -1086,6 +1086,7 @@ struct PrivacyView: View {
                 SettingLabel(title: "Google", detail: "Para descargar tus datos", symbol: "arrow.down.circle")
                 SettingLabel(title: "El proveedor de IA que elijas",
                              detail: model.settings.coachEnabled ? "Porque tienes activado el Coach" : "Solo si activas el Coach", symbol: "sparkles")
+                SettingLabel(title: "Open-Meteo", detail: "Para el tiempo: la ciudad de tu carrera y, si una esfera lo enseña, dónde está el reloj", symbol: "cloud.sun")
             }
             exportSection
             Section {

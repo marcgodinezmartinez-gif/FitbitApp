@@ -81,6 +81,9 @@ public enum Format {
         ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"][d.isoWeekday - 1]
     }
 
+    /// «X» para el miércoles, que si no se confunde con el martes.
+    public static func weekdayLetter(_ d: LocalDate) -> String { ["L", "M", "X", "J", "V", "S", "D"][d.isoWeekday - 1] }
+
     public static func monthName(_ m: Int) -> String {
         ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][max(0, min(11, m - 1))]
     }

@@ -290,6 +290,9 @@ struct DialCenter<Note: View>: View {
     /// «100» con su unidad no cabe al tamaño de «73»: se encoge un poco para no tocar las marcas.
     private var scale: CGFloat { suffix != nil && (value.map(format) ?? "").count > 2 ? 0.85 : 1 }
 
+    /// La coma cuelga por debajo de las cifras: con ella, la línea siguiente se aparta un poco.
+    private var descent: CGFloat { value.map(format)?.contains(",") == true ? 0.02 : 0.1 }
+
     var body: some View {
         VStack(spacing: 0) {
             Text(title.uppercased()).font(.system(size: Swift.max(11, 12 * unit), weight: .semibold)).tracking(1.1).foregroundStyle(Palette.textSecondary)
@@ -306,7 +309,7 @@ struct DialCenter<Note: View>: View {
                         .fixedSize().padding(.leading, 4 * unit).frame(width: 0, alignment: .leading)
                 }
             }
-            .padding(.vertical, -size * 0.1 * unit)
+            .padding(.top, -size * 0.1 * unit).padding(.bottom, -size * descent * unit)
             note.font(.system(size: Swift.max(12, 15 * unit), weight: .semibold)).foregroundStyle(Palette.textSecondary)
         }
         .fixedSize()

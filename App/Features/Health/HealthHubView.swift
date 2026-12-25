@@ -221,7 +221,7 @@ struct VitalsDetailView: View {
                     Measure(name: "Entropía", value: x?.hrvEntropy.map { Format.decimal($0, digits: 2) }, size: 20)
                 }
                 card(.restingHR, "Corazón en reposo", cycle) {
-                    Measure(name: "En sueño no REM", value: v?.nremHR.map { Format.decimal($0, digits: 0) }, unit: "lpm", size: 20)
+                    if let nrem = v?.nremHR { Measure(name: "En sueño no REM", value: Format.decimal(nrem, digits: 0), unit: "lpm", size: 20) }
                     Measure(name: "Mínima del día", value: x?.hrMin.map { Format.decimal($0, digits: 0) }, unit: "lpm", size: 20)
                     Measure(name: "Media del día", value: x?.hrAvg.map { Format.decimal($0, digits: 0) }, unit: "lpm", size: 20)
                     Measure(name: "Máxima del día", value: x?.hrMax.map { Format.decimal($0, digits: 0) }, unit: "lpm", size: 20)

@@ -5,10 +5,11 @@ import Testing
 @Suite struct EngineTests {
     let now = utc("2026-09-29T20:00")
 
-    @Test func fullPipelineOnSyntheticData() {
-        let input = SyntheticData.generate(days: 60, endingAt: now)
+    @Test func fullPipelineOnSyntheticData() throws {
+        // Los mismos días que el modo demostración.
+        let input = SyntheticData.generate(days: 90, endingAt: now)
         let out = MetricsEngine.run(input)
-        #expect(out.cycles.count >= 58)
+        #expect(out.cycles.count >= 88)
         let scored = out.cycles.compactMap(\.recovery.score)
         #expect(scored.count >= 50)
         #expect(scored.allSatisfy { (0...100).contains($0) })
@@ -29,7 +30,9 @@ import Testing
         #expect(out.physioAge?.factors.contains { $0.key == "strength" } == true)
         #expect(out.agreementSummary != nil)
         #expect(out.tonightNeed != nil)
-        #expect(out.habitImpacts.contains { $0.questionKey == "alcohol" })
+        // Beber se paga a la mañana siguiente, y no el día que se apunta.
+        let alcohol = try #require(out.habitImpacts.first { $0.questionKey == "alcohol" }?.effect)
+        #expect(alcohol < -5 && alcohol > -45)
     }
 
     /// Quitar los datos del Watch da exactamente el resultado de la Fitbit sola (RNF-DIS-09).

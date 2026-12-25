@@ -88,7 +88,7 @@ struct DayDial: View {
     /// «7 h 15»: en la esfera no cabe el «min».
     static func short(_ minutes: Double) -> String {
         let total = Int(minutes.rounded())
-        return total >= 60 && total % 60 > 0 ? "\(total / 60) h \(total % 60)" : Format.duration(minutes: minutes)
+        return total >= 60 && total % 60 > 0 ? "\(total / 60)\(Format.space)h\(Format.space)\(total % 60)" : Format.duration(minutes: minutes)
     }
 
     private var yesterday: Int? {

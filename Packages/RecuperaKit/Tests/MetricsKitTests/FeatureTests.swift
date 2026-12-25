@@ -47,7 +47,7 @@ import Testing
         #expect(out.primaryVO2 == nil)
         #expect(out.physioAge?.fitnessEstimated == true)
         #expect(out.physioAge?.omittedFitness == false)
-        #expect(out.physioAge?.factors.contains { $0.key == "vo2max" && $0.label.contains("estimada") } == true)
+        #expect(out.physioAge?.factors.contains { $0.key == "vo2max" && $0.label.contains("estimado") } == true)
 
         // Sin cuestionario se omite el factor y se indica.
         input.profile.activityQuestionnaire = nil

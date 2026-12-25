@@ -387,7 +387,7 @@ PA-I = frecuencia × intensidad × duración   (0–15)
 - Coeficientes y puntuaciones verificados en publicaciones que aplican el modelo (p. ej. Mayo Clin Proc Innov Qual Outcomes 2026, PMC13429898; PLoS One 2013, PMC3654926; PLoS One 2012, PMC3516514).
 - La FCR es la media de las noches de los últimos 30 días. El estudio midió la FC en reposo sentado, que suele ser algo más alta que la de la pulsera durante la noche, así que el modelo puede sobrestimar un poco el VO₂ máx.: se muestra como **estimación orientativa** y solo cuando no hay un valor medido.
 - El modelo es específico de cada sexo: con «prefiero no decirlo» no se estima. Tampoco con menos de 18 años ni con valores fuera de rango.
-- En la edad fisiológica, el factor aparece como «Forma cardiorrespiratoria (estimada)» (`fitnessEstimated`).
+- En la edad fisiológica, el factor aparece como «VO₂ máx. estimado» (`fitnessEstimated`).
 
 > **Estado (v0.1):** implementado (`NonExerciseVO2`, `MetricsOutput.estimatedVO2`) con pruebas de los ejemplos de las ecuaciones.
 
