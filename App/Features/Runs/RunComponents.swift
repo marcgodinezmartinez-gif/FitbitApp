@@ -115,6 +115,8 @@ struct PRBadge: View {
 struct VolumeChart: View {
     var periods: [RunPeriod]
     var scale: RunVolumeScale
+    /// El día de tu primera carrera.
+    var firstRun: LocalDate?
 
     @State private var selected: String?
 
@@ -163,9 +165,9 @@ struct VolumeChart: View {
 
     var body: some View {
         let picked = selected.flatMap { name in periods.first { self.name($0) == name } }
-        // Lo que llevas del periodo de ahora no cuenta para la media, ni los de antes de empezar a correr.
-        let closed = periods.dropLast().map(\.distanceM).drop { $0 == 0 }
-        let mean = (Stats.mean(Array(closed)) ?? 0) / 1000
+        // Lo que llevas del periodo de ahora no cuenta para la media, ni los de antes de tu primera carrera. Un parón, sí.
+        let closed = zip(periods, periods.dropFirst()).filter { _, next in firstRun.map { next.start > $0 } ?? false }.map(\.0.distanceM)
+        let mean = (Stats.mean(closed) ?? 0) / 1000
         VStack(alignment: .leading, spacing: 12) {
             if let picked {
                 ChartReadout(value: Format.decimal(picked.distanceM / 1000), unit: "km", caption: caption(picked))

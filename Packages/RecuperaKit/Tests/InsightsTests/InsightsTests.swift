@@ -21,6 +21,10 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
             TodayRecommendation.amount(RecoveryComponent(kind: kind, z: z, weight: 0.5, value: value, baseline: baseline))
         }
         #expect(amount(.hrv, 44, 50) == "12\u{00A0}% bajo tu media" && amount(.hrv, 50.5, 50) == "en tu media" && amount(.hrv, 50, nil) == nil)
+        // La cifra que se enseña es la de la noche entera: si la cuenta sale de otra, se dice.
+        let deep = RecoveryComponent(kind: .hrv, z: -1, weight: 0.5, value: 40, baseline: 47)
+        #expect(TodayRecommendation.amount(deep, night: 52) == "la del sueño profundo, 15\u{00A0}% bajo tu media")
+        #expect(TodayRecommendation.amount(deep, night: 40.2) == "15\u{00A0}% bajo tu media")
         #expect(amount(.restingHR, 58, 55) == "3\u{00A0}lpm sobre tu media")
         #expect(amount(.sleep, 85, nil) == "85\u{00A0}% de lo que necesitabas")
         #expect(amount(.spo2, 93, 96) == "algo baja" && amount(.skinTemp, 34, 34, z: 0) == "lo habitual en ti")

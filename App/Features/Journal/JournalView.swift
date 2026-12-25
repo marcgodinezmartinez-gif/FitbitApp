@@ -7,10 +7,23 @@ struct JournalView: View {
     let date: LocalDate
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
-    @State private var answers: [String: JournalAnswer] = [:]
-    @State private var note = ""
-    @State private var saving = false
+    /// Lo que has respondido de un día.
+    private struct Entry: Equatable {
+        var date: LocalDate
+        var answers: [String: JournalAnswer] = [:]
+        var note = ""
+    }
+
+    @State private var entry: Entry
+    /// Lo que ya está guardado; `nil` hasta que se lee.
+    @State private var stored: Entry?
+
+    init(date: LocalDate) {
+        self.date = date
+        _entry = State(initialValue: Entry(date: date))
+    }
 
     private var questions: [JournalQuestion] {
         JournalCatalog.questions.filter { model.settings.journalEnabled[$0.key] ?? $0.enabledByDefault }
@@ -32,7 +45,7 @@ struct JournalView: View {
                 }
                 Card {
                     SectionHeader(title: "Nota del día")
-                    TextField("¿Algo que destacar?", text: $note, axis: .vertical)
+                    TextField("¿Algo que destacar?", text: $entry.note, axis: .vertical)
                         .lineLimit(3...8)
                         .padding(14)
                         .background(Palette.nested, in: RoundedRectangle(cornerRadius: Metrics.nestedRadius, style: .continuous))
@@ -42,7 +55,7 @@ struct JournalView: View {
                 }
                 .buttonStyle(.pressable)
                 Text(model.settings.demoMode ? "En el modo demostración, el diario no se guarda."
-                     : "Con tus respuestas, Tendencias te dice qué hábitos van con una recuperación mejor o peor.")
+                     : "Se guarda al salir. Con tus respuestas, Tendencias te dice qué hábitos van con una recuperación mejor o peor.")
                     .font(.footnote).foregroundStyle(Palette.textSecondary).padding(.horizontal, 4)
             }
             .padding(.horizontal, Metrics.page).padding(.top, 8).padding(.bottom, 24)
@@ -53,27 +66,37 @@ struct JournalView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Guardar") {
-                    saving = true
-                    Task {
-                        await model.saveJournal(Array(answers.values), note: note, date: date)
-                        saving = false
-                        Haptics.success()
-                        dismiss()
-                    }
+                    save()
+                    Haptics.success()
+                    dismiss()
                 }
-                .disabled(saving || model.settings.demoMode)
+                .disabled(model.settings.demoMode)
             }
         }
-        .task(id: date) {
-            let stored = model.journal(on: date)
-            answers = Dictionary(stored.answers.map { ($0.questionKey, $0) }, uniquingKeysWith: { _, b in b })
-            note = stored.note
-        }
+        .onAppear(perform: load)
+        .onDisappear(perform: save)
+        .onChange(of: scenePhase) { _, phase in if phase == .background { save() } }
+    }
+
+    /// Una sola vez: al volver de «Elegir preguntas», lo que llevas sigue ahí.
+    private func load() {
+        guard stored == nil else { return }
+        let saved = model.journal(on: date)
+        entry = Entry(date: date, answers: Dictionary(saved.answers.map { ($0.questionKey, $0) }, uniquingKeysWith: { _, b in b }), note: saved.note)
+        stored = entry
+    }
+
+    /// Si hay algo nuevo. Al borrar todos los datos esta pantalla también desaparece, y no puede volver a escribir nada.
+    private func save() {
+        guard let stored, entry != stored, !model.settings.demoMode, model.phase == .ready else { return }
+        let new = entry
+        self.stored = new
+        Task { await model.saveJournal(Array(new.answers.values), note: new.note, date: new.date) }
     }
 
     /// Cuántas llevas: se contestan en un momento y las que no toquen se pueden dejar.
     private func progress(_ questions: [JournalQuestion]) -> some View {
-        let done = questions.filter { answers[$0.key]?.isAnswered == true }.count
+        let done = questions.filter { entry.answers[$0.key]?.isAnswered == true }.count
         return VStack(alignment: .leading, spacing: 10) {
             AdaptiveRow(spacing: 8) {
                 Quantity("\(done)", unit: "de \(questions.count)", size: 40)
@@ -87,8 +110,8 @@ struct JournalView: View {
     }
 
     private func binding(for q: JournalQuestion) -> Binding<JournalAnswer> {
-        Binding(get: { answers[q.key] ?? JournalAnswer(date: date, questionKey: q.key) },
-                set: { answers[q.key] = $0 })
+        Binding(get: { entry.answers[q.key] ?? JournalAnswer(date: date, questionKey: q.key) },
+                set: { entry.answers[q.key] = $0 })
     }
 }
 
@@ -137,8 +160,7 @@ struct QuestionRow: View {
                 text
                 HStack(spacing: 8) {
                     ForEach(1...5, id: \.self) { n in
-                        choice("\(n)", isOn: answer.number == Double(n)) { answer.number = answer.number == Double(n) ? nil : Double(n) }
-                            .frame(maxWidth: .infinity)
+                        choice("\(n)", isOn: answer.number == Double(n), fills: true) { answer.number = answer.number == Double(n) ? nil : Double(n) }
                     }
                 }
             }
@@ -151,15 +173,16 @@ struct QuestionRow: View {
             .accessibilityHidden(true)
     }
 
-    private func choice(_ title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    /// `fills`: se reparte el ancho con las demás.
+    private func choice(_ title: String, isOn: Bool, fills: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             withAnimation(.snappy) { action() }
             Haptics.selection()
         } label: {
             Text(title).font(.subheadline.weight(.semibold))
                 .foregroundStyle(isOn ? Palette.onColor : Palette.textPrimary)
-                .frame(minWidth: 50, minHeight: 44)
-                .padding(.horizontal, typeSize.isAccessibilitySize ? 12 : 0)
+                .padding(.horizontal, typeSize.isAccessibilitySize && !fills ? 12 : 0)
+                .frame(minWidth: fills ? 0 : 50, maxWidth: fills ? .infinity : nil, minHeight: 44)
                 .background(isOn ? Palette.accent : Palette.nested, in: Capsule())
                 .contentShape(Capsule())
         }

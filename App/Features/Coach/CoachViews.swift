@@ -816,7 +816,7 @@ struct CoachSettingsView: View {
             }
             .padding(.vertical, 4)
         } footer: {
-            Text("En modo personal se envían al proveedor que elijas tu perfil (edad, sexo, altura, peso, deportes y hora de despertar), lo que haya en la memoria del Coach y los resúmenes de tus métricas que hagan falta para contestarte o redactar los informes. Nunca, tus coordenadas, tu nombre ni tu correo. En modo educativo solo se envía lo que escribas.")
+            Text("En modo personal se envían al proveedor que elijas tu perfil (edad, sexo, altura, peso, deportes y hora de despertar), lo que haya en la memoria del Coach, las respuestas y notas de tu diario y los resúmenes de tus métricas que hagan falta para contestarte o redactar los informes. Nunca, tus coordenadas, tu nombre ni tu correo. En modo educativo solo se envía lo que escribas.")
         }
     }
 

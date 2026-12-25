@@ -1049,13 +1049,13 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// iOS solo pregunta una vez: si dijiste que no, se cambia en sus ajustes.
+    /// iOS solo pregunta una vez: si ya habías dicho que no, se cambia en sus ajustes.
     private func allowNotifications() async {
-        if await LocalNotifications.requestAuthorization() {
+        if await LocalNotifications.wasDenied() {
+            if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+        } else if await LocalNotifications.requestAuthorization() {
             withAnimation { areAllowed = true }
             Haptics.success()
-        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
-            openURL(url)
         }
     }
 

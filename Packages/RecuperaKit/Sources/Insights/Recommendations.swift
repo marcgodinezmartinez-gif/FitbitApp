@@ -160,13 +160,16 @@ public enum TodayRecommendation {
 }
 
 extension TodayRecommendation {
-    /// Cuánto se aparta un componente, para debajo de su cifra: «12 % bajo tu media», «85 % de lo que necesitabas».
-    public static func amount(_ c: RecoveryComponent) -> String? {
+    /// Cuánto se aparta un componente, para debajo de su cifra: «12 % bajo tu media», «85 % de lo que necesitabas». `night`: la VFC de la
+    /// noche entera, que es la que se enseña; la recuperación usa la del sueño profundo cuando la hay, y entonces se dice.
+    public static func amount(_ c: RecoveryComponent, night: Double? = nil) -> String? {
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0 else { return nil }
             let share = (v / b - 1) * 100
-            return abs(share) < 3 ? "en tu media" : "\(Format.percent(abs(share))) \(share > 0 ? "sobre" : "bajo") tu media"
+            let text = abs(share) < 3 ? "en tu media" : "\(Format.percent(abs(share))) \(share > 0 ? "sobre" : "bajo") tu media"
+            if let night, abs(night - v) >= 0.5 { return "la del sueño profundo, \(text)" }
+            return text
         case .restingHR:
             guard let v = c.value, let b = c.baseline else { return nil }
             return abs(v - b) < 1 ? "en tu media" : "\(Int(abs(v - b).rounded()))\(Format.space)lpm \(v > b ? "sobre" : "bajo") tu media"

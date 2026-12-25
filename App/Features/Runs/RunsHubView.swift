@@ -270,18 +270,22 @@ struct RunRiskCard: View {
                 Text("Carreras más largas de lo que venías haciendo").font(.subheadline.weight(.semibold))
                 ForEach(risk.spikes) { spike in
                     NavigationLink(value: DetailRoute.run(spike.runID)) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             Image(systemName: "arrow.up.right").font(.footnote.weight(.bold))
                                 .foregroundStyle(spike.level == .moderate || spike.level == .returning ? Palette.recoveryMedium : Palette.recoveryLow).accessibilityHidden(true)
-                            Text(RunFormat.distance(spike.distanceM)).fontWeight(.medium).foregroundStyle(Palette.textPrimary)
-                            Text(spike.increasePct.map { "\(spike.level.label) · +\(Format.percent($0))" } ?? spike.level.label).foregroundStyle(Palette.textSecondary)
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                            Spacer(minLength: 8)
-                            Text(RunFormat.shortDate(spike.date, today: runs.today)).foregroundStyle(Palette.textSecondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                AdaptiveRow(spacing: 8) {
+                                    Text(RunFormat.distance(spike.distanceM)).fontWeight(.medium).foregroundStyle(Palette.textPrimary)
+                                    Spacer(minLength: 8)
+                                    Text(RunFormat.shortDate(spike.date, today: runs.today)).foregroundStyle(Palette.textSecondary)
+                                }
+                                Text(spike.increasePct.map { "\(spike.level.label) · +\(Format.percent($0))" } ?? spike.level.label)
+                                    .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                            }
                             Chevron()
                         }
                         .font(.subheadline).monospacedDigit()
-                        .contentShape(Rectangle())
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.pressable)
                 }
@@ -455,7 +459,7 @@ struct RunVolumeCard: View {
                 ForEach(RunVolumeScale.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
-            VolumeChart(periods: list, scale: scale)
+            VolumeChart(periods: list, scale: scale, firstRun: runs.summaries.first?.date)
             if let last = list.last {
                 MeasureGrid {
                     Stat(name: scale == .weeks ? "esta semana" : (scale == .months ? "este mes" : "este año"), value: Format.decimal(last.distanceM / 1000), unit: "km", size: 20)

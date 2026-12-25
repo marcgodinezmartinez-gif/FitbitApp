@@ -84,6 +84,11 @@ enum BackgroundSync {
 
 /// Avisos locales (doc. 11 §8). No hay servidor: solo se emiten al sincronizar en primer o segundo plano.
 enum LocalNotifications {
+    /// Ya dijiste que no: iOS no lo vuelve a preguntar.
+    static func wasDenied() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+
     static func requestAuthorization() async -> Bool {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }

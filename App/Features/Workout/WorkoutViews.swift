@@ -348,8 +348,16 @@ struct StrengthLogView: View {
     @State private var start: Date
     @State private var durationMin: Int
     @State private var sets: [StrengthSet] = []
-    /// Las que ya estaban guardadas al abrir.
-    @State private var stored: [StrengthSet] = []
+    /// Lo que se guarda, para saber si has cambiado algo.
+    private struct Draft: Equatable {
+        var sets: [StrengthSet]
+        var rpe: Double?
+        var start: Date
+        var minutes: Int
+    }
+
+    /// Como estaba al abrir.
+    @State private var stored: Draft?
     @State private var confirmLeave = false
     /// Viene de un entreno que se acaba de terminar y que solo está aquí.
     private let isFromWorkout: Bool
@@ -371,7 +379,7 @@ struct StrengthLogView: View {
         let s = activity?.start ?? start ?? Date().addingTimeInterval(-3600)
         let e = activity?.end ?? end ?? Date()
         _start = State(initialValue: s)
-        _durationMin = State(initialValue: Swift.max(10, Int((e.timeIntervalSince(s) / 60).rounded())))
+        _durationMin = State(initialValue: Swift.max(0, Int((e.timeIntervalSince(s) / 60).rounded())))
         _rpe = State(initialValue: activity == nil ? 7 : activity?.rpe)
     }
 
@@ -396,7 +404,7 @@ struct StrengthLogView: View {
                         Button("Salir sin guardar", role: .destructive) { dismiss() }
                         Button("Seguir aquí", role: .cancel) {}
                     } message: {
-                        Text(isFromWorkout ? "Se perderá el entreno que acabas de terminar." : "Se perderán las series que has cambiado.")
+                        Text(isFromWorkout ? "Se perderá el entreno que acabas de terminar." : "Se perderá lo que has cambiado.")
                     }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
@@ -418,7 +426,12 @@ struct StrengthLogView: View {
         }
     }
 
-    private var hasUnsaved: Bool { isFromWorkout || sets != stored }
+    private var draft: Draft { Draft(sets: sets, rpe: rpe, start: start, minutes: durationMin) }
+
+    private var hasUnsaved: Bool { stored != nil && draft != stored || isFromWorkout && isLongEnough }
+
+    /// Empezado sin querer y parado en unos segundos, no es un entreno (salvo que le pongas tú la duración).
+    private var isLongEnough: Bool { activity != nil || durationMin >= 1 }
 
     private var content: some View {
         ScrollView {
@@ -440,7 +453,7 @@ struct StrengthLogView: View {
                 BottomBar {
                     Button(action: save) { Label("Guardar", systemImage: "checkmark").frame(maxWidth: .infinity) }
                         .buttonStyle(.primaryGlass)
-                        .disabled(saving)
+                        .disabled(saving || !isLongEnough)
                 }
             }
         }
@@ -520,11 +533,12 @@ struct StrengthLogView: View {
         Card(spacing: 8) {
             DatePicker(selection: $start) { Text("Inicio").font(.subheadline).foregroundStyle(Palette.textSecondary) }.frame(minHeight: 44)
             RowDivider()
-            BigStepper(name: "Duración", canLower: durationMin > 10, canRaise: durationMin < 240) { sign in
-                durationMin = Swift.min(240, Swift.max(10, durationMin + sign * 5))
+            BigStepper(name: "Duración", canLower: durationMin > 5, canRaise: durationMin < 240) { sign in
+                durationMin = Swift.min(240, Swift.max(5, durationMin + sign * 5))
             } value: {
                 Quantity("\(durationMin)", unit: "min", size: 28, weight: .semibold)
             }
+            if !isLongEnough { Text("Ha durado menos de un minuto: pon cuánto entrenaste para guardarlo.").footnoteStyle() }
         }
     }
 
@@ -559,8 +573,8 @@ struct StrengthLogView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        if let activity { stored = model.strengthSets(for: activity) }
-        sets = stored
+        if let activity { sets = model.strengthSets(for: activity) }
+        stored = draft
         bests = model.previousBests(before: start)
     }
 

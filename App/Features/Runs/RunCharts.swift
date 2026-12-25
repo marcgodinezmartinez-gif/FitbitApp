@@ -221,7 +221,21 @@ struct RunMetricChart: View {
                 }
             }
         }
+        // Las marcas llevan el ritmo con el signo cambiado, y son cientos: mejor lo que cuentan.
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(plot.metric.label) a lo largo de la carrera")
+        .accessibilityValue(spoken)
+    }
+
+    private var spoken: String {
+        let unit = plot.metric.unit
+        func mean(_ name: String, _ bpm: KeyPath<ChartPoint, Double?>) -> String? {
+            Stats.mean(plot.points.compactMap { $0.source[keyPath: bpm] }).map { "\(name), \(RunFormat.number($0)) \(unit) de media" }
+        }
+        var parts = [plot.average.map { "\(plot.text($0)) \(unit) de media" },
+                     plot.extremes.map { "de " + $0.replacingOccurrences(of: "–", with: " a ") + " \(unit)" }]
+        if plot.hasTwoSources { parts += [mean("Apple Watch", \.hrWatch), mean("Fitbit Air", \.hrFitbit)] }
+        return parts.compactMap { $0 }.joined(separator: "; ")
     }
 
     private func position(_ v: Double) -> String {

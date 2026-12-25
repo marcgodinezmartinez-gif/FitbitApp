@@ -129,7 +129,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | **Salud** | Vitales nocturnos con tu rango habitual y avisos; estrés del día (0–3); edad fisiológica y ritmo de envejecimiento (F3) | F2 / F3 |
 | **Tendencias** | Métrica y periodo (7 d – 1 año), medias móviles, comparación de dos métricas, calendario coloreado por recuperación, informes. Hábitos: «Aún es pronto para saberlo» hasta que hay días suficientes; después, solo se da por bueno un efecto muy difícil de explicar por casualidad (doc. 05) | F2 |
 | **Plan semanal** | Objetivos, progreso, revisión del viernes | F3 |
-| **Diario** | Preguntas rápidas de ayer por temas, con respuestas de un toque (sí/no, cantidad, 1–5; al tocar otra vez, sin responder), cuántas llevas y una nota | F2 |
+| **Diario** | Preguntas rápidas de ayer por temas, con respuestas de un toque (sí/no, cantidad, 1–5; al tocar otra vez, sin responder), cuántas llevas y una nota. Se guarda al salir | F2 |
 | **Impacto de hábitos** | Efecto de cada hábito en tu recuperación (± puntos, IC, días) | F3 |
 | **Coach** | Chat en *streaming*, preguntas sugeridas, «Datos usados», etiqueta de IA con proveedor y modelo, coste estimado del mes | F3 |
 | **Tus datos** | Fecha de nacimiento, sexo, altura, peso, FC máxima (de dónde sale la que se usa y, si en dos entrenos la has pasado, «Tu pulso ha llegado a 193 lpm · Usar 193 lpm»), «Horas que necesitas» (por tu edad o las tuyas) y hora de despertar | F1 / F2 |

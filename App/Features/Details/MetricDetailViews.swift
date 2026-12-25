@@ -146,7 +146,7 @@ struct ComponentMeasure: View {
 
     /// Cuánto se aparta de lo tuyo: «12 % bajo tu media».
     @ViewBuilder private var amount: some View {
-        if let text = TodayRecommendation.amount(component) {
+        if let text = TodayRecommendation.amount(component, night: cycle.vitals?.hrvRmssdAvg) {
             Text(text).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -346,8 +346,10 @@ struct SleepNeedCard: View {
             ("Base", need.baseMin, Palette.sleep.opacity(0.45)), ("Por la carga", need.strainAdjMin, Palette.strain), ("Por la deuda", need.debtAdjMin, Palette.sleep),
         ]
         let asked = parts.reduce(0) { $0 + Swift.max(0, $1.minutes) }
-        // Las dos barras, con la misma escala: la noche más larga de las dos ocupa todo el ancho.
-        let full = Swift.max(asked, sleep.asleepMin, 1)
+        // Lo que ya dormiste de siesta cubre su parte.
+        let nap = Swift.max(0, need.napCreditMin), asleep = Format.duration(minutes: sleep.asleepMin)
+        // Las dos barras, con la misma escala: la más larga de las dos ocupa todo el ancho.
+        let full = Swift.max(asked, sleep.asleepMin + nap, 1)
         Card(spacing: 14) {
             SectionHeader(title: "Necesitabas \(Format.duration(minutes: need.totalMin))")
             VStack(alignment: .leading, spacing: 6) {
@@ -357,10 +359,15 @@ struct SleepNeedCard: View {
                 }
                 .frame(height: 14)
                 GeometryReader { geo in
-                    Capsule().fill(Palette.textPrimary).frame(width: geo.size.width * CGFloat(sleep.asleepMin / full), height: 4)
+                    HStack(spacing: 2) {
+                        Capsule().fill(Palette.textPrimary).frame(width: geo.size.width * CGFloat(sleep.asleepMin / full), height: 4)
+                        if nap > 0 {
+                            Capsule().fill(Palette.textPrimary.opacity(0.45)).frame(width: Swift.max(0, geo.size.width * CGFloat(nap / full) - 2), height: 4)
+                        }
+                    }
                 }
                 .frame(height: 4)
-                Text("Dormiste \(Format.duration(minutes: sleep.asleepMin))").font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                Text(nap > 0 ? "Dormiste \(asleep), y tu siesta cuenta \(Format.duration(minutes: nap))" : "Dormiste \(asleep)").font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
             }
             MeasureGrid {
                 ForEach(parts, id: \.name) { part in

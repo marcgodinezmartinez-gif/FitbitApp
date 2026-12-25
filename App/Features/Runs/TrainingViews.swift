@@ -172,9 +172,8 @@ struct TrainingCard: View {
     private func weekCard(_ plan: TrainingPlan, _ week: PlanWeek?, _ days: [RunDay]) -> some View {
         Card(spacing: 14) {
             if let week {
-                SectionHeader(title: "Esta semana", trailing: PlanBuilder.adherence(plan, runs: days, today: runs.today).map {
-                    "\(Format.percent($0 * 100)) hecho hasta hoy"
-                })
+                let done = week.sessions.filter { if case .done = runs.status(of: $0, runs: days) { return true } else { return false } }.count
+                SectionHeader(title: "Esta semana", trailing: "\(done) de \(week.sessions.count) hechos")
                 ForEach(week.sessions) { s in
                     NavigationLink { PlannedSessionView(session: s, runs: runs) } label: {
                         SessionRow(session: s, status: runs.status(of: s, runs: days), today: runs.today)
