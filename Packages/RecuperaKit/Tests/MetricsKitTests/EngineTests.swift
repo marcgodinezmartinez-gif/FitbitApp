@@ -85,6 +85,8 @@ import Testing
         }
         #expect(age(month: 20, window: 150) == nil)
         #expect(age(month: 25, window: 60)?.calibrated == false && age(month: 25, window: 95)?.calibrated == true)
+        #expect(age(month: 25, window: 95)?.factors.first { $0.key == "steps" }?.value == "9000")
+        #expect(PhysioAgeCalculator.grouped(10_042.6) == "10.043" && PhysioAgeCalculator.grouped(9999.6) == "10.000")
     }
 
     @Test func deterministic() {

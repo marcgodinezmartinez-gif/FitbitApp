@@ -119,8 +119,8 @@ struct QuestionRow: View {
             AdaptiveRow(alignment: .center, spacing: 12) {
                 text
                 HStack(spacing: 8) {
-                    choice("No", isOn: answer.yes == false) { answer.yes = answer.yes == false ? nil : false }
                     choice("Sí", isOn: answer.yes == true) { answer.yes = answer.yes == true ? nil : true }
+                    choice("No", isOn: answer.yes == false) { answer.yes = answer.yes == false ? nil : false }
                 }
             }
         case .number:

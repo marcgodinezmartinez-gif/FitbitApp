@@ -129,7 +129,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | **Salud** | Vitales nocturnos con tu rango habitual y avisos; estrés del día (0–3); edad fisiológica y ritmo de envejecimiento (F3) | F2 / F3 |
 | **Tendencias** | Métrica y periodo (7 d – 1 año), medias móviles, comparación de dos métricas, calendario coloreado por recuperación, informes. Hábitos: «Aún es pronto para saberlo» hasta que hay días suficientes; después, solo se da por bueno un efecto muy difícil de explicar por casualidad (doc. 05) | F2 |
 | **Plan semanal** | Objetivos, progreso, revisión del viernes | F3 |
-| **Diario** | Preguntas rápidas de ayer (sí/no, cantidad, 1–5) + autoevaluación | F2 |
+| **Diario** | Preguntas rápidas de ayer por temas, con respuestas de un toque (sí/no, cantidad, 1–5; al tocar otra vez, sin responder), cuántas llevas y una nota | F2 |
 | **Impacto de hábitos** | Efecto de cada hábito en tu recuperación (± puntos, IC, días) | F3 |
 | **Coach** | Chat en *streaming*, preguntas sugeridas, «Datos usados», etiqueta de IA con proveedor y modelo, coste estimado del mes | F3 |
 | **Tus datos** | Fecha de nacimiento, sexo, altura, peso, FC máxima (de dónde sale la que se usa y, si en dos entrenos la has pasado, «Tu pulso ha llegado a 193 lpm · Usar 193 lpm»), «Horas que necesitas» (por tu edad o las tuyas) y hora de despertar | F1 / F2 |
@@ -162,7 +162,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 | Datos antiguos | «Última actualización hace 9 h» | *Pull-to-refresh* |
 | Sin noche (desde la una) | «Hoy no ha llegado tu noche. Si dormiste con la pulsera, abre Google Health para que la envíe. Si no la llevabas, hoy no hay recuperación.» | Botón «Abrir Google Health» |
 | Confianza baja | «Datos parciales (58 % de la noche)» | Detalle del motivo |
-| Reconectar | «Vuelve a conectar Google Health para seguir recibiendo datos» | Botón de reconexión (1 toque) |
+| Reconectar | Arriba del todo en Hoy: «Vuelve a conectar Google Health», con lo que deja de llegar mientras tanto | Botón de reconexión (1 toque) |
 | Sin conexión | «Sin conexión: mostrando datos guardados» | — |
 
 ## 8. Notificaciones (locales)
@@ -196,6 +196,7 @@ Reglas: máximo 3 no críticas al día, horas de silencio (22:30–07:00 salvo N
 | `strain` | Carga y todo lo de correr | `#4BB6F2` | `#005DA0` |
 | `sleep` | Sueño | `#A57AFE` | `#7435D9` |
 | `stress` | Estrés y calor | `#FF9F43` | `#A65A00` |
+| `vital` | Las constantes de la noche (VFC, pulso en reposo, respiración, oxígeno, temperatura) en las gráficas: neutro, para que la línea no parezca decir si van bien o mal | `#AEBACB` | `#4A5563` |
 | `accent` | Botones, enlaces y lo elegido: neutro, no significa nada | `#F5F6F8` | `#0B0D10` |
 | `bg` / `surface` / `nested` | Fondo, tarjeta y lo que va dentro de ella | `#050608` / `#14161B` / `#1F2229` | `#F2F3F6` / `#FFFFFF` / `#F2F3F6` |
 | `track` / `band` | Carril vacío de un medidor y banda de lo habitual | blanco al 11 % / 24 % | negro al 9 % / 18 % |
@@ -273,6 +274,7 @@ Se dibujan en `Shared/WidgetViews.swift`, con los colores y las esferas de la ap
 ## 11. Guía de redacción
 
 - Tuteo, frases cortas, verbos de acción («Acuéstate a las 23:10»).
-- Números con su referencia («58 ms, +6 sobre tu media»).
+- Números con su referencia («58 ms, +6 sobre tu media»). Si la diferencia no se nota (menos de lo que oscila esa medida sola), «como siempre».
+- La cifra y su unidad no se separan al partir la línea («7 h 30 min», «8 km»). En lo que se planea, sin decimales de más: «8 km», no «8,00 km».
 - Nunca diagnósticos, alarmismo ni culpa; incertidumbre explicada y, si hace falta, «consulta a un profesional sanitario».
 - Términos coherentes con el [glosario](glosario.md).

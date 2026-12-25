@@ -98,6 +98,12 @@ public enum PhysioAgeCalculator {
         return Stats.clip(p.shrinkage * raw, -p.capPerFactorYears, p.capPerFactorYears)
     }
 
+    /// «7842» y «10.901»: en español, las cifras de cuatro números van seguidas.
+    static func grouped(_ value: Double) -> String {
+        let n = Int(value.rounded())
+        return n < 10_000 ? "\(n)" : "\(n / 1000)." + String(format: "%03d", n % 1000)
+    }
+
     public static func estimate(_ input: PhysioAgeInputs, params: AlgorithmParams) -> PhysioAgeResult? {
         guard input.validDays >= params.physioAge.minValidDays else { return nil }
         var factors: [PhysioAgeFactor] = []
@@ -114,7 +120,7 @@ public enum PhysioAgeCalculator {
             let cap = age >= 60 ? 8000.0 : 10_000.0
             let pts: [(Double, Double)] = [(3553, 1.0), (5801, 0.60), (7842, 0.55), (10_901, 0.47)] // [R29]
             let hr = logInterp(min(steps, cap), pts) / logInterp(7000, pts)
-            factors.append(PhysioAgeFactor(key: "steps", label: "Pasos diarios", value: String(format: "%.0f", steps),
+            factors.append(PhysioAgeFactor(key: "steps", label: "Pasos diarios", value: grouped(steps),
                                            deltaYears: years(hrRelative: hr, params: params)))
         }
         if let rhr = input.restingHR {

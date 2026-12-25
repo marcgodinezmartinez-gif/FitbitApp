@@ -80,7 +80,7 @@ struct FacesView: View {
                     .menuStyle(.button).buttonBorderShape(.circle)
                     .accessibilityLabel("Más opciones de \(design.name)")
             }
-            .buttonStyle(.glass).controlSize(.large)
+            .buttonStyle(.bordered).controlSize(.large)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 4).padding(.bottom, 12)

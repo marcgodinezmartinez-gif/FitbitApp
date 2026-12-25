@@ -503,14 +503,6 @@ struct HeartRateChart: View {
         return [DataSourceKind.appleHealth, .googleHealth, .manual].filter(present.contains)
     }
 
-    private static func color(_ source: DataSourceKind) -> Color {
-        switch source {
-        case .appleHealth: return Palette.watch
-        case .googleHealth: return Palette.fitbit
-        default: return Palette.textSecondary
-        }
-    }
-
     var body: some View {
         let range = domain
         let line = gradient(range)
@@ -543,7 +535,7 @@ struct HeartRateChart: View {
                     PointMark(x: .value("Hora", picked.time), y: .value("lpm", picked.bpm)).foregroundStyle(Palette.textPrimary).symbolSize(64)
                 }
             }
-            .chartForegroundStyleScale(domain: sources.map(\.label), range: sources.map(Self.color))
+            .chartForegroundStyleScale(domain: sources.map(\.label), range: sources.map(\.tint))
             .chartLegend(compareSources ? .visible : .hidden)
             .chartYScale(domain: range)
             .chartXSelection(value: $selected)
