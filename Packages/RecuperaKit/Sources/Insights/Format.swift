@@ -17,11 +17,14 @@ public enum Format {
         items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " y " + items[items.count - 1]
     }
 
+    /// El espacio que no se parte: una cifra y su unidad van siempre en la misma línea.
+    public static let space = "\u{00A0}"
+
     public static func duration(minutes: Double) -> String {
         let total = Int(minutes.rounded())
         let h = total / 60, m = total % 60
-        if h == 0 { return "\(m) min" }
-        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+        if h == 0 { return "\(m)\(space)min" }
+        return m == 0 ? "\(h)\(space)h" : "\(h)\(space)h\(space)\(m)\(space)min"
     }
 
     /// Hora del día a partir de minutos desde medianoche (admite valores negativos o > 1440).
@@ -65,9 +68,9 @@ public enum Format {
         return f.string(from: NSNumber(value: v)) ?? String(format: "%.\(digits)f", v)
     }
 
-    public static func km(_ meters: Double) -> String { decimal(meters / 1000, digits: 1) + " km" }
+    public static func km(_ meters: Double) -> String { decimal(meters / 1000, digits: 1) + space + "km" }
 
-    public static func percent(_ v: Double) -> String { "\(Int(v.rounded())) %" }
+    public static func percent(_ v: Double) -> String { "\(Int(v.rounded()))\(space)%" }
 
     public static func signed(_ v: Double, digits: Int = 0) -> String {
         let s = digits == 0 ? "\(Int(abs(v).rounded()))" : decimal(abs(v), digits: digits)

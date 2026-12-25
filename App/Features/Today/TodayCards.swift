@@ -74,10 +74,14 @@ struct FocusCard: View {
 /// Icono coloreado y texto normal.
 struct TintedIconLabel: LabelStyle {
     var tint: Color
+    /// El hueco del icono crece con la letra: fijo, el icono grande pisaría el texto.
+    @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 20
+
+    init(tint: Color) { self.tint = tint }
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            configuration.icon.foregroundStyle(tint).frame(width: 20).accessibilityHidden(true)
+            configuration.icon.foregroundStyle(tint).frame(width: width).accessibilityHidden(true)
             configuration.title.fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -125,10 +129,10 @@ struct VitalsCard: View {
 
     var body: some View {
         let states = cycle.health?.vitals ?? []
-        let inside = states.filter { !$0.outOfRange }.count
+        let inside = states.filter { $0.place == .inside }.count
         NavigationLink(value: DetailRoute.vitals(cycle.date)) {
             Card(spacing: 10) {
-                SectionHeader(title: "Constantes de la noche", trailing: states.isEmpty ? nil : "\(inside) de \(states.count) en tu rango", opens: true)
+                SectionHeader(title: "Constantes", trailing: states.isEmpty ? nil : "\(inside) de \(states.count) en tu rango", opens: true)
                 VStack(spacing: 4) { ForEach(VitalKind.shown, id: \.self) { VitalMeterRow(kind: $0, cycle: cycle) } }
                 if states.isEmpty, cycle.vitals != nil {
                     Text("Tu rango habitual aparece con dos semanas de noches.").font(.footnote).foregroundStyle(Palette.textSecondary)
@@ -142,6 +146,11 @@ struct VitalsCard: View {
         .buttonStyle(.pressable)
         .zoomSource(.vitals(cycle.date))
     }
+}
+
+extension ConnectionState {
+    /// Google pide volver a entrar: hasta entonces no llega nada.
+    var needsReconnecting: Bool { googleStatus == .needsReauth || googleStatus == .revoked }
 }
 
 extension VitalKind {
@@ -245,7 +254,9 @@ struct ActivityRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                Text(Format.decimal(activity.strain.strain)).metric(17, .semibold).foregroundStyle(Palette.textPrimary)
+                // Sin pulso no se sabe la carga: un 0,0 parecería que no costó nada.
+                Text(activity.knownStrain.map { Format.decimal($0) } ?? "—")
+                    .metric(17, .semibold).foregroundStyle(Palette.textPrimary)
                 SourceBadges(sources: f.sources)
             }
             Chevron()
@@ -272,7 +283,8 @@ struct SourcesLine: View {
     var body: some View {
         NavigationLink(value: DetailRoute.sources) {
             AdaptiveRow(alignment: .center, spacing: 16) {
-                item(.googleHealth, time: model.connection.deviceLastSyncAt ?? model.connection.lastSuccessSyncAt, ok: model.connection.googleStatus == .active)
+                item(.googleHealth, time: model.connection.deviceLastSyncAt ?? model.connection.lastSuccessSyncAt, ok: model.connection.googleStatus == .active,
+                     broken: model.connection.needsReconnecting)
                 item(.appleHealth, time: model.connection.healthKitLastImportAt, ok: model.settings.healthKitEnabled)
             }
             .frame(maxWidth: .infinity)
@@ -283,14 +295,14 @@ struct SourcesLine: View {
         .accessibilityHint("Abre las fuentes de datos")
     }
 
-    private func item(_ source: DataSourceKind, time: Date?, ok: Bool) -> some View {
+    private func item(_ source: DataSourceKind, time: Date?, ok: Bool, broken: Bool = false) -> some View {
         HStack(spacing: 5) {
             Image(systemName: source.symbol).symbolEffect(.pulse, isActive: model.isSyncing).accessibilityHidden(true)
             Text(source.label)
-            Text(model.settings.demoMode ? "demo" : ok ? time.map(clock) ?? "—" : "sin conectar").monospacedDigit()
+            Text(model.settings.demoMode ? "demo" : broken ? "reconectar" : ok ? time.map(clock) ?? "—" : "sin conectar").monospacedDigit()
         }
         .font(.footnote)
-        .foregroundStyle(Palette.textSecondary)
+        .foregroundStyle(broken && !model.settings.demoMode ? Palette.recoveryLow : Palette.textSecondary)
         .lineLimit(1)
         .accessibilityElement(children: .combine)
     }

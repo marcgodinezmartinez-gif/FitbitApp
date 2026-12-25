@@ -105,12 +105,12 @@ final class WatchLink: NSObject, WCSessionDelegate {
                 if k == 0, case .done = runs.status(of: session, runs: days) { done = true }
                 let w = session.workout
                 return FacePlanDay(date: date.isoString, workout: FaceWorkout(
-                    title: w.title, detail: RunFormat.distance(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60),
+                    title: w.title, detail: RunFormat.planned(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60),
                     symbol: w.kind.symbol, done: done))
             }
         }
         if let goal, goal.date > Date().addingTimeInterval(-86_400) {
-            d.race = FaceRace(name: goal.name, date: goal.date, distanceText: RunFormat.distance(goal.distanceM))
+            d.race = FaceRace(name: goal.name, date: goal.date, distanceText: RunFormat.planned(goal.distanceM, digits: 2))
         }
         return d
     }

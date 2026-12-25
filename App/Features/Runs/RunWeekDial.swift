@@ -12,11 +12,12 @@ struct RunWeekDial: View {
         let week = runs.history.weeks(count: 1, today: runs.today).last
         let done = (week?.distanceM ?? 0) / 1000
         let sessions = (runs.plan?.week(containing: runs.today)?.sessions ?? []).sorted { $0.date < $1.date }
-        let goal = goalKm(sessions)
+        let ofPlan = runs.plan?.weekKm(containing: runs.today, history: runs.history, utcOffsetSeconds: runs.offset)
+        let goal = ofPlan.map { $0.before + $0.planned } ?? usualKm
         DialStage(color: Palette.strain, bottomLeading: countdown ?? runsNote(week?.runs ?? 0), bottomTrailing: prediction ?? streak, side: 300) {
-            Dial(progress: goal.map { done / $0 } ?? 0, color: Palette.strain, ticks: 160, major: 20, bezel: bezel(sessions, total: goal ?? 1)) { u in
-                DialCenter(title: "Esta semana", value: done, format: { Format.decimal($0) }, suffix: "km", unit: u, size: 104) {
-                    Text(goal.map { sessions.isEmpty ? "sueles hacer \(Format.decimal($0, digits: 0))" : "de \(Format.decimal($0, digits: 0)) km" } ?? "")
+            Dial(progress: goal.map { done / $0 } ?? 0, color: Palette.strain, ticks: 160, major: 20, bezel: bezel(sessions, from: ofPlan?.before ?? 0, total: goal ?? 1)) { u in
+                DialCenter(title: "Esta semana", value: done, format: { Format.decimal($0) }, unit: u, size: 104) {
+                    Text(goal.map { ofPlan == nil ? "km · sueles hacer \(Format.decimal($0, digits: 0))" : "de \(Format.decimal($0, digits: 0)) km" } ?? "km")
                         .font(.system(size: max(13, 18 * u), weight: .semibold))
                 }
             }
@@ -24,19 +25,18 @@ struct RunWeekDial: View {
         }
     }
 
-    /// Lo que toca esta semana según el plan; sin plan, lo que sueles hacer (la media de las cuatro últimas).
-    private func goalKm(_ sessions: [PlannedSession]) -> Double? {
-        let planned = sessions.reduce(0) { $0 + $1.workout.estimatedMeters } / 1000
-        if planned > 0 { return planned }
+    /// Sin plan, lo que sueles hacer: la media de las cuatro últimas semanas con carreras.
+    private var usualKm: Double? {
         let closed = runs.history.weeks(count: 5, today: runs.today).dropLast().map { $0.distanceM / 1000 }.filter { $0 > 0 }
         return Stats.mean(Array(closed))
     }
 
     /// Un tramo por sesión, tan largo como sus km, con la inicial de su día. Hechas, encendidas.
-    private func bezel(_ sessions: [PlannedSession], total: Double) -> [DialArc] {
+    /// `before`: los km que ya llevabas esa semana al hacer el plan, que van delante de la primera.
+    private func bezel(_ sessions: [PlannedSession], from before: Double, total: Double) -> [DialArc] {
         let days = runs.runDays(model: model)
-        var from = 0.0
-        var arcs: [DialArc] = []
+        var from = min(1, before / total)
+        var arcs: [DialArc] = from > 0.02 ? [DialArc(range: 0...from, color: Palette.strain)] : []
         for s in sessions {
             let to = min(1, from + s.workout.estimatedMeters / 1000 / total)
             var isDone = false

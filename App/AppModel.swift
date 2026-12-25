@@ -748,6 +748,7 @@ final class AppModel {
     // MARK: Diario y anotaciones
 
     func journal(on date: LocalDate) -> (answers: [JournalAnswer], note: String) {
+        if settings.demoMode { return (demoJournal.filter { $0.date == date }, "") }
         guard let db else { return ([], "") }
         return ((try? db.journalAnswers(on: date)) ?? [], (try? db.journalNote(on: date)) ?? "")
     }
@@ -872,7 +873,8 @@ final class AppModel {
     }
 
     func saveRPE(_ rpe: Double?, activity: FusedActivity) async {
-        guard let db else { return }
+        // En la demostración, la pantalla recuerda lo que pones, pero no se guarda nada.
+        guard let db, !settings.demoMode else { return }
         for member in activity.members {
             var a = (try? db.annotation(for: member.id)) ?? ActivityAnnotation(activityID: member.id)
             a.rpe = rpe

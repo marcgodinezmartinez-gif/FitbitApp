@@ -48,16 +48,34 @@ struct DayTimeline: View {
         return (start, Swift.max(a.activity.end, start.addingTimeInterval(minimum)))
     }
 
+    /// Los entrenos que llevan su carga escrita: si dos caen casi a la vez, solo el más duro.
+    private var labelled: Set<ActivityMetrics.ID> {
+        let near = range.upperBound.timeIntervalSince(range.lowerBound) * 0.08
+        var shown: [ActivityMetrics] = []
+        for a in cycle.activities.sorted(by: { $0.strain.strain > $1.strain.strain })
+        where a.knownStrain != nil && !shown.contains(where: { abs($0.activity.start.timeIntervalSince(a.activity.start)) < near }) {
+            shown.append(a)
+        }
+        return Set(shown.map(\.id))
+    }
+
+    /// Un entreno cerca de la hora de acostarse: la hora sube un piso para no escribirse encima de su carga.
+    private var raisesBedtime: Bool {
+        guard let date = bedtimeDate else { return false }
+        let near = range.upperBound.timeIntervalSince(range.lowerBound) * 0.24
+        return cycle.activities.contains { abs(date.timeIntervalSince(block($0).1)) < near || $0.activity.end > date }
+    }
+
     var body: some View {
-        let range = range
+        let range = range, raised = raisesBedtime
         Chart {
             night
             stress
             workouts
-            bed
+            bed(top: raised ? 0.98 : 0.62)
             RuleMark(y: .value("Altura", 0.0)).foregroundStyle(Palette.separator).lineStyle(StrokeStyle(lineWidth: 1))
         }
-        .chartYScale(domain: 0...1)
+        .chartYScale(domain: 0...(raised ? 1.2 : 1))
         .chartXScale(domain: range)
         .chartYAxis(.hidden)
         .chartXAxis {
@@ -65,7 +83,9 @@ struct DayTimeline: View {
                 AxisValueLabel(format: .dateTime.hour().minute(), anchor: .top).foregroundStyle(Palette.textSecondary)
             }
         }
-        .frame(height: height)
+        .frame(height: raised ? height * 1.2 : height)
+        // Las etiquetas van pegadas a su sitio del día: más grandes, se pisarían.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tu día")
         .accessibilityValue(spoken)
@@ -96,20 +116,23 @@ struct DayTimeline: View {
     }
 
     @ChartContentBuilder private var workouts: some ChartContent {
+        let labelled = labelled
         ForEach(cycle.activities) { a in
             let block = block(a)
             RectangleMark(xStart: .value("Empieza", block.0), xEnd: .value("Acaba", block.1), yStart: .value("Altura", 0.0), yEnd: .value("Altura", 0.74))
                 .foregroundStyle(Palette.strain)
                 .cornerRadius(6)
                 .annotation(position: .top, spacing: 3) {
-                    Text(Format.decimal(a.strain.strain)).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(Palette.textPrimary)
+                    if labelled.contains(a.id) {
+                        Text(Format.decimal(a.strain.strain)).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(Palette.textPrimary)
+                    }
                 }
         }
     }
 
-    @ChartContentBuilder private var bed: some ChartContent {
+    @ChartContentBuilder private func bed(top: Double) -> some ChartContent {
         if let date = bedtimeDate, let bedtime {
-            RuleMark(x: .value("Acuéstate", date), yStart: .value("Altura", 0.0), yEnd: .value("Altura", 0.62))
+            RuleMark(x: .value("Acuéstate", date), yStart: .value("Altura", 0.0), yEnd: .value("Altura", top))
                 .foregroundStyle(Palette.sleep)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 5]))
                 .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
@@ -125,7 +148,7 @@ struct DayTimeline: View {
             parts.append("dormiste de \(Format.clock(s.start, utcOffsetSeconds: s.utcOffsetSeconds)) a \(Format.clock(s.end, utcOffsetSeconds: s.utcOffsetSeconds))")
         }
         if let stress = cycle.stress.average { parts.append("estrés medio \(Format.decimal(stress)) de 3") }
-        parts += cycle.activities.map { "\($0.activity.name), carga \(Format.decimal($0.strain.strain))" }
+        parts += cycle.activities.map { $0.activity.name + ($0.knownStrain.map { ", carga \(Format.decimal($0))" } ?? "") }
         if bedtimeDate != nil, let bedtime { parts.append("acuéstate a las \(Format.clock(minutes: bedtime.minutes))") }
         return parts.joined(separator: "; ")
     }

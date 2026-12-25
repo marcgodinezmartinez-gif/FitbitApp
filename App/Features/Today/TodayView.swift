@@ -42,7 +42,9 @@ struct TodayView: View {
                         if finished.kind.isStrength { strengthWorkout = finished } else { finishedWorkout = finished }
                     }
                 }
-                if let message = model.syncMessage {
+                if model.connection.needsReconnecting, !model.settings.demoMode, model.displayedCycle != nil {
+                    ReconnectCard()
+                } else if let message = model.syncMessage {
                     StateCard(symbol: "exclamationmark.arrow.triangle.2.circlepath", title: "Sincronización incompleta", message: message, tint: Palette.recoveryMedium)
                 }
                 if let cycle = model.displayedCycle {
@@ -229,20 +231,10 @@ struct MissingNightCard: View {
                 }
                 .task(id: openedGoogleHealthAt) { await lookAgain() }
             }
-        case .needsReauth, .revoked:
-            StateCard(symbol: "link", title: "Vuelve a conectar Google Health",
-                      message: "La app se ha quedado sin permiso de Google y, sin él, no llegan tus noches. Solo hay que volver a entrar.")
-            sourcesButton
+        case .needsReauth, .revoked: EmptyView() // Lo dice, con su botón, la tarjeta de arriba.
         case .disconnected:
             ConnectGoogleCard()
         }
-    }
-
-    private var sourcesButton: some View {
-        NavigationLink(value: DetailRoute.sources) {
-            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.primary).controlSize(.large)
     }
 
     /// Aún es pronto para darla por perdida, o acabas de abrir Google Health para que llegue.
@@ -256,6 +248,19 @@ struct MissingNightCard: View {
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, isExpected, model.output?.current?.missingNight != nil else { return }
             await model.sync(.open, quietly: true)
+        }
+    }
+}
+
+/// Google ha dejado de dar permiso: se dice arriba del todo, con el botón que lleva a arreglarlo.
+struct ReconnectCard: View {
+    var body: some View {
+        Callout(symbol: "link", title: "Vuelve a conectar Google Health",
+                message: "La app se ha quedado sin permiso de Google y, sin él, no llega nada de la pulsera. Solo hay que volver a entrar.",
+                tint: Palette.recoveryLow) {
+            NavigationLink(value: DetailRoute.sources) { Text("Volver a conectar") }
+                .buttonStyle(.primary)
+                .padding(.top, 10)
         }
     }
 }

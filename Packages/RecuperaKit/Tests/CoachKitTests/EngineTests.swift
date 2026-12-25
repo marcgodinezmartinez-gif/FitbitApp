@@ -69,7 +69,7 @@ import Testing
         s.output.cycles[index].strain.validHours = 2
         #expect(try row().map(\.isNull) == [false, true, true, true, true, false])
         let detail = CoachTools.execute(call("get_day_detail", ["date": .string(date)]), snapshot: s).output.content.serialized()
-        #expect(detail.contains("Solo hay pulso de 2 h de ese día") && !detail.contains("Carga de "))
+        #expect(detail.contains("Solo hay pulso de 2\u{00A0}h de ese día") && !detail.contains("Carga de "))
         // Y hoy, sin pulso todavía, se dice por qué falta la carga.
         s.output.cycles[s.output.cycles.count - 1].activities = []
         s.output.cycles[s.output.cycles.count - 1].strain = .empty

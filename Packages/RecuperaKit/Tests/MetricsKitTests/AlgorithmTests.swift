@@ -144,6 +144,29 @@ import Testing
         }
     }
 
+    /// La VFC que se enseña es la media de la noche: su rango y si te sales de él tienen que salir de las medias, aunque se calcule con la profunda.
+    @Test func theHRVRangeMatchesTheHRVYouSee() throws {
+        func night(_ i: Int, average: Double, deep: Double) -> NightValues {
+            NightValues(date: LocalDate(year: 2026, month: 8, day: 1).adding(days: i), lnRmssd: log(deep), lnRmssdAverage: log(average), restingHR: 55,
+                        respiratoryRate: 14, skinTemp: 34, spo2: 96, valid: true)
+        }
+        let past = (0..<20).map { night($0, average: 48 + Double($0 % 5), deep: 60 + Double($0 % 5)) }
+        func hrv(_ average: Double, _ deep: Double) throws -> VitalStatus {
+            let tonight = night(20, average: average, deep: deep)
+            let check = try #require(HealthMonitor.check(date: tonight.date, tonight: tonight, nights: past, params: p))
+            return try #require(check.vitals.first { $0.kind == .hrv })
+        }
+        let usual = try hrv(50, 62)
+        #expect(abs(usual.value - 50) < 0.01 && usual.rangeLow < 50 && usual.rangeHigh > 50 && usual.rangeHigh < 60)
+        #expect(usual.place == .inside && !usual.outOfRange)
+        // La media se ha hundido, aunque la de sueño profundo siga igual: fuera de tu rango.
+        let low = try hrv(38, 62)
+        #expect(low.place == .below && low.outOfRange)
+        // Por arriba no es un aviso, pero tampoco está dentro.
+        let high = try hrv(70, 62)
+        #expect(high.place == .above && !high.outOfRange)
+    }
+
     @Test func calibratingUntilFourNights() {
         let input = RecoveryInput(date: LocalDate(year: 2026, month: 8, day: 4), rmssd: 50, restingHR: 55, sleepSufficiency: 90,
                                   respiratoryRate: 14, skinTemp: 34, spo2: 96, nightCoverage: 0.9, minutesAsleep: 450)

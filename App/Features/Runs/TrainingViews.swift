@@ -11,7 +11,7 @@ import RunKit
 extension RunFormat {
     static func goal(_ g: StepGoal) -> String {
         switch g {
-        case .distance(let m): return distance(m)
+        case .distance(let m): return planned(m, digits: 2)
         case .time(let s): return s >= 60 && s.truncatingRemainder(dividingBy: 60) == 0 ? "\(Int(s / 60)) min" : time(s)
         case .open: return "Libre"
         }
@@ -41,8 +41,8 @@ extension RunFormat {
         return start.month == end.month ? "\(start.day)–\(last)" : "\(start.day) \(Format.monthName(start.month).prefix(3)) – \(last)"
     }
 
-    /// Lo que mide un entreno: «4,70 km · 28 min».
-    static func size(_ w: StructuredWorkout) -> String { distance(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60) }
+    /// Lo que mide un entreno: «4,7 km · 28 min».
+    static func size(_ w: StructuredWorkout) -> String { planned(w.estimatedMeters) + " · " + Format.duration(minutes: w.estimatedSeconds / 60) }
 
     /// Lo que se ha mandado del plan al Watch.
     static func sentToWatch(_ n: Int) -> String {
@@ -69,6 +69,11 @@ extension StructuredWorkout {
     var mainTarget: String? {
         let steps = blocks.flatMap(\.steps)
         return (steps.first { $0.purpose == .work } ?? steps.first).flatMap { RunFormat.target($0.target) }
+    }
+
+    /// Todo a un ritmo (un rodaje suave) no tiene forma que enseñar: sería una barra plana.
+    var hasShape: Bool {
+        [warmup, cooldown].compactMap { $0 }.count + blocks.reduce(0) { $0 + max(1, $1.iterations) * $1.steps.count } > 1
     }
 }
 
@@ -168,7 +173,7 @@ struct TrainingCard: View {
         Card(spacing: 14) {
             if let week {
                 SectionHeader(title: "Esta semana", trailing: PlanBuilder.adherence(plan, runs: days, today: runs.today).map {
-                    "\(Format.percent($0 * 100)) del plan hecho"
+                    "\(Format.percent($0 * 100)) hecho hasta hoy"
                 })
                 ForEach(week.sessions) { s in
                     NavigationLink { PlannedSessionView(session: s, runs: runs) } label: {
@@ -211,7 +216,7 @@ private struct NextSessionCard: View {
                         .font(.subheadline).monospacedDigit().foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .multilineTextAlignment(.leading)
-                WorkoutShape(workout: w)
+                if w.hasShape { WorkoutShape(workout: w) }
             }
         }
         .buttonStyle(.pressable)
@@ -251,8 +256,8 @@ private struct PlanNotice: View {
     }
 
     private func text(_ s: PlanShortfall) -> String {
-        func km(_ value: Double) -> String { RunFormat.distance(value * 1000) }
-        let reach = "tu tirada más larga será de \(km(s.longestKm)), y para esta carrera conviene llegar a unos \(Int(s.wantedKm)) km."
+        func km(_ value: Double) -> String { RunFormat.planned(value * 1000) }
+        let reach = "tu tirada más larga será de \(km(s.longestKm)), y para esta carrera conviene llegar a unos \(Int(s.wantedKm))\(Format.space)km."
         switch s.remedy {
         case .rebuild(let longest):
             return "En este plan, \(reach) Con lo que corres ahora, si lo rehaces llegará a \(km(longest))."
@@ -466,7 +471,7 @@ struct PlanView: View {
         let raceDay = LocalDate(plan.goal.date, utcOffsetSeconds: runs.offset)
         return Card(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(plan.goal.name.isEmpty ? RunFormat.distance(plan.goal.distanceM) : plan.goal.name)
+                Text(plan.goal.name.isEmpty ? RunFormat.planned(plan.goal.distanceM, digits: 2) : plan.goal.name)
                     .font(.title2.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                 Text("\(Format.longDate(raceDay)) · \(plan.daysPerWeek) días por semana").font(.subheadline).foregroundStyle(Palette.textSecondary)
             }
@@ -586,11 +591,11 @@ private struct PlanWeekCard: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
-                    Text("Semana \(week.index)").font(.headline).foregroundStyle(Palette.textPrimary)
+                    Text("Semana \(week.index)").font(.headline).foregroundStyle(Palette.textPrimary).lineLimit(1).fixedSize()
                     if isCurrent { Pill(text: "Ahora", color: Palette.strain) }
-                    if week.isCutback { Pill(text: "Descarga") }
                 }
-                Text("\(RunFormat.week(week.start)) · \(Int(week.plannedKm.rounded())) km").font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                Text("\(RunFormat.week(week.start)) · \(Int(week.plannedKm.rounded()))\(Format.space)km" + (week.isCutback ? " · descarga" : ""))
+                    .font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
             }
             Spacer(minLength: 8)
             if !isOpen, !typeSize.isAccessibilitySize { dots }
@@ -654,16 +659,15 @@ struct WorkoutDetailView: View {
     }
 
     private var hero: some View {
-        let minutes = Int((workout.estimatedSeconds / 60).rounded())
-        return VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(workout.title).font(.largeTitle.weight(.bold)).fixedSize(horizontal: false, vertical: true)
                 Text(workout.purpose).font(.body).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            WorkoutShape(workout: workout, height: 124)
+            if workout.hasShape { WorkoutShape(workout: workout, height: 124) }
             MeasureGrid {
                 Stat(name: "distancia", value: Format.decimal(workout.estimatedMeters / 1000), unit: "km", size: 26)
-                Stat(name: "duración", value: minutes < 60 ? "\(minutes)" : "\(minutes / 60) h \(minutes % 60)", unit: "min", size: 26)
+                Stat(name: "duración", time: workout.estimatedSeconds, size: 26)
                 if let target = workout.mainTarget {
                     Stat(name: target.hasSuffix(" /km") ? "por km" : "intensidad", value: target.replacingOccurrences(of: " /km", with: ""), size: 26)
                 }
@@ -679,7 +683,7 @@ struct WorkoutDetailView: View {
                 Button {
                     Task { await send() }
                 } label: {
-                    Label(sending ? "Mandando…" : "Mandar al Apple Watch", systemImage: "applewatch").frame(maxWidth: .infinity)
+                    Label(sending ? "Mandando…" : "Mandar al Watch", systemImage: "applewatch").lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.primary)
                 .disabled(sending || !WatchWorkouts.isSupported)
@@ -780,7 +784,7 @@ struct WorkoutLibraryView: View {
                         Spacer(minLength: 8)
                         Chevron().padding(.top, 4)
                     }
-                    WorkoutShape(workout: w, height: 34)
+                    if w.hasShape { WorkoutShape(workout: w, height: 34) }
                 }
             }
             .buttonStyle(.pressable)

@@ -132,6 +132,21 @@ import Testing
         }
     }
 
+    /// Hecho a mitad de semana, el plan no tiene sesiones de los días anteriores: lo que ya habías corrido cuenta en los km de esa semana.
+    @Test func theWeekCountsWhatYouRanBeforeMakingThePlan() throws {
+        let race = GoalRace(name: "10K", date: ISO8601DateFormatter().date(from: "2026-12-20T08:00:00Z")!, distanceM: 10_000)
+        let past = history(weeklyKm: 28, longestKm: 10)
+        let plan = PlanBuilder.build(goal: race, vdot: 45, history: past, today: today, utcOffsetSeconds: 0, daysPerWeek: 4, longRunWeekday: 7,
+                                     createdAt: today.startDate(utcOffsetSeconds: 0).addingTimeInterval(12 * 3600))
+        let monday = LocalDate(year: 2026, month: 9, day: 28)
+        let km = try #require(plan.weekKm(containing: today, history: past, utcOffsetSeconds: 0))
+        #expect(km.before == past.totals(from: monday, to: today.adding(days: -1)).distanceM / 1000 && km.before > 0)
+        #expect(abs(km.planned - (plan.weeks.first?.sessions.reduce(0) { $0 + $1.workout.estimatedMeters } ?? 0) / 1000) < 0.001)
+        // La semana siguiente ya es entera del plan; más allá de la última no hay nada.
+        #expect(try #require(plan.weekKm(containing: today.adding(days: 7), history: past, utcOffsetSeconds: 0)).before == 0)
+        #expect(plan.weekKm(containing: today.adding(days: 300), history: past, utcOffsetSeconds: 0) == nil)
+    }
+
     @Test func longPlansStartLaterAndSessionsAreTracked() throws {
         let marathon = GoalRace(name: "Maratón", date: ISO8601DateFormatter().date(from: "2027-05-02T07:00:00Z")!, distanceM: 42_195)
         let plan = PlanBuilder.build(goal: marathon, vdot: 45, history: history(weeklyKm: 40, longestKm: 16), today: today,

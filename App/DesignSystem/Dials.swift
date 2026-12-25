@@ -287,20 +287,23 @@ struct DialCenter<Note: View>: View {
     var size: CGFloat = 92
     @ViewBuilder var note: Note
 
+    /// «100» con su unidad no cabe al tamaño de «73»: se encoge un poco para no tocar las marcas.
+    private var scale: CGFloat { suffix != nil && (value.map(format) ?? "").count > 2 ? 0.85 : 1 }
+
     var body: some View {
         VStack(spacing: 0) {
             Text(title.uppercased()).font(.system(size: Swift.max(11, 12 * unit), weight: .semibold)).tracking(1.1).foregroundStyle(Palette.textSecondary)
             Group {
                 if let value { CountingNumber(value: value, format: format) } else { Text("—") }
             }
-            .font(.system(size: size * unit, weight: .semibold, design: .rounded)).monospacedDigit().tracking(-0.03 * size * unit)
+            .font(.system(size: size * scale * unit, weight: .semibold, design: .rounded)).monospacedDigit().tracking(-0.03 * size * unit)
             .foregroundStyle(value == nil ? Palette.textSecondary : Palette.textPrimary)
             .lineLimit(1)
             // La unidad cuelga a la derecha: la cifra se queda en el centro de la esfera.
             .overlay(alignment: Alignment(horizontal: .trailing, vertical: .lastTextBaseline)) {
                 if let suffix, value != nil {
-                    Text(suffix).font(.system(size: size * 0.32 * unit, weight: .medium, design: .rounded)).foregroundStyle(Palette.textSecondary)
-                        .fixedSize().alignmentGuide(.trailing) { $0[.leading] - 3 * unit }
+                    Text(suffix).font(.system(size: size * 0.32 * scale * unit, weight: .medium, design: .rounded)).tracking(0).foregroundStyle(Palette.textSecondary)
+                        .fixedSize().padding(.leading, 4 * unit).frame(width: 0, alignment: .leading)
                 }
             }
             .padding(.vertical, -size * 0.1 * unit)

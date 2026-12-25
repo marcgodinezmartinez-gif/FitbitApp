@@ -49,7 +49,12 @@ struct DashboardTile: View {
         let m = summary.metric
         VStack(alignment: .leading, spacing: 4) {
             Text(m.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
-            Quantity(summary.latest.map { m.formatted($0) }, unit: m == .sleep || m.unit.isEmpty ? nil : m.unit, size: 26, weight: .semibold)
+            if m == .sleep {
+                Quantity(minutes: summary.latest.map { $0 * 60 }, size: 26, weight: .semibold)
+            } else {
+                // «Pasos» ya lo dice el título.
+                Quantity(summary.latest.map { m.formatted($0) }, unit: m == .steps || m.unit.isEmpty ? nil : m.unit, size: 26, weight: .semibold)
+            }
             Sparkline(values: summary.last7, color: m.color, bars: m.isCumulative, usual: m.isCumulative ? nil : summary.usual,
                       barColor: m == .recovery ? { Palette.recovery(score: Int($0.rounded())) } : nil)
                 .frame(height: 34)
@@ -68,10 +73,10 @@ struct DashboardTile: View {
         if summary.inProgress { return "hoy, en curso" }
         guard let d = summary.delta else { return "sin referencia aún" }
         let m = summary.metric
-        let scaled = m == .sleep ? d * 60 : d * pow(10.0, Double(m.digits))
-        if scaled.rounded() == 0 { return "como siempre" }
-        let value = m == .sleep ? Format.signed(d * 60, digits: 0) + " min" : Format.signed(d, digits: m.digits) + (m.unit.isEmpty ? "" : " \(m.unit)")
-        return "\(value) que de costumbre"
+        if summary.isLikeUsual { return "como siempre" }
+        if m == .sleep { return "\(d < 0 ? "−" : "+")\(Format.duration(minutes: abs(d) * 60)) que de costumbre" }
+        let amount = m == .steps ? (d < 0 ? "−" : "+") + Format.thousands(abs(d)) : Format.signed(d, digits: m.digits)
+        return "\(amount)\(m.unit.isEmpty || m == .steps ? "" : Format.space + m.unit) que de costumbre"
     }
 
     private var deltaColor: Color {

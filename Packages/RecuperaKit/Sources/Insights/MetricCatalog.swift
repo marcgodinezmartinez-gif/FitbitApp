@@ -81,6 +81,20 @@ public enum DayMetric: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
+    /// A partir de cuánto se nota la diferencia con lo habitual, en la unidad de la métrica (el sueño, en horas).
+    public var noticeable: Double {
+        switch self {
+        case .recovery, .hrv, .sleepPerformance: return 3
+        case .rhr, .strain: return 1
+        case .sleep: return 0.25
+        case .zoneMinutes: return 5
+        case .steps: return 500
+        case .stress: return 0.15
+        case .respiratory, .spo2: return 0.4
+        case .skinTemp: return 0.2
+        }
+    }
+
     /// Se acumula a lo largo del día: el valor del día en curso no se compara con días completos.
     public var isCumulative: Bool { self == .steps || self == .strain || self == .zoneMinutes }
 
@@ -104,7 +118,7 @@ public enum DayMetric: String, CaseIterable, Codable, Sendable, Identifiable {
     public func formatted(_ v: Double) -> String {
         switch self {
         case .sleep: return Format.duration(minutes: v * 60)
-        case .steps: return Format.decimal(v, digits: 0)
+        case .steps: return Format.thousands(v)
         default: return Format.decimal(v, digits: digits)
         }
     }
@@ -132,9 +146,12 @@ public struct MetricSummary: Sendable, Hashable {
         return latest - usual
     }
 
+    /// Una diferencia tan pequeña que no dice nada: tres minutos más de sueño, un latido menos.
+    public var isLikeUsual: Bool { delta.map { abs($0) < metric.noticeable } ?? false }
+
     /// Si la diferencia con lo habitual es buena (`true`), mala (`false`) o neutra (`nil`).
     public var isImprovement: Bool? {
-        guard let d = delta, let better = metric.higherIsBetter, abs(d) > 0.0001 else { return nil }
+        guard let d = delta, let better = metric.higherIsBetter, !isLikeUsual else { return nil }
         return better ? d > 0 : d < 0
     }
 

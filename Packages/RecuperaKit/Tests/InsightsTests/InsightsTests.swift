@@ -16,12 +16,22 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
 @Suite struct InsightsTests {
     let now = utc("2026-09-29T21:00")
 
+    @Test func theAmountUnderEachFigure() {
+        func amount(_ kind: RecoveryComponent.Kind, _ value: Double?, _ baseline: Double?, z: Double = -1) -> String? {
+            TodayRecommendation.amount(RecoveryComponent(kind: kind, z: z, weight: 0.5, value: value, baseline: baseline))
+        }
+        #expect(amount(.hrv, 44, 50) == "12\u{00A0}% bajo tu media" && amount(.hrv, 50.5, 50) == "en tu media" && amount(.hrv, 50, nil) == nil)
+        #expect(amount(.restingHR, 58, 55) == "3\u{00A0}lpm sobre tu media")
+        #expect(amount(.sleep, 85, nil) == "85\u{00A0}% de lo que necesitabas")
+        #expect(amount(.spo2, 93, 96) == "algo baja" && amount(.skinTemp, 34, 34, z: 0) == "lo habitual en ti")
+    }
+
     @Test func formatting() {
-        #expect(Format.duration(minutes: 461) == "7 h 41 min")
-        #expect(Format.duration(minutes: 45) == "45 min")
+        #expect(Format.duration(minutes: 461) == "7\u{00A0}h\u{00A0}41\u{00A0}min")
+        #expect(Format.duration(minutes: 45) == "45\u{00A0}min")
         #expect(Format.clock(minutes: -50) == "23:10")
         #expect(Format.pace(secondsPerKm: 312) == "5:12")
-        #expect(Format.km(8200) == "8,2 km")
+        #expect(Format.km(8200) == "8,2\u{00A0}km")
     }
 
     @Test func deterministicAnalysisHasThreeToFiveKeys() throws {
@@ -64,9 +74,9 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         }
         let evening = utc("2026-09-29T17:00")   // 19:00 en Madrid
         // 530 min de necesidad al 90 % de eficiencia y 15 min de latencia, para despertarse a las 7:00.
-        #expect(facts(.peak, at: evening).tonight == "Acuéstate a las 20:55 para dormir 8 h 50 min. "
+        #expect(facts(.peak, at: evening).tonight == "Acuéstate a las 20:55 para dormir 8\u{00A0}h\u{00A0}50\u{00A0}min. "
             + "Tu necesidad de esta noche incluye 20 min por la carga de hoy y 30 min por tu deuda de sueño.")
-        #expect(facts(.perform, at: evening).tonight.hasPrefix("Acuéstate a las 22:25 para dormir 7 h 31 min, tu objetivo (necesitas 8 h 50 min)."))
+        #expect(facts(.perform, at: evening).tonight.hasPrefix("Acuéstate a las 22:25 para dormir 7\u{00A0}h\u{00A0}31\u{00A0}min, tu objetivo (necesitas 8\u{00A0}h\u{00A0}50\u{00A0}min)."))
         #expect(TodayRecommendation.text(for: cur, bedtime: plan(input, out, goal: .perform, at: evening), nowMinutes: 19 * 60)
             .contains("Acuéstate a las 22:25."))
         // Pasada la hora, se dice en los dos sitios.
@@ -85,7 +95,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let f = DayAnalyzer.facts(for: past, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200)
         let sleep = try #require(next.sleep), score = try #require(next.recovery.score)
         #expect(f.isPast && f.tonight.hasPrefix("Dormiste \(Format.duration(minutes: sleep.asleepMin)) de las "))
-        #expect(f.tomorrow.hasPrefix("Tu recuperación fue del \(score) % ("))
+        #expect(f.tomorrow.hasPrefix("Tu recuperación fue del \(score)\u{00A0}% ("))
         // Y el consejo del día se cuenta en pasado: ni «hoy», ni «buen día para apretar», ni la hora de acostarse.
         var day = past
         func text() -> String { TodayRecommendation.text(for: day, bedtime: plan(input, out), nowMinutes: 480) }
@@ -117,7 +127,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         day.strain.zoneMinutes[0] = 470
         #expect(day.isPartial && DayAnalyzer.unknownLoad(day) == "Solo hay pulso de mientras dormías: no se sabe la carga de ese día.")
         day.strain.validHours = 2.5
-        #expect(DayAnalyzer.unknownLoad(day) == "Solo hay pulso de 2 h 30 min de ese día: no llega para saber su carga.")
+        #expect(DayAnalyzer.unknownLoad(day) == "Solo hay pulso de 2\u{00A0}h\u{00A0}30\u{00A0}min de ese día: no llega para saber su carga.")
         #expect(past.totals != nil && day.totals == past.totals && DayMetric.steps.value(past) != nil && DayMetric.steps.value(day) == nil)
         #expect(DayAnalyzer.headline(cycle: day) == "Tu día en claro")
         let today = DayAnalyzer.facts(for: out.current!, output: out, bedtime: plan(input, out), now: now, utcOffsetSeconds: 7200)
@@ -141,10 +151,10 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
             return [c, alert].flatMap { DayAnalyzer.facts(for: $0, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200).facts.map(\.text) }
         }
         let today = try texts(#require(out.current)).joined(separator: " "), past = try texts(out.cycles[out.cycles.count - 4]).joined(separator: " ")
-        for s in ["Llevas 1 h 40 min de deuda", "Esta noche tu FC en reposo quedó fuera", "Tus métricas nocturnas están fuera", " está "] {
+        for s in ["Llevas 1\u{00A0}h\u{00A0}40\u{00A0}min de deuda", "Esta noche tu FC en reposo quedó fuera", "Tus métricas nocturnas están fuera", " está "] {
             #expect(today.contains(s) && !past.contains(s), "\(s)")
         }
-        for s in ["Llevabas 1 h 40 min de deuda", "Tu FC en reposo estaba fuera", "Tus métricas nocturnas estaban fuera", " estaba "] {
+        for s in ["Llevabas 1\u{00A0}h\u{00A0}40\u{00A0}min de deuda", "Tu FC en reposo estaba fuera", "Tus métricas nocturnas estaban fuera", " estaba "] {
             #expect(past.contains(s) && !today.contains(s), "\(s)")
         }
         // Varias a la vez, en plural.
@@ -225,19 +235,19 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let short = RecoveryComponent(kind: .sleep, z: -1, weight: 0.25, value: 79, baseline: 85)
         let breathing = RecoveryComponent(kind: .respiratoryRate, z: -2.6, weight: 0.35, value: 16.4, baseline: 14.6)
         set(.low, [hrv, pulse, short])
-        #expect(reasons() == ["Tu VFC está un 12 % más baja de lo habitual y tu pulso en reposo, 3 lpm más alto",
-                              "Tu VFC estaba un 12 % más baja de lo habitual y tu pulso en reposo, 3 lpm más alto"])
+        #expect(reasons() == ["Tu VFC está un 12\u{00A0}% más baja de lo habitual y tu pulso en reposo, 3 lpm más alto",
+                              "Tu VFC estaba un 12\u{00A0}% más baja de lo habitual y tu pulso en reposo, 3 lpm más alto"])
         set(.low, [breathing, short])
-        #expect(reasons() == ["Respiras más rápido de lo habitual y te han faltado 1 h 52 min de sueño",
-                              "Respirabas más rápido de lo habitual y te faltaron 1 h 52 min de sueño"])
+        #expect(reasons() == ["Respiras más rápido de lo habitual y te han faltado 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño",
+                              "Respirabas más rápido de lo habitual y te faltaron 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño"])
         set(.low, [short, RecoveryComponent(kind: .skinTemp, z: -0.6, weight: 0.3, value: 34, baseline: 33)])
-        #expect(reasons()[0] == "Te han faltado 1 h 52 min de sueño y tu temperatura está más alta de lo habitual")
+        #expect(reasons()[0] == "Te han faltado 1\u{00A0}h\u{00A0}52\u{00A0}min de sueño y tu temperatura está más alta de lo habitual")
         // En un día alto no se cuenta lo que resta, ni en uno bajo lo que suma; y si nada se sale de lo normal, nada.
         let good = RecoveryComponent(kind: .hrv, z: 1.1, weight: 0.5, value: 57, baseline: 50)
         let rested = RecoveryComponent(kind: .sleep, z: 1.5, weight: 0.25, value: 100, baseline: 85)
         set(.high, [good, pulse, rested])
-        #expect(reasons() == ["Tu VFC está un 14 % más alta de lo habitual y has dormido lo que necesitabas",
-                              "Tu VFC estaba un 14 % más alta de lo habitual y dormiste lo que necesitabas"])
+        #expect(reasons() == ["Tu VFC está un 14\u{00A0}% más alta de lo habitual y has dormido lo que necesitabas",
+                              "Tu VFC estaba un 14\u{00A0}% más alta de lo habitual y dormiste lo que necesitabas"])
         set(.low, [good, rested])
         #expect(reasons() == [nil, nil])
         set(.medium, [RecoveryComponent(kind: .hrv, z: 0.1, weight: 0.5, value: 50.5, baseline: 50)])

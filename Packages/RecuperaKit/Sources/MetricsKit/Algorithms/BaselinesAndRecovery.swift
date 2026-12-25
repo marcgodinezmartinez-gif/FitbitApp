@@ -38,16 +38,19 @@ public struct BaselineStats: Hashable, Codable, Sendable {
 public struct NightValues: Hashable, Codable, Sendable {
     public var date: LocalDate
     public var lnRmssd: Double?
+    /// La VFC media de la noche: la que se enseña en toda la app (`lnRmssd`, la de los cálculos, puede ser la de sueño profundo).
+    public var lnRmssdAverage: Double?
     public var restingHR: Double?
     public var respiratoryRate: Double?
     public var skinTemp: Double?
     public var spo2: Double?
     public var valid: Bool
 
-    public init(date: LocalDate, lnRmssd: Double?, restingHR: Double?, respiratoryRate: Double?, skinTemp: Double?,
+    public init(date: LocalDate, lnRmssd: Double?, lnRmssdAverage: Double? = nil, restingHR: Double?, respiratoryRate: Double?, skinTemp: Double?,
                 spo2: Double?, valid: Bool) {
         self.date = date
         self.lnRmssd = lnRmssd
+        self.lnRmssdAverage = lnRmssdAverage
         self.restingHR = restingHR
         self.respiratoryRate = respiratoryRate
         self.skinTemp = skinTemp

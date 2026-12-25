@@ -59,11 +59,11 @@ struct GoalRaceCard: View {
         }
     }
 
-    /// «Domingo 7 de marzo · 9:00 · 10,00 km».
+    /// «Domingo 7 de marzo» y, debajo, «9:00 · 10 km».
     static func when(_ goal: GoalRace) -> String {
         let day = LocalDate(goal.date, timeZone: .current)
-        return [Format.longDate(day), Format.clock(goal.date, utcOffsetSeconds: TimeZone.current.secondsFromGMT(for: goal.date)),
-                RunFormat.distance(goal.distanceM)].joined(separator: " · ")
+        let hour = Format.clock(goal.date, utcOffsetSeconds: TimeZone.current.secondsFromGMT(for: goal.date))
+        return "\(Format.longDate(day))\n\(hour) · \(RunFormat.planned(goal.distanceM, digits: 2))"
     }
 }
 
@@ -137,7 +137,8 @@ private struct RaceTimeScale: View {
         let domain = self.domain
         let hills = prediction.flatSeconds + prediction.hillSeconds
         GeometryReader { geo in
-            let width = geo.size.width, middle = geo.size.height / 2
+            // Sin objetivo no hay nada que escribir encima.
+            let width = geo.size.width, middle: CGFloat = target == nil ? 11 : 31
             let x = { (seconds: Double) -> CGFloat in width * CGFloat((seconds - domain.low) / (domain.high - domain.low)) }
             ZStack(alignment: .topLeading) {
                 Capsule().fill(Palette.track).frame(height: 8).offset(y: middle - 4)
@@ -152,7 +153,7 @@ private struct RaceTimeScale: View {
                 }
             }
         }
-        .frame(height: 62)
+        .frame(height: target == nil ? 42 : 62)
         .accessibilityHidden(true)
     }
 
@@ -372,7 +373,7 @@ struct GoalRaceEditor: View {
         }
         let goalTime = RaceTime.parse(target, meters: meters)
         guard goalTime != nil || target.allSatisfy(\.isWhitespace) else {
-            saveError = "No se entiende tu objetivo para \(RunFormat.distance(meters)). Escríbelo como 45:30 o 1:45:00, o déjalo vacío."
+            saveError = "No se entiende tu objetivo para \(RunFormat.planned(meters, digits: 2)). Escríbelo como 45:30 o 1:45:00, o déjalo vacío."
             return
         }
         let race = GoalRace(name: name.trimmingCharacters(in: .whitespaces), date: date, distanceM: meters, elevationGainM: gain,

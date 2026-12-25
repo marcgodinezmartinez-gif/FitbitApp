@@ -281,7 +281,7 @@ Niveles (como WHOOP): 0–1 bajo · 1–2 medio · 2–3 alto. Resumen diario: m
 
 ## 7. Monitor de salud (ALG-SAL-01)
 
-- Rango habitual de cada vital = `μ₆₀ ± 2·σ₆₀` (robustos). **Fuera de rango** si `|z| > 2` en la dirección desfavorable (HRV baja, FCR alta, FR alta, temperatura alta, SpO₂ baja).
+- Rango habitual de cada vital = `μ₆₀ ± 2·σ₆₀` (robustos). **Fuera de rango** si `|z| > 2` en la dirección desfavorable (HRV baja, FCR alta, FR alta, temperatura alta, SpO₂ baja). El rango de la VFC sale de la media de cada noche, que es la que se enseña en toda la app; la recuperación y el aviso combinado siguen usando la de sueño profundo si la hay (ALG-BAS-01).
 - **Aviso combinado** («Fisiología inusual») cuando se cumplen **≥ 2** de estas señales [heurístico, a partir de R21–R25, R60, R61]:
   - FC en reposo ≥ 4 lpm sobre su línea base **dos noches seguidas** (regla del sistema NightSignal [R60]);
   - FR ≥ 3 rpm sobre la base o `z ≥ 2` [R61];

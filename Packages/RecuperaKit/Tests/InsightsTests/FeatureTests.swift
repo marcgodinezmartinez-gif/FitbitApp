@@ -21,6 +21,11 @@ private func utcDate(_ s: String) -> Date { ISO8601DateFormatter().date(from: s 
         #expect(s.latest != nil && s.usual != nil)
         #expect(s.delta == s.latest! - s.usual!)
         #expect(MetricSummary.build(.rhr, cycles: out.cycles, until: today).metric.higherIsBetter == false)
+        // Tres minutos menos de sueño no son una mala noticia; media hora, sí.
+        let nearly = MetricSummary(metric: .sleep, latest: 7.45, latestDate: today, usual: 7.5, last7: [])
+        #expect(nearly.isLikeUsual && nearly.isImprovement == nil)
+        let short = MetricSummary(metric: .sleep, latest: 7, latestDate: today, usual: 7.5, last7: [])
+        #expect(!short.isLikeUsual && short.isImprovement == false)
         // Los pasos de hoy (día en curso) no se comparan con días completos.
         let steps = MetricSummary.build(.steps, cycles: out.cycles, until: today)
         #expect(steps.inProgress && steps.delta == nil && steps.latest != nil)
@@ -71,7 +76,7 @@ private func utcDate(_ s: String) -> Date { ISO8601DateFormatter().date(from: s 
         #expect(abs(p.overall - p.items.map(\.fraction).reduce(0, +) / 3) < 1e-9)
         #expect(p.daysElapsed == today.days(since: monday) + 1)
         #expect(p.mostBehind?.id == "zones")
-        #expect(WeeklyPlanner.fridayReview(p).hasPrefix("Vas al \(p.percent) %"))
+        #expect(WeeklyPlanner.fridayReview(p).hasPrefix("Vas al \(p.percent)\u{00A0}%"))
         #expect(WeeklyPlanner.isAvailable(cycles: out.cycles))
         #expect(!WeeklyPlanner.isAvailable(cycles: Array(out.cycles.prefix(3))))
     }

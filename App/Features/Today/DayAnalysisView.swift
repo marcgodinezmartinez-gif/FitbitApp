@@ -411,11 +411,13 @@ private struct KeyRow: View {
 
     /// El ritmo, si la frase no lo dice ya, y qué aparatos la grabaron.
     private func recordedBy(_ activity: FusedActivity) -> some View {
-        let pace = activity.paceSecondsPerKm.map { "\(Format.pace(secondsPerKm: $0))/km" }.flatMap { key.texto.contains($0) ? nil : $0 }
-        let names = Format.list(activity.sources.map(\.label))
+        let written: String? = activity.paceSecondsPerKm.map { "\(Format.pace(secondsPerKm: $0))/km" }
+        let pace: String? = written.flatMap { (text: String) -> String? in key.texto.contains(text) ? nil : text }
+        let names: String = Format.list(activity.sources.map(\.label))
+        let parts: [String] = [pace, names].compactMap { $0 }
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             SourceBadges(sources: activity.sources).accessibilityHidden(true)
-            Text([pace, names].compactMap { $0 }.joined(separator: " · ")).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary)
+            Text(parts.joined(separator: " · ")).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary)
         }
     }
 }

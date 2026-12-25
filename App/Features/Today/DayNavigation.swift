@@ -26,11 +26,17 @@ struct DayNavigation: ViewModifier {
             .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarTitleMenu {
+                Button("Día anterior", systemImage: "chevron.backward") { withAnimation(.snappy) { model.shiftDay(-1) } }
+                Button("Día siguiente", systemImage: "chevron.forward") { withAnimation(.snappy) { model.shiftDay(1) } }
+                    .disabled(shown >= today)
+                Divider()
+                // Una semana que acompaña al día que se ve, como la de «Tu semana».
+                let end = min(shown.adding(days: 3), today)
                 ForEach(0..<7, id: \.self) { back in
-                    let date = today.adding(days: -back)
+                    let date = end.adding(days: -back)
                     if let cycle = model.output?.cycle(on: date) {
                         Button {
-                            withAnimation(.snappy) { model.selectedDate = back == 0 ? nil : date }
+                            withAnimation(.snappy) { model.selectedDate = date == today ? nil : date }
                         } label: {
                             let text = Self.name(date, today: today) + (cycle.recovery.score.map { " · \($0) %" } ?? "")
                             if date == shown { Label(text, systemImage: "checkmark") } else { Text(text) }
@@ -49,10 +55,9 @@ struct DayNavigation: ViewModifier {
     }
 
     private var subtitle: String {
-        if model.isSyncing { return "Actualizando…" }
-        guard model.output != nil else { return "" }
+        guard model.output != nil else { return model.isSyncing ? "actualizando…" : "" }
         let date = "\(Format.weekdayName(shown)) \(shown.day) \(Format.monthName(shown.month).prefix(3))"
-        return title != nil && shown == today ? "hoy, \(date)" : date
+        return (title != nil && shown == today ? "hoy, \(date)" : date) + (model.isSyncing ? " · actualizando…" : "")
     }
 
     /// «Hoy», «Ayer» o «Martes 22».
@@ -78,7 +83,7 @@ struct WeekCard: View {
             let days = (0..<7).map { end.adding(days: $0 - 6) }
             let scores = days.compactMap { output.cycle(on: $0)?.recovery.score }
             Card(padding: 14, spacing: 10) {
-                SectionHeader(title: "Tu semana", trailing: scores.isEmpty ? nil : "media \(scores.reduce(0, +) / scores.count) %")
+                SectionHeader(title: "Tu semana", trailing: scores.isEmpty ? nil : "media \(Format.percent(Double(scores.reduce(0, +)) / Double(scores.count)))")
                     .padding(.horizontal, 4)
                 HStack(spacing: 0) {
                     ForEach(days, id: \.self) { date in

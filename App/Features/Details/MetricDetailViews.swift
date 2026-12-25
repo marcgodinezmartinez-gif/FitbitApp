@@ -105,7 +105,8 @@ struct RecoveryDetailView: View {
 
     private func statusText(_ r: RecoveryResult) -> String {
         switch r.status {
-        case .ok: return "Todo, en lo habitual en ti."
+        case .ok:
+            return r.components.allSatisfy { abs($0.z) < 0.5 } ? "Todo, en lo habitual en ti." : "Nada se aparta mucho de lo habitual en ti."
         case .calibrating(let n, let needed): return "Calibrando: \(n) de \(needed) noches."
         case .insufficient(let reason): return "Sin datos suficientes: \(reason)."
         }
@@ -123,22 +124,31 @@ struct ComponentMeasure: View {
             HStack(spacing: 4) {
                 Text(name).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
-                Image(systemName: effect.symbol).font(.caption2.weight(.heavy)).foregroundStyle(effect.color)
+                Image(systemName: effect.symbol).font(.caption.weight(.heavy)).foregroundStyle(effect.color)
                 Text(effect.name).font(.caption.weight(.medium)).foregroundStyle(Palette.textSecondary)
             }
             if let vital {
                 Quantity(cycle.vitals?[keyPath: vital.key].map { Format.decimal($0, digits: vital.digits) }, unit: vital.unit, size: 26, weight: .semibold)
+                amount
                 let status = cycle.health?.vitals.first { $0.kind == vital }
                 BandSparkline(values: nights { $0.vitals?[keyPath: vital.key] }, band: status.map { $0.rangeLow...$0.rangeHigh }, isOut: status?.outOfRange == true, digits: vital.digits)
                     .frame(height: 50)
             } else {
                 Quantity(minutes: cycle.sleep?.asleepMin, size: 26, weight: .semibold)
+                amount
                 Sparkline(values: nights { $0.sleep?.asleepMin }, color: Palette.sleep, bars: true).frame(height: 44).padding(.top, 6)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue("\(effect.name). \(TodayRecommendation.explain(component, isPast: !cycle.isOpen))")
+    }
+
+    /// Cuánto se aparta de lo tuyo: «12 % bajo tu media».
+    @ViewBuilder private var amount: some View {
+        if let text = TodayRecommendation.amount(component) {
+            Text(text).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func nights(_ value: (CycleMetrics) -> Double?) -> [Double?] {
@@ -335,13 +345,18 @@ struct SleepNeedCard: View {
         let parts: [(name: String, minutes: Double, color: Color)] = [
             ("Base", need.baseMin, Palette.sleep.opacity(0.45)), ("Por la carga", need.strainAdjMin, Palette.strain), ("Por la deuda", need.debtAdjMin, Palette.sleep),
         ]
+        let asked = parts.reduce(0) { $0 + Swift.max(0, $1.minutes) }
+        // Las dos barras, con la misma escala: la noche más larga de las dos ocupa todo el ancho.
+        let full = Swift.max(asked, sleep.asleepMin, 1)
         Card(spacing: 14) {
             SectionHeader(title: "Necesitabas \(Format.duration(minutes: need.totalMin))")
             VStack(alignment: .leading, spacing: 6) {
-                ShareBar(values: parts.map { Swift.max(0, $0.minutes) }, colors: parts.map(\.color), height: 14)
-                // Lo que dormiste, a la misma escala.
                 GeometryReader { geo in
-                    let full = Swift.max(need.totalMin, sleep.asleepMin, 1)
+                    ShareBar(values: parts.map { Swift.max(0, $0.minutes) }, colors: parts.map(\.color), height: 14)
+                        .frame(width: geo.size.width * CGFloat(asked / full))
+                }
+                .frame(height: 14)
+                GeometryReader { geo in
                     Capsule().fill(Palette.textPrimary).frame(width: geo.size.width * CGFloat(sleep.asleepMin / full), height: 4)
                 }
                 .frame(height: 4)
@@ -497,7 +512,7 @@ struct StrainDetailView: View {
                             HeartRateChart(samples: heartRate ?? [], zones: cycle.zones)
                         }
                     }
-                    if cycle.isOpen, let acute = output.acuteLoad, let chronic = output.chronicLoad, chronic > 0 { balance(acute, chronic) }
+                    if cycle.isOpen, let acute = output.acuteLoad { balance(acute, output.chronicLoad.flatMap { $0 > 0 ? $0 : nil }) }
                     Card {
                         SectionHeader(title: "Últimos 30 días")
                         DayBars(points: series(model, until: date, days: 30) { $0.shownStrain }, color: { _ in Palette.strain }, yDomain: 0...21,
@@ -520,7 +535,7 @@ struct StrainDetailView: View {
         let active = cycle.strain.zoneMinutes.dropFirst(2).reduce(0, +)
         return DialStage(color: Palette.strain,
                          bottomLeading: cycle.target.map { DialNote(value: "\(Format.decimal($0.low))–\(Format.decimal($0.high))", caption: "objetivo") },
-                         bottomTrailing: DialNote(value: Format.duration(minutes: Double(active)), caption: "en Z2 o más")) {
+                         bottomTrailing: strain == nil ? nil : DialNote(value: Format.duration(minutes: Double(active)), caption: "en Z2 o más")) {
             Dial(progress: strain.map { $0 / 21 }, color: Palette.strain, ticks: 147, major: 21, bezel: bezel) { u in
                 DialCenter(title: "Carga", value: strain, format: { Format.decimal($0) }, unit: u, size: 98) {
                     Text(cycle.targetStatus.map { targetText($0, isOpen: cycle.isOpen) } ?? "de 21")
@@ -531,16 +546,19 @@ struct StrainDetailView: View {
     }
 
     /// La carga de la última semana frente a la de las cuatro últimas: subir muy deprisa es lo que más lesiona.
-    private func balance(_ acute: Double, _ chronic: Double) -> some View {
-        let change = Int(((acute / chronic - 1) * 100).rounded())
+    private func balance(_ acute: Double, _ chronic: Double?) -> some View {
+        let change = chronic.map { Int(((acute / $0 - 1) * 100).rounded()) }
         return Card(spacing: 14) {
             SectionHeader(title: "Tu ritmo de carga")
-            Text(change == 0 ? "Esta semana cargas lo mismo que las últimas cuatro." : "Esta semana cargas un \(abs(change)) % \(change > 0 ? "más" : "menos") que en las últimas cuatro.")
+            Text(change.map { $0 == 0 ? "Esta semana cargas lo mismo que las últimas cuatro." : "Esta semana cargas un \(Format.percent(Double(abs($0)))) \($0 > 0 ? "más" : "menos") que en las últimas cuatro." }
+                 ?? "Con cuatro semanas de datos se sabe si vas más deprisa de lo que sueles.")
                 .font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             MeasureGrid(columns: 2) {
-                let top = Swift.max(acute, chronic) * 1.1
+                let top = Swift.max(acute, chronic ?? acute, 1) * 1.1
                 Measure(name: "Última semana", value: Format.decimal(acute, digits: 0), note: "puntos al día") { TickMeter(progress: acute / top, color: Palette.strain) }
-                Measure(name: "Cuatro semanas", value: Format.decimal(chronic, digits: 0), note: "puntos al día") { TickMeter(progress: chronic / top, color: Palette.strain) }
+                Measure(name: "Cuatro semanas", value: chronic.map { Format.decimal($0, digits: 0) }, note: "puntos al día") {
+                    TickMeter(progress: (chronic ?? 0) / top, color: Palette.strain)
+                }
             }
         }
     }
@@ -651,10 +669,12 @@ struct PhysioAgeCard: View {
                         Text(f.label)
                         Text(f.value).foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 8)
-                        Text("\(Format.signed(f.deltaYears, digits: 1)) años").fontWeight(.semibold).monospacedDigit()
+                        // Lo que no suma ni resta no es ni bueno ni malo.
+                        Text(changes(f) ? "\(Format.signed(f.deltaYears, digits: 1)) años" : "ni suma ni resta").fontWeight(changes(f) ? .semibold : .regular)
+                            .monospacedDigit().foregroundStyle(changes(f) ? Palette.textPrimary : Palette.textSecondary)
                     }
                     .font(.subheadline)
-                    DivergingBar(share: f.deltaYears / top, color: f.deltaYears <= 0 ? Palette.recoveryHigh : Palette.recoveryMedium)
+                    if changes(f) { DivergingBar(share: f.deltaYears / top, color: f.deltaYears < 0 ? Palette.recoveryHigh : Palette.recoveryMedium) }
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -666,6 +686,8 @@ struct PhysioAgeCard: View {
             Text("Es una estimación de bienestar a partir de tus hábitos y vitales, no una medida médica.").font(.footnote).foregroundStyle(Palette.textSecondary)
         }
     }
+
+    private func changes(_ f: PhysioAgeFactor) -> Bool { abs(f.deltaYears) >= 0.05 }
 
     private var comparison: String {
         let range = "entre \(Format.decimal(age.bandLow)) y \(Format.decimal(age.bandHigh))"
@@ -686,6 +708,8 @@ struct VO2MaxCard: View {
             if let value {
                 BigNumber(value: Format.decimal(value), unit: "ml/kg/min",
                           caption: "Forma física de \(Int(PhysioAgeCalculator.fitnessAge(vo2max: value, sex: model.displayProfile.sex).rounded())) años")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Lo normal a tu edad, \(Format.decimal(reference))")
                 ScaleMeter(value: value, domain: Swift.min(20, value - 5)...Swift.max(65, value + 5), mark: (reference, "lo normal a tu edad, \(Format.decimal(reference))"),
                            color: value >= reference ? Palette.recoveryHigh : Palette.recoveryMedium)
                 if model.output?.estimatedVO2 != nil {

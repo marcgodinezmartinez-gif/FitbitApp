@@ -38,6 +38,8 @@ struct RunsHubView: View {
     @State private var openRun: String?
     @State private var openSession: PlannedSession?
     @State private var showStrategy = false
+    // Lo elegido en «Progreso» se queda al cambiar de apartado.
+    @State private var progress = RunProgressChoice()
 
     var body: some View {
         let runs = model.runs
@@ -64,7 +66,7 @@ struct RunsHubView: View {
                         .padding(.vertical, 4)
                         switch section {
                         case .training: RunTrainingSection(runs: runs)
-                        case .progress: RunProgressSection(runs: runs)
+                        case .progress: RunProgressSection(runs: runs, choice: $progress)
                         case .runs: RunLogSection(runs: runs)
                         }
                     }
@@ -168,10 +170,18 @@ private struct RunTrainingSection: View {
             if model.hrMaxProposal != nil { Card { HRMaxProposalView() } }
             Card(padding: 8, spacing: 0) {
                 NavigationLink { RunZonesView(runs: runs) } label: { RunLinkRow(title: "Tus zonas y ritmos", symbol: "speedometer") }
-                NavigationLink(value: DetailRoute.shoes) { RunLinkRow(title: "Zapatillas", symbol: "shoe.fill", value: shoes) }
+                NavigationLink(value: DetailRoute.shoes) {
+                    RunLinkRow(title: "Zapatillas", symbol: "shoe.fill", value: worn.map { "\($0) pide cambio" } ?? shoes, warns: worn != nil)
+                }
             }
             .buttonStyle(.pressable)
         }
+    }
+
+    /// El par que ya ha pasado de sus km, si lo hay.
+    private var worn: String? {
+        let km = runs.history.shoeKilometers(shoes: runs.shoes, assignments: runs.assignments)
+        return runs.shoes.first { !$0.retired && (km[$0.id] ?? $0.startKm) >= $0.limitKm }?.name
     }
 
     /// «428 de 700 km» de las que usas.
@@ -188,13 +198,21 @@ struct RunLinkRow: View {
     var title: String
     var symbol: String
     var value: String? = nil
+    /// Hay algo que mirar: el dato, en ámbar y con su aviso.
+    var warns = false
 
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).frame(width: 26).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
             Text(title).foregroundStyle(Palette.textPrimary)
             Spacer(minLength: 8)
-            if let value { Text(value).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary) }
+            if let value {
+                HStack(spacing: 5) {
+                    if warns { Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true) }
+                    Text(value).monospacedDigit().lineLimit(1).truncationMode(.middle)
+                }
+                .font(.footnote).foregroundStyle(warns ? Palette.recoveryMedium : Palette.textSecondary)
+            }
             Chevron()
         }
         .font(.subheadline.weight(.medium))
@@ -238,11 +256,14 @@ struct RunRiskCard: View {
             let points = risk.points.compactMap { p in p.ratio.map { DayPoint(date: p.date.start(), value: min($0, 2)) } }
             if points.count >= 7 {
                 TrendChart(points: points, color: Palette.textPrimary, band: 0.8...1.3, showAverage: false, yDomain: 0.4...2, height: 120,
-                           format: { Format.decimal($0, digits: 2) }, bandLabel: "Zona óptima, de 0,8 a 1,3")
+                           format: { Format.decimal($0, digits: 2) }, bandLabel: "Zona óptima, de 0,8 a 1,3", limit: (1.5, "Riesgo alto"))
             }
             if let safe = risk.safeLongRunM {
                 RowDivider()
-                DataRow(name: "Tu próxima tirada larga", value: "hasta \(RunFormat.distance(safe))")
+                VStack(alignment: .leading, spacing: 2) {
+                    DataRow(name: "Tu próxima tirada larga", value: "hasta \(RunFormat.planned(safe))")
+                    Text("Un 10\(Format.space)% más que la más larga del último mes.").font(.footnote).foregroundStyle(Palette.textSecondary)
+                }
             }
             if !risk.spikes.isEmpty {
                 RowDivider()
@@ -253,7 +274,8 @@ struct RunRiskCard: View {
                             Image(systemName: "arrow.up.right").font(.footnote.weight(.bold))
                                 .foregroundStyle(spike.level == .moderate || spike.level == .returning ? Palette.recoveryMedium : Palette.recoveryLow).accessibilityHidden(true)
                             Text(RunFormat.distance(spike.distanceM)).fontWeight(.medium).foregroundStyle(Palette.textPrimary)
-                            Text(spike.increasePct.map { "+\(Int($0.rounded())) %" } ?? spike.level.label).foregroundStyle(Palette.textSecondary)
+                            Text(spike.increasePct.map { "\(spike.level.label) · +\(Format.percent($0))" } ?? spike.level.label).foregroundStyle(Palette.textSecondary)
+                                .lineLimit(1).minimumScaleFactor(0.8)
                             Spacer(minLength: 8)
                             Text(RunFormat.shortDate(spike.date, today: runs.today)).foregroundStyle(Palette.textSecondary)
                             Chevron()
@@ -359,16 +381,25 @@ struct RunZonesView: View {
 /// Cómo vas: volumen, forma, lo que puedes correr y cómo cambia cada medida.
 private struct RunProgressSection: View {
     let runs: RunsModel
+    @Binding var choice: RunProgressChoice
 
     var body: some View {
         VStack(alignment: .leading, spacing: Metrics.gap) {
-            RunVolumeCard(runs: runs)
+            RunVolumeCard(runs: runs, scale: $choice.scale)
             RunFitnessCard(runs: runs)
             RunPerformanceCard(runs: runs).id("performance")
-            RunVO2Card(runs: runs)
-            RunTrendsCard(runs: runs)
+            RunVO2Card(runs: runs, range: $choice.vo2Range)
+            RunTrendsCard(runs: runs, metric: $choice.metric, range: $choice.range)
         }
     }
+}
+
+/// Qué se está mirando en «Progreso».
+struct RunProgressChoice {
+    var scale: RunVolumeScale = .weeks
+    var vo2Range: RunRange = .halfYear
+    var metric: RunTrendMetric = .efficiency
+    var range: RunRange = .halfYear
 }
 
 /// Escala del volumen: semanas, meses o años.
@@ -399,7 +430,7 @@ enum RunRange: Int, CaseIterable, Identifiable {
 
 struct RunVolumeCard: View {
     let runs: RunsModel
-    @State private var scale: RunVolumeScale = .weeks
+    @Binding var scale: RunVolumeScale
 
     private var streak: String? {
         let weeks = runs.history.weekStreak(today: runs.today)
@@ -425,11 +456,18 @@ struct RunVolumeCard: View {
             }
             .pickerStyle(.segmented)
             VolumeChart(periods: list, scale: scale)
-            if let last = list.last, last.runs > 0 {
+            if let last = list.last {
                 MeasureGrid {
                     Stat(name: scale == .weeks ? "esta semana" : (scale == .months ? "este mes" : "este año"), value: Format.decimal(last.distanceM / 1000), unit: "km", size: 20)
-                    Stat(name: "la más larga", value: Format.decimal(last.longestM / 1000), unit: "km", size: 20)
-                    Stat(name: "de desnivel", value: Format.thousands(last.elevationM), unit: "m", size: 20)
+                    if let before = list.dropLast().last {
+                        Stat(name: scale == .weeks ? "la anterior" : "el anterior", value: Format.decimal(before.distanceM / 1000), unit: "km", size: 20)
+                    }
+                    Stat(name: last.runs == 1 ? "carrera" : "carreras", value: "\(last.runs)", size: 20)
+                    if last.runs > 0 {
+                        Stat(name: "corriendo", time: last.movingS, size: 20)
+                        Stat(name: "la más larga", value: Format.decimal(last.longestM / 1000), unit: "km", size: 20)
+                        Stat(name: "de desnivel", value: Format.thousands(last.elevationM), unit: "m", size: 20)
+                    }
                 }
             }
         }
@@ -465,6 +503,8 @@ struct RunFitnessCard: View {
                 }
                 Text(Self.advice(points)).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                 FitnessChart(points: points)
+                Text("Con la carga de tus carreras: la forma es la de las seis últimas semanas y la fatiga, la de la última.")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -503,7 +543,7 @@ struct RunPerformanceCard: View {
 
 struct RunVO2Card: View {
     let runs: RunsModel
-    @State private var range: RunRange = .halfYear
+    @Binding var range: RunRange
 
     private struct Plot {
         var values: [DatedValue] = []
@@ -561,8 +601,8 @@ struct RunVO2Card: View {
 
 struct RunTrendsCard: View {
     let runs: RunsModel
-    @State private var metric: RunTrendMetric = .efficiency
-    @State private var range: RunRange = .halfYear
+    @Binding var metric: RunTrendMetric
+    @Binding var range: RunRange
 
     private var values: [DatedValue] {
         runs.history.trend(metric, days: range.rawValue, today: runs.today).map { DatedValue(date: $0.date, value: $0.value, series: "Valor") }
@@ -752,7 +792,7 @@ struct AllRunsView: View {
                         MeasureGrid {
                             Stat(name: "km", value: Format.thousands(totals.distanceM / 1000), size: 26)
                             Stat(name: totals.runs == 1 ? "carrera" : "carreras", value: "\(totals.runs)", size: 26)
-                            Stat(name: "horas", value: Format.thousands(totals.movingS / 3600), size: 26)
+                            Stat(name: "corriendo", time: totals.movingS, size: 26)
                         }
                     }
                 }
@@ -780,7 +820,11 @@ struct RunListRow: View {
                 Text(detail).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             Spacer(minLength: 4)
-            Quantity(Format.decimal(summary.distanceM / 1000), unit: "km", size: 19, weight: .semibold).layoutPriority(1)
+            VStack(alignment: .trailing, spacing: 2) {
+                Quantity(Format.decimal(summary.distanceM / 1000), unit: "km", size: 19, weight: .semibold)
+                SourceBadges(sources: summary.sources)
+            }
+            .layoutPriority(1)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

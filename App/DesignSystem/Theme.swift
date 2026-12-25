@@ -51,6 +51,8 @@ enum Palette {
     static let onColor = Color(light: 0xFFFFFF, dark: 0x07080A)
     /// Un interruptor encendido (el verde de siempre en iOS).
     static let switchOn = Color(light: 0x2FA84F, dark: 0x30B257)
+    /// Las constantes de la noche: un gris azulado, para que la línea no parezca decir si van bien o mal.
+    static let vital = Color(light: 0x4A5563, dark: 0xAEBACB)
     static let fitbit = Color(light: 0x00796B, dark: 0x4DD0C8)
     static let watch = Color(light: 0x0B0D10, dark: 0xF5F6F8)
 

@@ -576,7 +576,8 @@ final class RunsModel {
 
     @MainActor
     func renameSegment(_ segment: Segment, to name: String, model: AppModel) {
-        guard let i = segments.firstIndex(where: { $0.id == segment.id }) else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let i = segments.firstIndex(where: { $0.id == segment.id }) else { return }
         segments[i].name = name
         if !model.settings.demoMode { try? model.db?.saveSegment(segments[i], id: segment.id) }
     }

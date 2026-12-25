@@ -106,13 +106,13 @@ private func dateRange(_ a: LocalDate, _ b: LocalDate) -> String {
 extension DayMetric {
     var color: Color {
         switch self {
-        case .recovery, .hrv: return Palette.recoveryHigh
-        case .rhr: return Palette.recoveryLow
-        case .sleep, .sleepPerformance, .spo2: return Palette.sleep
-        case .strain, .respiratory: return Palette.strain
+        case .recovery: return Palette.recoveryHigh
+        case .hrv, .rhr, .respiratory, .spo2, .skinTemp: return Palette.vital
+        case .sleep, .sleepPerformance: return Palette.sleep
+        case .strain: return Palette.strain
         case .zoneMinutes: return Palette.zones[3]
         case .steps: return Palette.fitbit
-        case .stress, .skinTemp: return Palette.stress
+        case .stress: return Palette.stress
         }
     }
 }

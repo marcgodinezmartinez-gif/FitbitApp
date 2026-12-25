@@ -256,7 +256,8 @@ public enum MetricsEngine {
         for s in mainSleeps {
             let v = vitalsByDate[s.wakeDate]
             let rmssd = v.flatMap { Baselines.nightlyRMSSD(vitals: $0, deepMinutes: s.minutes(in: .deep), params: p) }
-            nights.append(NightValues(date: s.wakeDate, lnRmssd: rmssd.map { log($0) }, restingHR: v?.restingHR,
+            nights.append(NightValues(date: s.wakeDate, lnRmssd: rmssd.map { log($0) },
+                                      lnRmssdAverage: v?.hrvRmssdAvg.flatMap { $0 > 0 ? log($0) : nil }, restingHR: v?.restingHR,
                                       respiratoryRate: v?.respiratoryRate, skinTemp: v?.skinTempC, spo2: v?.spo2Avg,
                                       valid: Validity.isValidNight(sleep: s, vitals: v)))
         }

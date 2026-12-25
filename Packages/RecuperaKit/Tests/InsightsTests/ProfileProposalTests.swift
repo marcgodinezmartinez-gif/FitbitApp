@@ -61,8 +61,8 @@ import MetricsKit
     @Test func proposesTheHoursYouSleepOnWeekends() throws {
         let c = cycles(weeks: 8, workday: 390, weekend: 425)
         let p = try #require(SleepBaseProposal.make(cycles: c, profile: UserProfile(), dismissed: nil, today: today))
-        #expect(p.minutes == 450 && p.title == "Puede que necesites 7 h 30 min")
-        #expect(p.message.contains("7 h 5 min") && p.message.contains("las 8 h que se recomiendan"))
+        #expect(p.minutes == 450 && p.title == "Puede que necesites 7\u{00A0}h\u{00A0}30\u{00A0}min")
+        #expect(p.message.contains("7\u{00A0}h\u{00A0}5\u{00A0}min") && p.message.contains("las 8\u{00A0}h que se recomiendan"))
         // Dormir más los fines de semana sube la cifra, sin pasar de 9 h 30.
         #expect(SleepBaseProposal.make(cycles: cycles(weeks: 8, workday: 390, weekend: 560), profile: UserProfile(), dismissed: nil, today: today)?
             .minutes == 525)

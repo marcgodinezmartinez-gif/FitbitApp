@@ -19,7 +19,16 @@ enum RunFormat {
     }
 
     static func distance(_ meters: Double) -> String {
-        meters >= 1000 ? Format.decimal(meters / 1000, digits: 2) + " km" : "\(Int(meters.rounded())) m"
+        meters >= 1000 ? Format.decimal(meters / 1000, digits: 2) + Format.space + "km" : "\(Int(meters.rounded()))\(Format.space)m"
+    }
+
+    /// Una distancia que se elige o se calcula, sin decimales de más: «8 km», «10,5 km», «21,1 km».
+    static func planned(_ meters: Double, digits: Int = 1) -> String {
+        guard meters >= 1000 else { return distance(meters) }
+        var text = Format.decimal(meters / 1000, digits: digits)
+        while text.contains(","), text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(",") { text.removeLast() }
+        return text + Format.space + "km"
     }
 
     static func time(_ seconds: Double) -> String { Format.raceTime(seconds: seconds) }
@@ -154,12 +163,14 @@ struct VolumeChart: View {
 
     var body: some View {
         let picked = selected.flatMap { name in periods.first { self.name($0) == name } }
-        // Lo que llevas del periodo de ahora no cuenta para la media.
-        let closed = periods.dropLast().map(\.distanceM)
+        // Lo que llevas del periodo de ahora no cuenta para la media, ni los de antes de empezar a correr.
+        let closed = periods.dropLast().map(\.distanceM).drop { $0 == 0 }
         let mean = (Stats.mean(Array(closed)) ?? 0) / 1000
         VStack(alignment: .leading, spacing: 12) {
             if let picked {
                 ChartReadout(value: Format.decimal(picked.distanceM / 1000), unit: "km", caption: caption(picked))
+            } else if closed.isEmpty, let now = periods.last {
+                ChartReadout(value: Format.decimal(now.distanceM / 1000), unit: "km", caption: caption(now))
             } else {
                 ChartReadout(value: Format.decimal(mean), unit: "km", caption: scale == .weeks ? "de media a la semana" : (scale == .months ? "de media al mes" : "de media al año"))
             }

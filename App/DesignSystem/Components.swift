@@ -234,6 +234,20 @@ struct Stat: View {
     }
 }
 
+extension Stat {
+    /// Un rato: «45 min», «7 h 30 min» y, a partir de diez horas, solo las horas.
+    init(name: String, time seconds: Double, size: CGFloat = 22) {
+        let minutes = Int((seconds / 60).rounded()), hours = Format.space + "h" + Format.space
+        if minutes < 60 {
+            self.init(name: name, value: "\(minutes)", unit: "min", size: size)
+        } else if minutes < 600 {
+            self.init(name: name, value: "\(minutes / 60)\(hours)\(minutes % 60)", unit: "min", size: size)
+        } else {
+            self.init(name: name, value: Format.thousands(seconds / 3600), unit: "h", size: size)
+        }
+    }
+}
+
 /// En fila y, con la letra muy grande, en columna.
 struct AdaptiveRow<Content: View>: View {
     var alignment: VerticalAlignment = .firstTextBaseline
@@ -329,8 +343,19 @@ struct VitalMeterRow: View {
         guard let value else { return "sin dato" }
         let text = "\(Format.decimal(value, digits: digits)) \(unit)"
         guard let status else { return text }
-        return text + (isOut ? ", fuera de tu rango habitual" : ", en tu rango habitual")
+        return text + ", " + status.placeText.lowercased() + " habitual"
             + ", de \(Format.decimal(status.rangeLow, digits: digits)) a \(Format.decimal(status.rangeHigh, digits: digits))"
+    }
+}
+
+extension VitalStatus {
+    /// Dónde cae, con palabras. Si además es para mirarlo lo dice `outOfRange`: una VFC más alta que nunca no es un aviso.
+    var placeText: String {
+        switch place {
+        case .inside: return "En tu rango"
+        case .above: return "Por encima de tu rango"
+        case .below: return "Por debajo de tu rango"
+        }
     }
 }
 

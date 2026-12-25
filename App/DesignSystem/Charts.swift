@@ -78,6 +78,8 @@ struct TrendChart: View {
     /// Cómo se escribe un valor («7 h 15 min»); si no, con un decimal.
     var format: ((Double) -> String)? = nil
     var bandLabel = "Tu rango habitual"
+    /// Una raya que conviene no pasar, con su nombre.
+    var limit: (value: Double, label: String)? = nil
 
     @State private var selected: Date?
 
@@ -135,6 +137,12 @@ struct TrendChart: View {
                     .foregroundStyle(Palette.track.opacity(0.7))
                     .cornerRadius(4)
             }
+            if let limit {
+                RuleMark(y: .value("Límite", limit.value)).foregroundStyle(Palette.recoveryLow.opacity(0.7)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .annotation(position: .top, alignment: .leading, spacing: 2) {
+                        Text(limit.label).font(.caption).foregroundStyle(Palette.textSecondary)
+                    }
+            }
             ForEach(points) { p in
                 // El relleno parte del borde inferior del eje (no de 0) para no salirse del gráfico.
                 AreaMark(x: .value("Día", p.date), yStart: .value("Base", domain.lowerBound), yEnd: .value("Valor", p.value))
@@ -160,6 +168,8 @@ struct TrendChart: View {
             }
         }
         .chartYScale(domain: domain)
+        // El último punto no pisa las cifras del eje.
+        .chartXScale(range: .plotDimension(startPadding: 4, endPadding: 10))
         .chartXSelection(value: $selected)
         .chartXAxis {
             AxisMarks(values: dayTicks(points.map(\.date))) { _ in
@@ -487,6 +497,20 @@ struct HeartRateChart: View {
         return LinearGradient(stops: stops, startPoint: .bottom, endPoint: .top)
     }
 
+    /// Solo las que han medido algo: la leyenda no nombra lo que no se ve.
+    private var sources: [DataSourceKind] {
+        let present = Set(samples.map(\.source))
+        return [DataSourceKind.appleHealth, .googleHealth, .manual].filter(present.contains)
+    }
+
+    private static func color(_ source: DataSourceKind) -> Color {
+        switch source {
+        case .appleHealth: return Palette.watch
+        case .googleHealth: return Palette.fitbit
+        default: return Palette.textSecondary
+        }
+    }
+
     var body: some View {
         let range = domain
         let line = gradient(range)
@@ -519,7 +543,7 @@ struct HeartRateChart: View {
                     PointMark(x: .value("Hora", picked.time), y: .value("lpm", picked.bpm)).foregroundStyle(Palette.textPrimary).symbolSize(64)
                 }
             }
-            .chartForegroundStyleScale(["Apple Watch": Palette.recoveryLow, "Fitbit Air": Palette.fitbit, "Manual": Palette.textSecondary])
+            .chartForegroundStyleScale(domain: sources.map(\.label), range: sources.map(Self.color))
             .chartLegend(compareSources ? .visible : .hidden)
             .chartYScale(domain: range)
             .chartXSelection(value: $selected)

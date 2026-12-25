@@ -54,7 +54,7 @@ struct WeeklyPlanView: View {
                 } else if let progress = model.planProgress {
                     summary(progress)
                     Card(spacing: 18) {
-                        SectionHeader(title: "Objetivos", trailing: "todos pesan igual")
+                        SectionHeader(title: model.weeklyPlan.template == .custom ? "Objetivos" : model.weeklyPlan.template.title, trailing: "todos pesan igual")
                         ForEach(progress.items) { goalRow($0, expected: progress.expected) }
                     }
                     if let monday = model.lastWeekStart, let last = model.planProgress(weekStart: monday) {
@@ -217,13 +217,13 @@ struct WeeklyPlanEditor: View {
                     value: Binding(get: { goal.wrappedValue.threshold ?? 7 }, set: { goal.wrappedValue.threshold = $0 }),
                     in: 5...10, step: 0.5)
         case .stepDays:
-            Stepper("\(Format.decimal(goal.wrappedValue.threshold ?? 8000, digits: 0)) pasos o más",
+            Stepper("\(Format.thousands(goal.wrappedValue.threshold ?? 8000)) pasos o más",
                     value: Binding(get: { goal.wrappedValue.threshold ?? 8000 }, set: { goal.wrappedValue.threshold = $0 }),
                     in: 2000...25_000, step: 500)
         case .habitDays:
             Picker("Hábito", selection: Binding(get: { goal.wrappedValue.habitKey ?? "alcohol" }, set: { goal.wrappedValue.habitKey = $0 })) {
                 ForEach(JournalCatalog.questions.filter { $0.answerType == .yesNo }) { q in
-                    Text(q.shortLabel).tag(q.key)
+                    Text(Format.sentenceStart(q.shortLabel)).tag(q.key)
                 }
             }
             Picker("Objetivo", selection: Binding(get: { goal.wrappedValue.habitDesired ?? true }, set: { goal.wrappedValue.habitDesired = $0 })) {

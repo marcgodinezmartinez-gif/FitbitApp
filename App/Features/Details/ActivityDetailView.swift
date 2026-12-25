@@ -48,6 +48,12 @@ struct ActivityDetailView: View {
                 if let dynamics = f.watchMember?.dynamics { DynamicsCard(dynamics: dynamics) }
                 pulse(a, zones)
                 if !f.kind.isStrength { effort(a) }
+                if let notes = f.notes, !notes.isEmpty {
+                    Card {
+                        SectionHeader(title: "Notas")
+                        Text(notes).font(.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 origin(f)
                 if f.primary.source == .manual && !model.settings.demoMode { deleteButton.padding(.top, 8) }
             }
@@ -201,7 +207,7 @@ struct ActivityDetailView: View {
     }
 }
 
-private extension ActivityMetrics {
+extension ActivityMetrics {
     /// La carga, si llegó tu pulso: sin él, un 0,0 parecería un dato.
     var knownStrain: Double? { strain.validHours > 0 ? strain.strain : nil }
 }

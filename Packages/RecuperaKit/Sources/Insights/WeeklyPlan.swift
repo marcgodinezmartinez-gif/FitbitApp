@@ -259,7 +259,7 @@ public enum WeeklyPlanner {
 
     /// Texto de la revisión del viernes (NOT-11, RF-PLA-03).
     public static func fridayReview(_ p: WeeklyPlanProgress) -> String {
-        var text = "Vas al \(p.percent) % de tu plan semanal."
+        var text = "Vas al \(p.percent)\(Format.space)% de tu plan semanal."
         if let behind = p.mostBehind, behind.fraction < p.expected {
             text += " Lo que más falta: \(behind.title) (\(behind.detail))."
         } else if p.overall >= 1 {

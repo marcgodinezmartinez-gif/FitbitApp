@@ -127,7 +127,7 @@ struct GatedProvider: LLMProvider {
             AIReport(kind: kind, periodStart: "2026-09-21", createdAt: now, provider: "anthropic", model: "m", costUSD: 0, basis: basis)
         }
         let before = ReportBasis(hrMax: 183, sleepBaseMin: 480), after = ReportBasis(hrMax: 183, sleepBaseMin: 510)
-        #expect(report(.weekly, before).outdated(now: after) == "Escrito contando con que necesitas dormir 8 h; ahora se usan 8 h 30 min.")
+        #expect(report(.weekly, before).outdated(now: after) == "Escrito contando con que necesitas dormir 8\u{00A0}h; ahora se usan 8\u{00A0}h\u{00A0}30\u{00A0}min.")
         #expect(report(.run, before).outdated(now: after) == nil)
         #expect(report(.run, before).outdated(now: ReportBasis(hrMax: 193, sleepBaseMin: 480)) != nil)
         #expect(report(.weekly, nil).outdated(now: after) == nil)

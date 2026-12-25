@@ -119,7 +119,7 @@ public enum TodayRecommendation {
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0, abs(v / b - 1) >= 0.03 else { return nil }
-            return usual("tu VFC", "un \(Int((abs(v / b - 1) * 100).rounded())) % más \(v > b ? "alta" : "baja")")
+            return usual("tu VFC", "un \(Int((abs(v / b - 1) * 100).rounded()))\(Format.space)% más \(v > b ? "alta" : "baja")")
         case .restingHR:
             guard let v = c.value, let b = c.baseline, abs(v - b) >= 1 else { return nil }
             return usual("tu pulso en reposo", "\(Int(abs(v - b).rounded())) lpm más \(v > b ? "alto" : "bajo")")
@@ -159,6 +159,24 @@ public enum TodayRecommendation {
     }
 }
 
+extension TodayRecommendation {
+    /// Cuánto se aparta un componente, para debajo de su cifra: «12 % bajo tu media», «85 % de lo que necesitabas».
+    public static func amount(_ c: RecoveryComponent) -> String? {
+        switch c.kind {
+        case .hrv:
+            guard let v = c.value, let b = c.baseline, b > 0 else { return nil }
+            let share = (v / b - 1) * 100
+            return abs(share) < 3 ? "en tu media" : "\(Format.percent(abs(share))) \(share > 0 ? "sobre" : "bajo") tu media"
+        case .restingHR:
+            guard let v = c.value, let b = c.baseline else { return nil }
+            return abs(v - b) < 1 ? "en tu media" : "\(Int(abs(v - b).rounded()))\(Format.space)lpm \(v > b ? "sobre" : "bajo") tu media"
+        case .sleep: return c.value.map { "\(Format.percent($0)) de lo que necesitabas" }
+        case .respiratoryRate, .skinTemp: return c.z < -0.5 ? "algo alta" : "lo habitual en ti"
+        case .spo2: return c.z < -0.5 ? "algo baja" : "lo habitual en ti"
+        }
+    }
+}
+
 /// Informe semanal (RF-INF-01), determinista.
 public struct WeeklyReport: Codable, Sendable, Hashable {
     public var periodStart: String
@@ -189,7 +207,7 @@ public enum WeeklyReportBuilder {
         let sleeps = week.compactMap(\.sleep)
         var best: [String] = []
         if let top = week.max(by: { ($0.recovery.score ?? -1) < ($1.recovery.score ?? -1) }), let s = top.recovery.score {
-            best.append("Mejor recuperación: \(s) % el \(Format.weekdayName(top.date)).")
+            best.append("Mejor recuperación: \(s)\(Format.space)% el \(Format.weekdayName(top.date)).")
         }
         if let longest = sleeps.max(by: { $0.asleepMin < $1.asleepMin }) {
             best.append("Noche más larga: \(Format.duration(minutes: longest.asleepMin)).")
@@ -205,7 +223,7 @@ public enum WeeklyReportBuilder {
             recs.append("Duerme más: te faltaron de media \(Format.duration(minutes: n - s)) por noche.")
         }
         if let c = Stats.mean(sleeps.compactMap(\.consistency)), c < 70 {
-            recs.append("Intenta acostarte y levantarte a horas más parecidas (constancia \(Int(c)) %).")
+            recs.append("Intenta acostarte y levantarte a horas más parecidas (constancia \(Int(c))\(Format.space)%).")
         }
         if (zones["low"] ?? 0) >= 3 { recs.append("Varios días en rojo: reserva un día de descanso completo.") }
         if (zones["high"] ?? 0) >= 4, let s = Stats.mean(strains), s < 10 { recs.append("Te has recuperado bien: hay margen para subir la carga.") }

@@ -142,7 +142,13 @@ public struct VitalStatus: Hashable, Codable, Sendable {
     public var rangeLow: Double
     public var rangeHigh: Double
     public var z: Double
+    /// Fuera de tu rango por el lado que importa: la VFC baja, la FC alta…
     public var outOfRange: Bool
+
+    /// Dónde cae frente a tu rango, sin decir si es bueno o malo.
+    public enum Place: Sendable { case below, inside, above }
+
+    public var place: Place { value < rangeLow ? .below : (value > rangeHigh ? .above : .inside) }
 }
 
 public struct HealthCheck: Hashable, Codable, Sendable {
@@ -157,9 +163,16 @@ public enum HealthMonitor {
         let hp = params.healthMonitor
         let bp = params.baseline
         var vitals: [VitalStatus] = []
+        // La VFC que se enseña es la media de la noche: su rango sale de las medias, no de la de sueño profundo con la que se calcula.
+        func shown(_ night: NightValues) -> NightValues {
+            var n = night
+            n.lnRmssd = night.lnRmssdAverage ?? night.lnRmssd
+            return n
+        }
+        let usual = tonight.lnRmssdAverage == nil ? nights : nights.map(shown)
         for kind in VitalKind.allCases {
-            guard let v = tonight.value(kind.baselineMetric),
-                  let b = Baselines.stats(for: kind.baselineMetric, before: date, nights: nights, window: bp.longWindow, params: params),
+            guard let v = shown(tonight).value(kind.baselineMetric),
+                  let b = Baselines.stats(for: kind.baselineMetric, before: date, nights: usual, window: bp.longWindow, params: params),
                   b.n >= 14 else { continue }
             let z = b.z(v)
             let out = kind.badDirection * z > hp.zThreshold

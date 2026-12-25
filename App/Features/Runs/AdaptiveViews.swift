@@ -259,7 +259,7 @@ struct RaceStrategyView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(s.isUserTarget ? "Tu objetivo" : "Tu predicción").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.strain)
                 Quantity(RunFormat.time(s.targetSeconds), size: 68)
-                Text("\(RunFormat.distance(goal.distanceM)) a \(RunFormat.pace(s.averagePace)) /km"
+                Text("\(RunFormat.planned(goal.distanceM, digits: 2)) a \(RunFormat.pace(s.averagePace)) /km"
                     + (s.isUserTarget ? " · hoy harías \(RunFormat.time(s.predictedSeconds))" : ""))
                     .font(.subheadline).monospacedDigit().foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -284,7 +284,7 @@ struct RaceStrategyView: View {
     private func watchCard(_ goal: GoalRace, _ s: RaceStrategy) -> some View {
         Card(spacing: 14) {
             SectionHeader(title: "En el Apple Watch", trailing: RunFormat.count(s.segments.count, "tramo", "tramos"))
-            ForEach(s.segments) { seg in DataRow(name: seg.label, value: RunFormat.distance(seg.distanceM)) }
+            ForEach(s.segments) { seg in DataRow(name: seg.label, value: RunFormat.planned(seg.distanceM, digits: 2)) }
             Button {
                 Task { await send(goal, s) }
             } label: {

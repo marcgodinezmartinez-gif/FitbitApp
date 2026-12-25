@@ -20,9 +20,13 @@ struct HealthHubView: View {
                     NavigationLink(value: DetailRoute.health(cycle.date)) { StressCard(cycle: cycle, opens: true) }.buttonStyle(.pressable)
                     HealthLinksCard(cycle: cycle)
                 } else if !model.hasLoaded {
-                    Skeleton(height: 240)
-                    Skeleton(height: 240)
-                    Skeleton(height: 160)
+                    VStack(spacing: Metrics.gap) {
+                        Skeleton(height: 240)
+                        Skeleton(height: 240)
+                        Skeleton(height: 160)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Preparando tus datos")
                 } else {
                     ContentUnavailableView("Sin datos todavía", systemImage: "heart.text.square",
                                            description: Text("Conecta tu Fitbit Air en el perfil o prueba el modo demostración."))
@@ -228,7 +232,8 @@ struct VitalsDetailView: View {
                     Measure(name: "REM", value: x?.respRem.map { Format.decimal($0) }, unit: "rpm", size: 20)
                 }
                 card(.spo2, "Oxígeno en sangre (SpO₂)", cycle, curve: x?.spo2Samples) {
-                    if let low = x?.spo2Lower, let high = x?.spo2Upper {
+                    // Con la curva, el rango ya se lee encima de ella.
+                    if (x?.spo2Samples?.count ?? 0) < 4, let low = x?.spo2Lower, let high = x?.spo2Upper {
                         Measure(name: "Rango de la noche", value: "\(Format.decimal(low))–\(Format.decimal(high))", unit: "%", size: 20)
                     }
                     Measure(name: "Variación", value: x?.spo2Stddev.map { "± \(Format.decimal($0))" }, unit: "%", size: 20)
@@ -236,6 +241,7 @@ struct VitalsDetailView: View {
                 card(.skinTemp, "Temperatura de la piel", cycle) {
                     Measure(name: "Frente a tu referencia", value: x?.tempDeviation(nightlyC: v?.skinTempC).map { Format.signed($0, digits: 1) }, unit: "°C", size: 20)
                     Measure(name: "Tu referencia", value: x?.tempBaselineC.map { Format.decimal($0) }, unit: "°C", size: 20)
+                    Measure(name: "Variación habitual", value: x?.tempStddevC.map { "± \(Format.decimal($0, digits: 2))" }, unit: "°C", size: 20)
                 }
                 if x?.hasNight != true {
                     Text("Las curvas de la noche y el detalle por fase aparecen tras la próxima sincronización con Google Health.")
@@ -259,8 +265,8 @@ struct VitalsDetailView: View {
                     Quantity(value.map { Format.decimal($0, digits: kind.digits) }, unit: kind.unit, size: 38)
                     Spacer(minLength: 8)
                     if let status {
-                        Pill(text: status.outOfRange ? "Fuera de tu rango" : "En tu rango", symbol: status.outOfRange ? "exclamationmark" : "checkmark",
-                             color: status.outOfRange ? Palette.recoveryMedium : Palette.recoveryHigh)
+                        Pill(text: status.placeText, symbol: status.outOfRange ? "exclamationmark" : (status.place == .inside ? "checkmark" : nil),
+                             color: status.outOfRange ? Palette.recoveryMedium : (status.place == .inside ? Palette.recoveryHigh : Palette.textSecondary))
                     }
                 }
                 if let value, let status, status.rangeHigh > status.rangeLow {
@@ -275,7 +281,9 @@ struct VitalsDetailView: View {
             }
             if let curve, curve.count >= 4 {
                 NightCurve(samples: curve, color: kind.metric.color, label: kind.title, unit: kind.unit, digits: kind.digits)
-            } else if month.count >= 5 {
+            }
+            if month.count >= 5 {
+                SectionHeader(title: "Últimos 30 días")
                 TrendChart(points: month, color: kind.metric.color, band: status.map { $0.rangeLow...$0.rangeHigh }, showAverage: false, unit: kind.unit, height: 120,
                            format: { Format.decimal($0, digits: kind.digits) })
             }

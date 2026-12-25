@@ -32,7 +32,7 @@ public enum DayAnalyzer {
             let top = cycle.recovery.components.sorted { abs($0.contribution) > abs($1.contribution) }.prefix(2)
             let reasons = top.compactMap { componentSentence($0, isPast: !cycle.isOpen) }
             let tone: DayAnalysis.Tone = zone == .high ? .positivo : (zone == .low ? .aVigilar : .neutro)
-            var text = "Recuperación del \(score) % (\(zone.label.lowercased()))."
+            var text = "Recuperación del \(score)\(Format.space)% (\(zone.label.lowercased()))."
             if !reasons.isEmpty { text += " " + reasons.joined(separator: " ") }
             facts.append(DayFact(block: .recovery, metric: "recovery", text: text, tone: tone,
                                  relevance: abs(Double(score) - 57) / 20, source: fitbit,
@@ -202,7 +202,7 @@ public enum DayAnalyzer {
         guard let score = next?.recovery.score, let zone = next?.recovery.zone else {
             return next?.isWaitingForNight(now: now) == true ? "Tu recuperación se calcula cuando llegue la noche." : "No hubo recuperación."
         }
-        return "Tu recuperación fue del \(score) % (\(zone.label.lowercased()))."
+        return "Tu recuperación fue del \(score)\(Format.space)% (\(zone.label.lowercased()))."
     }
 
     public static func tomorrowRecommendation(cycle: CycleMetrics) -> String {
@@ -246,7 +246,7 @@ public enum DayAnalyzer {
             guard let v = c.value, let b = c.baseline, b > 0 else { return nil }
             let pct = (v / b - 1) * 100
             if abs(pct) < 3 { return "Tu VFC \(verb) en tu media." }
-            return "Tu VFC \(verb) un \(Int(abs(pct).rounded())) % \(pct > 0 ? "por encima" : "por debajo") de tu media."
+            return "Tu VFC \(verb) un \(Int(abs(pct).rounded()))\(Format.space)% \(pct > 0 ? "por encima" : "por debajo") de tu media."
         case .restingHR:
             guard let v = c.value, let b = c.baseline else { return nil }
             let d = v - b
