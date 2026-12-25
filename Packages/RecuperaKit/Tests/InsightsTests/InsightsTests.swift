@@ -28,6 +28,17 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         #expect(amount(.restingHR, 58, 55) == "3\u{00A0}lpm sobre tu media")
         #expect(amount(.sleep, 85, nil) == "85\u{00A0}% de lo que necesitabas")
         #expect(amount(.spo2, 93, 96) == "algo baja" && amount(.skinTemp, 34, 34, z: 0) == "lo habitual en ti")
+        #expect(amount(.skinTemp, 35, 34, z: -2.4) == "alta")
+        // Manda el rango que se ve en Constantes, no la puntuación de la recuperación.
+        let breathing = RecoveryComponent(kind: .respiratoryRate, z: -1.5, weight: 0.5, value: 14.9, baseline: 14.3)
+        func check(out: Bool) -> HealthCheck {
+            HealthCheck(date: LocalDate(year: 2026, month: 9, day: 29),
+                        vitals: [VitalStatus(kind: .respiratoryRate, value: 14.9, rangeLow: 13.2, rangeHigh: 14.8, z: 2.2, outOfRange: out)],
+                        signals: [], combinedAlert: false)
+        }
+        #expect(TodayRecommendation.amount(breathing, health: check(out: true)) == "alta")
+        #expect(TodayRecommendation.amount(breathing, health: check(out: false)) == "algo alta")
+        #expect(TodayRecommendation.explain(breathing, health: check(out: true)) == "Tu frecuencia respiratoria está alta.")
     }
 
     @Test func formatting() {
@@ -235,6 +246,8 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
             day.sleep?.asleepMin = asleep
             day.sleep?.need = SleepNeedBreakdown(baseMin: need, strainAdjMin: 0, debtAdjMin: 0, napCreditMin: 0)
             past.sleep = day.sleep
+            // Las cifras son inventadas: sin el rango de esa noche, decide la puntuación.
+            (day.health, past.health) = (nil, nil)
         }
         func reasons() -> [String?] { [TodayRecommendation.reason(for: day), TodayRecommendation.reason(for: past)] }
         let hrv = RecoveryComponent(kind: .hrv, z: -1.4, weight: 0.5, value: 44, baseline: 50)

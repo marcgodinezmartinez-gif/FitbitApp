@@ -757,11 +757,12 @@ final class AppModel {
         return ((try? db.journalAnswers(on: date)) ?? [], (try? db.journalNote(on: date)) ?? "")
     }
 
-    func saveJournal(_ answers: [JournalAnswer], note: String, date: LocalDate) async {
+    /// Escribe en el momento, porque la app puede estar pasando a segundo plano, y luego recalcula. `note`: `nil` si no ha cambiado.
+    func saveJournal(_ answers: [JournalAnswer], note: String?, date: LocalDate) {
         guard let db else { return }
         for a in answers { try? db.saveJournalAnswer(a) }
-        try? db.saveJournalAnswer(JournalAnswer(date: date, questionKey: "note"), note: note)
-        await recompute()
+        if let note { try? db.saveJournalAnswer(JournalAnswer(date: date, questionKey: "note"), note: note) }
+        Task { await recompute() }
     }
 
     // MARK: Plan semanal
@@ -1005,13 +1006,13 @@ final class AppModel {
         }
         summary += "."
         if let worst = cur.recovery.components.min(by: { $0.z < $1.z }), worst.z < -0.5 {
-            let some = worst.z > -2 ? "algo " : ""
+            let some = worst.nuance(cur.health)
             switch worst.kind {
             case .hrv: summary += " Tu VFC está \(some)por debajo de lo habitual."
             case .restingHR: summary += " Tu FC en reposo está \(some)por encima de lo habitual."
             case .sleep: summary += " Lo que más te resta es el sueño."
             case .respiratoryRate: summary += " Tu frecuencia respiratoria está \(some)por encima de lo habitual."
-            case .skinTemp: summary += " Tu temperatura nocturna se sale de lo habitual."
+            case .skinTemp: summary += " Tu temperatura nocturna está \(some)por encima de lo habitual."
             case .spo2: summary += " Tu SpO₂ está \(some)por debajo de lo habitual."
             }
         } else {

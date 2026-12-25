@@ -30,7 +30,7 @@ public enum DayAnalyzer {
         // Recuperación y los dos componentes que más la mueven.
         if let score = cycle.recovery.score, let zone = cycle.recovery.zone {
             let top = cycle.recovery.components.sorted { abs($0.contribution) > abs($1.contribution) }.prefix(2)
-            let reasons = top.compactMap { componentSentence($0, isPast: !cycle.isOpen) }
+            let reasons = top.compactMap { componentSentence($0, health: cycle.health, isPast: !cycle.isOpen) }
             let tone: DayAnalysis.Tone = zone == .high ? .positivo : (zone == .low ? .aVigilar : .neutro)
             var text = "Recuperación del \(score)\(Format.space)% (\(zone.label.lowercased()))."
             if !reasons.isEmpty { text += " " + reasons.joined(separator: " ") }
@@ -239,7 +239,7 @@ public enum DayAnalyzer {
     }
 
     /// `isPast`: el día ya ha terminado, y se cuenta cómo estabas.
-    static func componentSentence(_ c: RecoveryComponent, isPast: Bool = false) -> String? {
+    static func componentSentence(_ c: RecoveryComponent, health: HealthCheck? = nil, isPast: Bool = false) -> String? {
         let verb = isPast ? "estaba" : "está"
         switch c.kind {
         case .hrv:
@@ -256,11 +256,11 @@ public enum DayAnalyzer {
             guard let v = c.value else { return nil }
             return "Dormiste el \(Format.percent(v)) de lo que necesitabas."
         case .respiratoryRate:
-            return c.z < -0.5 ? "Tu frecuencia respiratoria \(verb) algo alta." : nil
+            return c.z < -0.5 ? "Tu frecuencia respiratoria \(verb) \(c.nuance(health))alta." : nil
         case .skinTemp:
-            return c.z < -0.5 ? "Tu temperatura nocturna \(verb) algo alta." : nil
+            return c.z < -0.5 ? "Tu temperatura nocturna \(verb) \(c.nuance(health))alta." : nil
         case .spo2:
-            return c.z < -0.5 ? "Tu SpO₂ \(verb) algo baja." : nil
+            return c.z < -0.5 ? "Tu SpO₂ \(verb) \(c.nuance(health))baja." : nil
         }
     }
 

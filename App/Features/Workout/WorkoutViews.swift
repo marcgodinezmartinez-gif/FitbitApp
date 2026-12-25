@@ -559,7 +559,7 @@ struct StrengthLogView: View {
                 }
                 .accessibilityElement(children: .combine)
                 Text("Si tu FC fue moderada, la carga del día suma la parte muscular que no refleja el pulso.").footnoteStyle()
-            } else {
+            } else if rpe == nil {
                 Text("Toca un número: con él se calcula tu carga muscular.").footnoteStyle()
             }
         }

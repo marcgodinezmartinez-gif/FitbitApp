@@ -19,6 +19,8 @@ struct JournalView: View {
     @State private var entry: Entry
     /// Lo que ya está guardado; `nil` hasta que se lee.
     @State private var stored: Entry?
+    /// Si lo leído son las respuestas de ejemplo: esas no se guardan nunca, aunque luego se quite el modo demostración.
+    @State private var isDemo = false
 
     init(date: LocalDate) {
         self.date = date
@@ -78,9 +80,10 @@ struct JournalView: View {
         .onChange(of: scenePhase) { _, phase in if phase == .background { save() } }
     }
 
-    /// Una sola vez: al volver de «Elegir preguntas», lo que llevas sigue ahí.
+    /// Cada vez que aparece, porque el mismo día se puede haber respondido desde otra pestaña. Lo que llevas sin guardar no se pierde.
     private func load() {
-        guard stored == nil else { return }
+        if let stored, entry != stored, isDemo == model.settings.demoMode { return }
+        isDemo = model.settings.demoMode
         let saved = model.journal(on: date)
         entry = Entry(date: date, answers: Dictionary(saved.answers.map { ($0.questionKey, $0) }, uniquingKeysWith: { _, b in b }), note: saved.note)
         stored = entry
@@ -88,10 +91,11 @@ struct JournalView: View {
 
     /// Si hay algo nuevo. Al borrar todos los datos esta pantalla también desaparece, y no puede volver a escribir nada.
     private func save() {
-        guard let stored, entry != stored, !model.settings.demoMode, model.phase == .ready else { return }
-        let new = entry
-        self.stored = new
-        Task { await model.saveJournal(Array(new.answers.values), note: new.note, date: new.date) }
+        guard let stored, entry != stored, !isDemo, !model.settings.demoMode, model.phase == .ready else { return }
+        // Solo lo que ha cambiado.
+        model.saveJournal(entry.answers.values.filter { stored.answers[$0.questionKey] != $0 },
+                          note: entry.note == stored.note ? nil : entry.note, date: entry.date)
+        self.stored = entry
     }
 
     /// Cuántas llevas: se contestan en un momento y las que no toquen se pueden dejar.

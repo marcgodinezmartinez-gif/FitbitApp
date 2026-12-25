@@ -141,12 +141,12 @@ struct ComponentMeasure: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
-        .accessibilityValue("\(effect.name). \(TodayRecommendation.explain(component, isPast: !cycle.isOpen))")
+        .accessibilityValue("\(effect.name). \(TodayRecommendation.explain(component, health: cycle.health, isPast: !cycle.isOpen))")
     }
 
     /// Cuánto se aparta de lo tuyo: «12 % bajo tu media».
     @ViewBuilder private var amount: some View {
-        if let text = TodayRecommendation.amount(component, night: cycle.vitals?.hrvRmssdAvg) {
+        if let text = TodayRecommendation.amount(component, night: cycle.vitals?.hrvRmssdAvg, health: cycle.health) {
             Text(text).font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }

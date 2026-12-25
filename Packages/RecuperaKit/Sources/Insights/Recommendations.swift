@@ -116,8 +116,7 @@ public enum TodayRecommendation {
         func usual(_ what: String, _ difference: String) -> (String, String?) {
             ("\(what) \(verb) \(difference) de lo habitual", "\(what), \(difference)")
         }
-        // Sin salirse de su rango, es solo «algo» más.
-        let some = abs(c.z) < 2 ? "algo " : ""
+        let some = c.nuance(cycle.health)
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0, abs(v / b - 1) >= 0.03 else { return nil }
@@ -148,8 +147,8 @@ public enum TodayRecommendation {
     }
 
     /// Explicación en lenguaje natural de cada componente de la recuperación (RF-REC-04). `isPast`: la de un día que ya ha terminado.
-    public static func explain(_ c: RecoveryComponent, isPast: Bool = false) -> String {
-        DayAnalyzer.componentSentence(c, isPast: isPast) ?? {
+    public static func explain(_ c: RecoveryComponent, health: HealthCheck? = nil, isPast: Bool = false) -> String {
+        DayAnalyzer.componentSentence(c, health: health, isPast: isPast) ?? {
             let verb = isPast ? "estaba" : "está"
             switch c.kind {
             case .respiratoryRate: return "Tu frecuencia respiratoria \(verb) en tu rango habitual."
@@ -161,10 +160,27 @@ public enum TodayRecommendation {
     }
 }
 
+extension RecoveryComponent {
+    /// «algo », si se aparta de lo habitual sin salirse del rango que se enseña en Constantes; vacío, si se sale. Con pocas noches todavía
+    /// no hay rango, y lo dice la puntuación.
+    public func nuance(_ health: HealthCheck?) -> String {
+        let vital: VitalKind? = switch kind {
+        case .hrv: .hrv
+        case .restingHR: .restingHR
+        case .respiratoryRate: .respiratoryRate
+        case .skinTemp: .skinTemp
+        case .spo2: .spo2
+        case .sleep: nil
+        }
+        let isOut = health?.vitals.first { $0.kind == vital }?.outOfRange ?? (abs(z) >= 2)
+        return isOut ? "" : "algo "
+    }
+}
+
 extension TodayRecommendation {
     /// Cuánto se aparta un componente, para debajo de su cifra: «12 % bajo tu media», «85 % de lo que necesitabas». `night`: la VFC de la
     /// noche entera, que es la que se enseña; la recuperación usa la del sueño profundo cuando la hay, y entonces se dice.
-    public static func amount(_ c: RecoveryComponent, night: Double? = nil) -> String? {
+    public static func amount(_ c: RecoveryComponent, night: Double? = nil, health: HealthCheck? = nil) -> String? {
         switch c.kind {
         case .hrv:
             guard let v = c.value, let b = c.baseline, b > 0 else { return nil }
@@ -176,8 +192,8 @@ extension TodayRecommendation {
             guard let v = c.value, let b = c.baseline else { return nil }
             return abs(v - b) < 1 ? "en tu media" : "\(Int(abs(v - b).rounded()))\(Format.space)lpm \(v > b ? "sobre" : "bajo") tu media"
         case .sleep: return c.value.map { "\(Format.percent($0)) de lo que necesitabas" }
-        case .respiratoryRate, .skinTemp: return c.z < -0.5 ? "algo alta" : "lo habitual en ti"
-        case .spo2: return c.z < -0.5 ? "algo baja" : "lo habitual en ti"
+        case .respiratoryRate, .skinTemp: return c.z < -0.5 ? "\(c.nuance(health))alta" : "lo habitual en ti"
+        case .spo2: return c.z < -0.5 ? "\(c.nuance(health))baja" : "lo habitual en ti"
         }
     }
 }
