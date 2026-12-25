@@ -138,7 +138,7 @@ struct ScreenshotRoot: View {
 
     static let screens: Set<String> = ["journal", "journal-questions", "sources", "settings", "coach-settings", "privacy", "calculate", "shoes",
                                        "start-workout", "finish-workout", "runs-plan", "runs-library", "runs-all", "runs-zones", "goal-editor", "panel-editor",
-                                       "metric", "plan-editor", "chat"]
+                                       "metric", "plan-editor", "chat", "widgets"]
 
     var body: some View {
         switch screen {
@@ -147,6 +147,7 @@ struct ScreenshotRoot: View {
         case "goal-editor": GoalRaceEditor(goal: model.runs.goal)
         case "panel-editor": DashboardEditor()
         case "plan-editor": WeeklyPlanEditor(plan: model.weeklyPlan)
+        case "widgets": WidgetGallery()
         default: NavigationStack { pushed.detailDestinations() }
         }
     }

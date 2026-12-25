@@ -26,7 +26,7 @@ La estética es un **objetivo principal**: la app debe verse y sentirse claramen
 | Gráficos | Swift Charts, con la forma que pide el dato: barras desde cero para cantidades; línea con la banda de lo habitual para lo que varía poco; una escala con su punto para una medida suelta. Marcas finas, rejilla apenas visible, un solo eje y, al pasar el dedo, el valor de ese punto |
 | Movimiento | Las marcas se encienden y las cifras cuentan a la vez al abrir (≈ 0,9 s); al tocar una tarjeta, crece hasta ser su pantalla. Con «Reducir movimiento», todo aparece ya puesto |
 | Háptica | Suave al completar la sincronización y al cambiar de día o de punto en una gráfica; marcada al acabar algo |
-| Icono de app | Tres arcos concéntricos con los colores de las métricas sobre fondo oscuro (variantes oscura, clara y tintada de iOS) |
+| Icono de app | La misma esfera, reducida a lo que se reconoce en pequeño: las marcas encendidas en verde y la aguja ([`icono.svg`](icono.svg)), con sus variantes oscura y tintada de iOS |
 
 Referencias de inspiración (solo para calidad, no para copiar): WHOOP, Apple Fitness y Salud, Oura, Bevel, Gentler Streak.
 
@@ -36,17 +36,21 @@ Referencias de inspiración (solo para calidad, no para copiar): WHOOP, Apple Fi
 flowchart TB
     subgraph Tabs["Barra de pestañas (Liquid Glass)"]
         HOY["Hoy"]
+        SAL["Salud: sueño, vitales y actividad del día"]
         TEN["Tendencias"]
+        COR["Correr: entreno, progreso y carreras"]
         COA["Coach"]
-        PER["Perfil"]
     end
     MAS(("+ Acciones"))
+    HOY --> PER["Perfil"]
     HOY --> SUE["Sueño"]
     HOY --> REC["Recuperación"]
     HOY --> CAR["Carga"]
     CAR --> ACT["Actividad · Carrera (mapa, parciales)"]
     HOY --> ANA["Análisis del día"]
-    HOY --> SAL["Salud: monitor · estrés · edad fisiológica"]
+    SAL --> EDA["Edad fisiológica y VO₂ máx."]
+    COR --> PLN["Plan de entrenamiento · carrera objetivo · estrategia"]
+    COR --> ACT
     HOY --> PLS["Plan semanal (F3)"]
     SUE --> PLA["Planificador de sueño"]
     TEN --> CAL["Calendario por recuperación"]
@@ -245,12 +249,12 @@ Para revisar una pantalla de arriba abajo, el *workflow* **iOS** se lanza con *p
 
 | Elemento | Contenido | Fase |
 |---|---|---|
-| *Widget* pequeño (inicio) | Tres anillos | F2 |
-| *Widget* mediano (inicio) | Tres anillos + recomendación del día | F2 |
-| Pantalla de bloqueo | Circular (recuperación) y rectangular (tres valores); modo StandBy | F2 |
-| Live Activity / Dynamic Island | Entrenamiento en curso: tiempo, zona, FC en vivo o carga | F3 |
+| *Widget* pequeño (inicio) | La recuperación en su esfera (cien marcas, la aguja y las tres zonas en el bisel) y, en las esquinas, el sueño y la carga | F2 |
+| *Widget* mediano (inicio) | La esfera y, a su lado, qué toca hoy, tu carga frente al objetivo, el sueño y la hora de acostarte | F2 |
+| Pantalla de bloqueo | Circular (la recuperación, con la zona dicha por su forma) y rectangular (los tres valores y la hora de acostarte); modo StandBy | F2 |
+| Live Activity / Dynamic Island | Entrenamiento en curso: el cronómetro en grande y tu carga del día con su objetivo (zona y FC, cuando haya FC en vivo) | F3 |
 
-Todos respetan el ajuste de privacidad de la pantalla de bloqueo (RF-WID-04). A las 04:00 las cifras dejan de ser de hoy: hasta que llega la noche enseñan «—» y «Aún no ha llegado tu noche». Las cifras de ejemplo solo salen en la galería de *widgets*.
+Se dibujan en `Shared/WidgetViews.swift`, con los colores y las esferas de la app, y se comprueban en las capturas (pantalla `widgets`) en oscuro, en claro y teñidos. Todos respetan el ajuste de privacidad de la pantalla de bloqueo (RF-WID-04). A las 04:00 las cifras dejan de ser de hoy: hasta que llega la noche enseñan «—» y «Aún no ha llegado tu noche». Las cifras de ejemplo solo salen en la galería de *widgets*.
 
 > **Implementación en la v0.1:** la Live Activity se abre con *Hoy › + › Empezar entrenamiento* y muestra el tipo de actividad, el cronómetro (lo dibuja el sistema, sin actualizaciones) y la carga del día al empezar con su objetivo. La FC en vivo espera al *spike* de la emisión por Bluetooth (RF-ENT-07). Al terminar se valora el RPE y se guarda como actividad manual; si es de fuerza, se abre el registro de series. Si el Apple Watch o la Fitbit ya grabaron esa misma sesión (mismo tipo y solapada al menos a la mitad), el RPE, las notas y las series se anotan en ella en lugar de duplicarla, para no contar dos veces la carga.
 

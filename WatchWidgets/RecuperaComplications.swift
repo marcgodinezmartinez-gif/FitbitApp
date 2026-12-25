@@ -46,15 +46,15 @@ struct FaceProvider: TimelineProvider {
 enum ComplicationColors {
     static func recovery(_ zone: String?) -> Color {
         switch zone {
-        case "high": return Color(red: 0.24, green: 0.86, blue: 0.52)
-        case "medium": return Color(red: 1.0, green: 0.82, blue: 0.25)
-        case "low": return Color(red: 1.0, green: 0.36, blue: 0.36)
+        case "high": return Color(red: 0.239, green: 0.863, blue: 0.518)
+        case "medium": return Color(red: 1.0, green: 0.824, blue: 0.247)
+        case "low": return Color(red: 1.0, green: 0.361, blue: 0.361)
         default: return .gray
         }
     }
 
-    static let strain = Color(red: 0.30, green: 0.64, blue: 1.0)
-    static let sleep = Color(red: 0.70, green: 0.55, blue: 1.0)
+    static let strain = Color(red: 0.294, green: 0.714, blue: 0.949)
+    static let sleep = Color(red: 0.647, green: 0.478, blue: 0.996)
     static let background = Color(red: 0.08, green: 0.08, blue: 0.10)
 }
 

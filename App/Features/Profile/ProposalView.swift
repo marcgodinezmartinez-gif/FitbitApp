@@ -4,6 +4,7 @@ import Insights
 /// Algo que la app ha aprendido de ti y propone usar, con sus dos botones: nunca lo cambia sola.
 struct ProposalView: View {
     var symbol: String
+    var tint: Color = Palette.textPrimary
     var title: String
     var message: String
     var accept: String
@@ -12,7 +13,7 @@ struct ProposalView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            IconBadge(symbol: symbol, size: 36).accessibilityHidden(true)
+            IconBadge(symbol: symbol, color: tint, size: 36).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline).fixedSize(horizontal: false, vertical: true)
                 Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -36,7 +37,7 @@ struct HRMaxProposalView: View {
 
     var body: some View {
         if let p = model.hrMaxProposal {
-            ProposalView(symbol: "heart.fill", title: p.title, message: p.message, accept: "Usar \(p.bpm) lpm") {
+            ProposalView(symbol: "heart.fill", tint: Palette.strain, title: p.title, message: p.message, accept: "Usar \(p.bpm) lpm") {
                 onAccept(p)
                 Task { await model.use(p) }
             } onDismiss: {
@@ -53,7 +54,8 @@ struct SleepBaseProposalView: View {
 
     var body: some View {
         if let p = model.sleepBaseProposal {
-            ProposalView(symbol: "moon.zzz.fill", title: p.title, message: p.message, accept: "Usar \(Format.duration(minutes: p.minutes))") {
+            ProposalView(symbol: "moon.zzz.fill", tint: Palette.sleep, title: p.title, message: p.message,
+                         accept: "Usar \(Format.duration(minutes: p.minutes))") {
                 onAccept(p)
                 Task { await model.use(p) }
             } onDismiss: {

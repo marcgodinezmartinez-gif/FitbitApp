@@ -81,6 +81,16 @@ public struct TrainingPlan: Codable, Sendable, Hashable {
         weeks.first { date >= $0.start && date < $0.start.adding(days: 7) }
     }
 
+    /// Los km de la semana de `today`: los que toca según el plan y los que ya llevabas al hacerlo, si fue a mitad de semana (de los días
+    /// anteriores no tiene sesiones, pero lo corrido cuenta igual). `nil` si el plan no tiene nada esa semana.
+    public func weekKm(containing today: LocalDate, history: RunHistory, utcOffsetSeconds: Int) -> (before: Double, planned: Double)? {
+        guard let week = week(containing: today), !week.sessions.isEmpty else { return nil }
+        let created = LocalDate(createdAt, utcOffsetSeconds: utcOffsetSeconds)
+        let before = created > week.start && created < week.start.adding(days: 7)
+            ? history.totals(from: week.start, to: created.adding(days: -1)).distanceM / 1000 : 0
+        return (before, week.sessions.reduce(0) { $0 + $1.workout.estimatedMeters } / 1000)
+    }
+
     public func sessions(on date: LocalDate) -> [PlannedSession] { sessions.filter { $0.date == date } }
 
     /// Lo que toca ese día: si es el de la carrera, la carrera.

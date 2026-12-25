@@ -2,11 +2,12 @@ import SwiftUI
 import UIKit
 import FaceKit
 
-// Apartado «Esferas del Apple Watch» (doc. 19): tus esferas, la galería de plantillas y el editor con vista previa en vivo.
-// Se guardan en el iPhone y se mandan solas al reloj, donde se ven dentro de la app de Recupera.
+// Apartado «Esferas del Apple Watch» (doc. 19): la que enseña el reloj al abrir Recupera, las demás, la galería de plantillas y el editor, con
+// la vista previa siempre a la vista. Se guardan en el iPhone y se mandan solas al reloj, donde se ven dentro de la app de Recupera.
 
 struct FacesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var library = FaceLibrary()
     @State private var editing: EditingFace?
     @State private var choosingTemplate = false
@@ -16,52 +17,21 @@ struct FacesView: View {
     private var previewData: FaceData { WatchLink.faceData(model: model).merged(withWatch: .demo()) }
 
     var body: some View {
+        let data = previewData
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Metrics.gap) {
+                if let first = library.designs.first { worn(first, data: data) }
                 WatchStatusCard(link: link, demo: model.settings.demoMode)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
-                    ForEach(library.designs) { design in
-                        Button {
-                            editing = EditingFace(design: design, isNew: false)
-                        } label: {
-                            VStack(spacing: 8) {
-                                WatchPreview(design: design, data: previewData, night: design.startsInNightMode)
-                                    .frame(height: 188)
-                                Text(design.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.textPrimary).lineLimit(1)
-                                Text(design.name == design.template.name ? design.template.summaryShort : design.template.name)
-                                    .font(.caption).foregroundStyle(Palette.textSecondary).lineLimit(1)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button { update { _ = $0.duplicate(design.id) } } label: { Label("Duplicar", systemImage: "plus.square.on.square") }
-                            if let i = library.designs.firstIndex(of: design), i > 0 {
-                                Button { update { $0.move(from: i, to: i - 1) } } label: { Label("Antes", systemImage: "arrow.left") }
-                            }
-                            if let i = library.designs.firstIndex(of: design), i < library.designs.count - 1 {
-                                Button { update { $0.move(from: i, to: i + 1) } } label: { Label("Después", systemImage: "arrow.right") }
-                            }
-                            Button(role: .destructive) { update { $0.delete(design.id) } } label: { Label("Borrar", systemImage: "trash") }
-                        }
-                    }
-                    Button { choosingTemplate = true } label: {
-                        VStack(spacing: 8) {
-                            RoundedRectangle(cornerRadius: 34, style: .continuous)
-                                .strokeBorder(Palette.separator, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
-                                .overlay { Image(systemName: "plus").font(.title.weight(.semibold)).foregroundStyle(Palette.recoveryHigh) }
-                                .frame(width: 150, height: 188)
-                            Text("Nueva esfera").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.textPrimary)
-                            Text("Elige una plantilla").font(.caption).foregroundStyle(Palette.textSecondary)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
+                SectionTitle(library.designs.isEmpty ? "Tus esferas" : "Más esferas")
+                others(data)
+                SectionTitle("En el reloj")
                 FacesHowToCard()
             }
-            .padding(16)
+            .padding(.horizontal, Metrics.page).padding(.bottom, 24)
         }
         .screenBackground()
         .navigationTitle("Esferas del Watch")
+        .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editing) { item in
             NavigationStack {
                 FaceEditorView(design: item.design, isNew: item.isNew, data: previewData) { saved in
@@ -81,15 +51,93 @@ struct FacesView: View {
         }
         .onAppear {
             library = WatchLink.library(db: model.db)
-            if AppModel.screenshotScreen == "face-editor", editing == nil, let first = library.designs.first {
-                editing = EditingFace(design: first, isNew: false)
-            }
+            if AppModel.screenshotScreen == "face-editor", editing == nil, let first = library.designs.first { edit(first) }
         }
     }
 
+    // MARK: La que llevas
+
+    /// El reloj abre por la primera de la lista: es la que se ve aquí en grande, con sus segundos en marcha.
+    private func worn(_ design: FaceDesign, data: FaceData) -> some View {
+        VStack(spacing: 14) {
+            Button { edit(design) } label: {
+                VStack(spacing: 12) {
+                    WatchPreview(design: design, data: data, night: design.startsInNightMode, live: true)
+                        .frame(height: 292).accessibilityHidden(true)
+                    VStack(spacing: 2) {
+                        Text(design.name).font(.title2.weight(.bold)).foregroundStyle(Palette.textPrimary)
+                        Text("\(info(design)) · la primera en el reloj").font(.subheadline).foregroundStyle(Palette.textSecondary)
+                    }
+                    .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.pressable)
+            HStack(spacing: 10) {
+                Button("Editar") { edit(design) }.fontWeight(.semibold)
+                Menu { actions(design) } label: { Image(systemName: "ellipsis").frame(width: 22, height: 22) }
+                    .menuStyle(.button).buttonBorderShape(.circle)
+                    .accessibilityLabel("Más opciones de \(design.name)")
+            }
+            .buttonStyle(.glass).controlSize(.large)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 4).padding(.bottom, 12)
+        .glow(Color(design.accent), strength: 0.7)
+    }
+
+    // MARK: Las demás
+
+    private func others(_ data: FaceData) -> some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Metrics.gap), count: typeSize.isAccessibilitySize ? 1 : 2)
+        let shape = RoundedRectangle(cornerRadius: Metrics.cardRadius, style: .continuous)
+        return LazyVGrid(columns: columns, spacing: Metrics.gap) {
+            ForEach(library.designs.dropFirst()) { design in
+                Button { edit(design) } label: {
+                    FaceTile(name: design.name, info: info(design)) {
+                        WatchPreview(design: design, data: data, night: design.startsInNightMode).accessibilityHidden(true)
+                    }
+                    .background(CardBackground())
+                }
+                .buttonStyle(.pressable)
+                .contentShape(.contextMenuPreview, shape)
+                .contextMenu { actions(design) }
+            }
+            Button { choosingTemplate = true } label: {
+                FaceTile(name: "Nueva esfera", info: "Elige una plantilla") {
+                    IconBadge(symbol: "plus", size: 56).accessibilityHidden(true)
+                }
+                .overlay { shape.strokeBorder(Palette.band, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])) }
+            }
+            .buttonStyle(.pressable)
+        }
+    }
+
+    /// Si no le has cambiado el nombre, el de la plantilla sobraría: en su lugar, cómo es.
+    private func info(_ design: FaceDesign) -> String {
+        design.name == design.template.name ? design.template.summaryShort : design.template.name
+    }
+
+    /// Lo que se puede hacer con una esfera: en el botón «…» de la primera y, en las demás, al mantenerlas pulsadas.
+    @ViewBuilder
+    private func actions(_ design: FaceDesign) -> some View {
+        let index = library.designs.firstIndex(of: design)
+        Button { update { _ = $0.duplicate(design.id) } } label: { Label("Duplicar", systemImage: "plus.square.on.square") }
+        if let index, index > 0 {
+            Button { update { $0.move(from: index, to: index - 1) } } label: { Label("Antes", systemImage: "arrow.left") }
+        }
+        if let index, index < library.designs.count - 1 {
+            Button { update { $0.move(from: index, to: index + 1) } } label: { Label("Después", systemImage: "arrow.right") }
+        }
+        Button(role: .destructive) { update { $0.delete(design.id) } } label: { Label("Borrar", systemImage: "trash") }
+    }
+
+    private func edit(_ design: FaceDesign) { editing = EditingFace(design: design, isNew: false) }
+
     /// Cambia tus esferas, las guarda y las manda al reloj.
     private func update(_ change: (inout FaceLibrary) -> Void) {
-        change(&library)
+        withAnimation(.snappy) { change(&library) }
         if AppModel.screenshotScreen == nil { WatchLink.save(library, db: model.db) }
         WatchLink.shared.push(model: model)
     }
@@ -101,23 +149,40 @@ struct EditingFace: Identifiable {
     var id: String { design.id }
 }
 
+/// Una casilla de la cuadrícula. La de añadir usa la misma: así miden igual.
+private struct FaceTile<Picture: View>: View {
+    var name: String
+    var info: String
+    @ViewBuilder var picture: Picture
+
+    var body: some View {
+        VStack(spacing: 12) {
+            picture.frame(height: 166)
+            VStack(spacing: 1) {
+                Text(name).font(.headline).foregroundStyle(Palette.textPrimary)
+                Text(info).font(.footnote).foregroundStyle(Palette.textSecondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .padding(.vertical, Metrics.page).padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
 /// Si el reloj está listo y cuándo se mandaron las esferas por última vez.
 private struct WatchStatusCard: View {
     let link: WatchLink
     let demo: Bool
 
     var body: some View {
-        Card {
-            HStack(spacing: 12) {
-                Image(systemName: link.isReady ? "applewatch.radiowaves.left.and.right" : "applewatch.slash")
-                    .font(.title2).foregroundStyle(link.isReady ? Palette.recoveryHigh : Palette.textSecondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    Text(detail).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-        }
+        Callout(symbol: link.isReady ? "applewatch.radiowaves.left.and.right" : "applewatch.slash", title: title, message: detail, tint: tint)
+            .accessibilityElement(children: .combine)
+    }
+
+    private var tint: Color {
+        if link.isReady { return Palette.recoveryHigh }
+        return link.isPaired ? Palette.recoveryMedium : Palette.textSecondary
     }
 
     private var title: String {
@@ -128,7 +193,9 @@ private struct WatchStatusCard: View {
     private var detail: String {
         if link.isReady {
             if demo { return "En el modo demostración no se manda nada al reloj: tus esferas le llegan al salir de él." }
-            if let sent = link.lastSentAt { return "Tus esferas y tus datos se mandan solos. Último envío: \(sent.formatted(date: .omitted, time: .shortened))." }
+            if let sent = link.lastSentAt {
+                return "Tus esferas y tus datos se mandan solos. Último envío: \(sent.formatted(date: .omitted, time: .shortened))."
+            }
             return "Tus esferas y tus datos se mandan solos cada vez que cambian."
         }
         if link.isPaired { return "Instálala desde la app Watch del iPhone (Apps disponibles) o activa la instalación automática." }
@@ -139,24 +206,31 @@ private struct WatchStatusCard: View {
 /// Cómo se usan en el reloj (y por qué no son esferas del sistema).
 private struct FacesHowToCard: View {
     var body: some View {
-        Card {
-            SectionHeader(title: "En el reloj", trailing: nil)
-            VStack(alignment: .leading, spacing: 8) {
-                step("hand.draw", "Abre Recupera en el Watch y desliza para pasar de una esfera a otra.")
-                step("digitalcrown.horizontal.arrow.clockwise", "Gira la corona hacia arriba para el modo noche (todo en rojo) y hacia abajo para quitarlo.")
-                step("clock.arrow.circlepath", "Para que se quede puesta: en el reloj, Ajustes › General › Volver al reloj › Recupera › Después de 1 hora.")
-                step("square.grid.2x2", "En tu esfera de Apple, añade la complicación «Mis esferas» de Recupera para volver con un toque.")
+        VStack(alignment: .leading, spacing: Metrics.gap) {
+            Card(spacing: 18) {
+                step("hand.draw", "Pasar de una a otra", "Abre Recupera en el Watch y desliza.")
+                step("digitalcrown.horizontal.arrow.clockwise", "Modo noche",
+                     "Gira la corona hacia arriba para verlo todo en rojo y hacia abajo para quitarlo.")
+                step("clock.arrow.circlepath", "Que se quede puesta",
+                     "En el reloj, Ajustes › General › Volver al reloj › Recupera › Después de 1 hora.")
+                step("square.grid.2x2", "Volver con un toque", "En tu esfera de Apple, añade la complicación «Mis esferas» de Recupera.")
             }
             Text("Apple no deja que ninguna app instale esferas propias en el reloj, así que estas se ven dentro de la app de Recupera.")
-                .font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         }
     }
 
-    private func step(_ symbol: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol).frame(width: 22).foregroundStyle(Palette.recoveryHigh)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+    private func step(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            IconBadge(symbol: symbol, size: 36).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).foregroundStyle(Palette.textPrimary)
+                Text(detail).font(.subheadline).foregroundStyle(Palette.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -181,23 +255,34 @@ struct TemplateGallery: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List(FaceTemplate.allCases) { template in
-            Button { onChoose(template) } label: {
-                HStack(spacing: 14) {
-                    WatchPreview(design: template.defaultDesign(id: "preview-\(template.rawValue)"), data: data)
-                        .frame(width: 96, height: 118)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(template.name).font(.headline).foregroundStyle(Palette.textPrimary)
-                        Text(template.summary).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-                    }
+        ScrollView {
+            VStack(spacing: Metrics.gap) {
+                ForEach(FaceTemplate.allCases) { template in
+                    Button { onChoose(template) } label: { row(template) }.buttonStyle(.pressable)
                 }
-                .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, Metrics.page).padding(.top, 8).padding(.bottom, 24)
         }
+        .screenBackground()
         .navigationTitle("Elige una plantilla")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } } }
+    }
+
+    private func row(_ template: FaceTemplate) -> some View {
+        Card {
+            AdaptiveRow(alignment: .center, spacing: 18) {
+                WatchPreview(design: template.defaultDesign(id: "preview-\(template.rawValue)"), data: data)
+                    .frame(width: 116, height: 142).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(template.name).font(.title3.weight(.semibold)).foregroundStyle(Palette.textPrimary)
+                    Text(template.summary).font(.subheadline).foregroundStyle(Palette.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 
@@ -214,74 +299,21 @@ struct FaceEditorView: View {
     @State private var confirmDelete = false
 
     var body: some View {
-        Form {
-            Section {
-                WatchPreview(design: design.normalized(), data: data, night: night, live: true)
-                    .frame(height: 300)
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                Toggle("Ver en modo noche", isOn: $night)
+        // El reloj no se desplaza con las opciones: se ve cómo queda cada cambio.
+        VStack(spacing: 0) {
+            preview
+            AppForm {
+                Section("Nombre") { TextField("Nombre", text: $design.name) }
+                colorSection
+                timeSection
+                dataSection
+                nightSection
+                if !isNew, onDelete != nil { deleteSection }
             }
-            Section("Nombre") {
-                TextField("Nombre", text: $design.name)
-            }
-            Section("Color") {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 12) {
-                    ForEach(FaceColor.presets) { preset in
-                        Button { setAccent(preset.color) } label: {
-                            Circle().fill(Color(preset.color)).frame(width: 34, height: 34)
-                                .overlay { Circle().strokeBorder(Palette.textPrimary, lineWidth: design.accent == preset.color ? 3 : 0) }
-                                .accessibilityLabel(preset.name)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 4)
-                ColorPicker("Otro color", selection: Binding(get: { Color(design.accent) }, set: { setAccent(FaceColor(uiColor: UIColor($0))) }),
-                            supportsOpacity: false)
-                Picker("Fondo", selection: Binding(get: { BackgroundChoice(design.background) }, set: { setBackground($0) })) {
-                    ForEach(BackgroundChoice.allCases) { Text($0.name).tag($0) }
-                }
-            }
-            Section("Hora") {
-                Picker("Letra", selection: $design.font) {
-                    ForEach(FaceFont.allCases) { Text($0.name).tag($0) }
-                }
-                if !design.template.hasHands { Toggle("24 horas", isOn: $design.use24h) }
-                Toggle(design.template.hasHands ? "Segundero" : "Segundos", isOn: $design.showSeconds)
-                if design.template.hasHands {
-                    Picker("Marcas", selection: $design.dial) {
-                        ForEach(FaceDial.allCases) { Text($0.name).tag($0) }
-                    }
-                }
-                if design.template.bezels.count > 1 {
-                    Picker("Bisel", selection: $design.bezel) {
-                        ForEach(design.template.bezels) { Text($0.name).tag($0) }
-                    }
-                }
-            }
-            Section {
-                ForEach(design.template.slots) { slot in
-                    Picker(slot.name, selection: Binding(get: { design.complication(slot.id) }, set: { design.slots[slot.id] = $0 })) {
-                        ForEach(FaceComplication.options(for: slot.kind)) { Text($0.name).tag($0) }
-                    }
-                }
-            } header: {
-                Text("Datos")
-            } footer: {
-                Text(dataFooter)
-            }
-            Section {
-                Toggle("Empezar en modo noche", isOn: $design.startsInNightMode)
-            } footer: {
-                Text("En el reloj, gira la corona hacia arriba para ponerlo y hacia abajo para quitarlo, como en el Ultra.")
-            }
-            if !isNew, onDelete != nil {
-                Section {
-                    Button("Borrar esfera", role: .destructive) { confirmDelete = true }
-                }
-            }
+            .contentMargins(.top, 8, for: .scrollContent)
+            .overlay(alignment: .top) { fade }
         }
+        .screenBackground()
         .navigationTitle(isNew ? "Nueva esfera" : "Editar esfera")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -291,23 +323,150 @@ struct FaceEditorView: View {
                     var d = design.normalized()
                     d.updatedAt = Date()
                     onSave(d)
+                    Haptics.success()
                     dismiss()
                 }
-            }
-        }
-        .confirmationDialog("¿Borrar esta esfera?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Borrar", role: .destructive) {
-                onDelete?()
-                dismiss()
             }
         }
         .onAppear { night = design.startsInNightMode }
     }
 
+    // MARK: Vista previa
+
+    private var preview: some View {
+        WatchPreview(design: design.normalized(), data: data, night: night, live: true)
+            .frame(height: 236)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4).padding(.bottom, 12)
+            // La luz sube por debajo de la barra y se apaga justo donde empiezan las opciones.
+            .background(alignment: .bottom) { Glow(color: Color(design.accent), strength: 0.8).frame(height: 400).padding(.horizontal, -140) }
+            .overlay(alignment: .bottomTrailing) { nightButton.padding(.trailing, Metrics.page).padding(.bottom, 12) }
+    }
+
+    /// Cómo se ve en rojo, sin cambiar el diseño.
+    private var nightButton: some View {
+        Button {
+            night.toggle()
+            Haptics.selection()
+        } label: {
+            Image(systemName: night ? "moon.fill" : "moon").font(.body.weight(.semibold))
+                .foregroundStyle(night ? Palette.onColor : Palette.textPrimary)
+                .frame(width: 46, height: 46)
+                .background(night ? Palette.accent : Palette.surface, in: Circle())
+                .overlay { Circle().strokeBorder(Palette.hairline, lineWidth: night ? 0 : 1) }
+        }
+        .buttonStyle(.pressable)
+        .accessibilityLabel("Ver en modo noche")
+        .accessibilityAddTraits(night ? .isSelected : [])
+    }
+
+    /// Las filas se desvanecen debajo del reloj en vez de cortarse.
+    private var fade: some View {
+        LinearGradient(colors: [Palette.bg, Palette.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+            .frame(height: 14).allowsHitTesting(false)
+    }
+
+    // MARK: Opciones
+
+    private var colorSection: some View {
+        Section("Color") {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 5), spacing: 4) {
+                ForEach(FaceColor.presets) { swatch($0) }
+            }
+            ColorPicker("Otro color", selection: Binding(get: { Color(design.accent) }, set: { setAccent(FaceColor(uiColor: UIColor($0))) }),
+                        supportsOpacity: false)
+            AdaptiveRow(alignment: .center) {
+                Text("Fondo")
+                Spacer(minLength: 16)
+                Picker("Fondo", selection: Binding(get: { BackgroundChoice(design.background) }, set: { setBackground($0) })) {
+                    ForEach(BackgroundChoice.allCases) { Text($0.name).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .frame(maxWidth: 230)
+            }
+        }
+    }
+
+    private func swatch(_ preset: NamedFaceColor) -> some View {
+        let isOn = design.accent == preset.color
+        return Button {
+            withAnimation(.snappy) { setAccent(preset.color) }
+            Haptics.selection()
+        } label: {
+            // El filo, para que el blanco se vea sobre el tema claro.
+            Circle().fill(Color(preset.color)).frame(width: 32, height: 32)
+                .overlay { Circle().strokeBorder(Palette.band, lineWidth: 1) }
+                .padding(5)
+                .overlay { Circle().strokeBorder(Palette.textPrimary, lineWidth: isOn ? 2.5 : 0) }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(preset.name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private var timeSection: some View {
+        Section("Hora") {
+            Picker("Letra", selection: $design.font) {
+                ForEach(FaceFont.allCases) { Text($0.name).tag($0) }
+            }
+            if !design.template.hasHands { Toggle("24 horas", isOn: $design.use24h).switchTint() }
+            Toggle(design.template.hasHands ? "Segundero" : "Segundos", isOn: $design.showSeconds).switchTint()
+            if design.template.hasHands {
+                Picker("Marcas", selection: $design.dial) {
+                    ForEach(FaceDial.allCases) { Text($0.name).tag($0) }
+                }
+            }
+            if design.template.bezels.count > 1 {
+                Picker("Bisel", selection: $design.bezel) {
+                    ForEach(design.template.bezels) { Text($0.name).tag($0) }
+                }
+            }
+        }
+    }
+
+    private var dataSection: some View {
+        Section {
+            ForEach(design.template.slots) { slot in
+                Picker(slot.name, selection: Binding(get: { design.complication(slot.id) }, set: { design.slots[slot.id] = $0 })) {
+                    ForEach(FaceComplication.options(for: slot.kind)) { Text($0.name).tag($0) }
+                }
+            }
+        } header: {
+            Text("Datos")
+        } footer: {
+            Text(dataFooter)
+        }
+    }
+
+    private var nightSection: some View {
+        Section {
+            Toggle("Empezar en modo noche", isOn: $design.startsInNightMode).switchTint()
+        } footer: {
+            Text("En el reloj, gira la corona hacia arriba para ponerlo y hacia abajo para quitarlo, como en el Ultra.")
+        }
+    }
+
+    private var deleteSection: some View {
+        Section {
+            Button("Borrar esfera", role: .destructive) { confirmDelete = true }
+                .confirmationDialog("¿Borrar esta esfera?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Borrar", role: .destructive) {
+                        onDelete?()
+                        dismiss()
+                    }
+                }
+        }
+    }
+
     private var dataFooter: String {
         var parts: [String] = []
-        if design.normalized().needsHealth { parts.append("El pulso, los pasos y los anillos los mide el reloj: te pedirá permiso para leerlos de Salud.") }
-        if design.normalized().needsLocation { parts.append("La brújula y el tiempo usan la ubicación del reloj en el momento (no se guarda).") }
+        let shown = design.normalized()
+        if shown.needsHealth {
+            parts.append("El pulso, los pasos y los anillos los mide el reloj: te pedirá permiso para leerlos de Salud.")
+        }
+        if shown.needsLocation { parts.append("La brújula y el tiempo usan la ubicación del reloj en el momento (no se guarda).") }
         parts.append("Lo demás (recuperación, carga, sueño, tu plan) lo manda el iPhone.")
         return parts.joined(separator: " ")
     }

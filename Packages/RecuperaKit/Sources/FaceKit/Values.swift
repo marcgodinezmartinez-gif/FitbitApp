@@ -9,11 +9,13 @@ public enum FaceTint: String, Sendable, Hashable {
 public struct FaceValue: Sendable, Hashable {
     /// Rótulo corto en mayúsculas: «REC», «PULSO».
     public var title: String
+    /// El nombre tal como lo escribiste, para las líneas de texto: «Media de Madrid».
+    public var name: String?
     /// La cifra: «72», «11,4», «7:22».
     public var text: String
     /// «%», «lpm»…
     public var unit: String?
-    /// Una línea más: «Buena», «8,5 km · 50 min».
+    /// Una línea más: «Alta», «8,5 km · 50 min».
     public var detail: String?
     /// Para los aros y barras (0–1).
     public var fraction: Double?
@@ -22,8 +24,9 @@ public struct FaceValue: Sendable, Hashable {
     public var symbol: String?
 
     public init(title: String, text: String, unit: String? = nil, detail: String? = nil, fraction: Double? = nil,
-                tint: FaceTint = .accent, symbol: String? = nil) {
+                tint: FaceTint = .accent, symbol: String? = nil, name: String? = nil) {
         self.title = title
+        self.name = name
         self.text = text
         self.unit = unit
         self.detail = detail
@@ -38,7 +41,7 @@ public struct FaceValue: Sendable, Hashable {
 
 /// Textos de las esferas, en español.
 public enum FaceValues {
-    public static let missing = "–"
+    public static let missing = "—"
     static let weekdays = ["DOM", "LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB"]
     static let months = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEPT", "OCT", "NOV", "DIC"]
 
@@ -121,7 +124,7 @@ public enum FaceValues {
             let text = days > 0 ? "\(days)" : (days == 0 ? "Hoy" : "Hecha")
             return FaceValue(title: race.name.isEmpty ? "CARRERA" : race.name.uppercased(), text: text, unit: days > 0 ? (days == 1 ? "día" : "días") : nil,
                              detail: race.distanceText, fraction: days > 0 ? max(0, 1 - Double(days) / 112) : 1, tint: .accent,
-                             symbol: "flag.checkered")
+                             symbol: "flag.checkered", name: race.name.isEmpty ? nil : race.name)
         case .weather:
             guard let w = d.weather else { return FaceValue(title: "TIEMPO", text: missing, tint: .weather, symbol: "cloud.sun.fill") }
             return FaceValue(title: "TIEMPO", text: "\(Int(w.temperatureC.rounded()))°", detail: w.text, tint: .weather, symbol: w.symbol)
@@ -186,8 +189,8 @@ public enum FaceValues {
 
     static func zoneText(_ zone: String?) -> String? {
         switch zone {
-        case "high": return "Buena"
-        case "medium": return "Normal"
+        case "high": return "Alta"
+        case "medium": return "Media"
         case "low": return "Baja"
         default: return nil
         }

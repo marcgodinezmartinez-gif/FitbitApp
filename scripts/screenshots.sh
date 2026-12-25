@@ -68,7 +68,7 @@ walk() {
   done
 }
 
-ALL_SCREENS="onboarding onboarding-2 onboarding-3 onboarding-4 onboarding-5 today waiting analysis recovery sleep alarm strain health vo2 journal journal-questions hub vitals day-activity trends report metric runs runs-training runs-goal runs-risk runs-performance runs-records runs-segments runs-workout runs-strategy runs-band runs-plan runs-library runs-all runs-zones goal-editor shoes run run-ai run-charts run-splits run-intervals run-segments run-form activity coach chat coach-settings profile my-data sources settings privacy calculate faces face-editor panel panel-editor plan plan-editor start-workout finish-workout workout strength breathing today-claro hub-claro runs-claro today-grande"
+ALL_SCREENS="onboarding onboarding-2 onboarding-3 onboarding-4 onboarding-5 today waiting analysis recovery sleep alarm strain health vo2 journal journal-questions hub vitals day-activity trends report metric runs runs-training runs-goal runs-risk runs-performance runs-records runs-segments runs-workout runs-strategy runs-band runs-plan runs-library runs-all runs-zones goal-editor shoes run run-ai run-charts run-splits run-intervals run-segments run-form activity coach chat coach-settings profile my-data sources settings privacy calculate faces face-editor widgets panel panel-editor plan plan-editor start-workout finish-workout workout strength breathing today-claro hub-claro runs-claro today-grande"
 LIST="${SCREENS:-$ALL_SCREENS}"
 walk "${LIST// /,}"
 xcrun simctl shutdown "$UDID" || true

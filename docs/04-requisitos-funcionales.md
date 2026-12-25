@@ -221,7 +221,7 @@ La Fitbit Air se lleva 24/7; el Apple Watch, solo para correr. Reglas completas 
 
 | ID | Requisito | Prio. | Fase |
 |---|---|---|---|
-| RF-WID-01 | *Widgets* de pantalla de inicio: pequeño (tres anillos: Sueño, Recuperación, Carga) y mediano (anillos + recomendación del día); se actualizan tras cada sincronización. | S | F2 |
+| RF-WID-01 | *Widgets* de pantalla de inicio: pequeño (la recuperación en su esfera, con el sueño y la carga) y mediano (además, qué toca hoy, tu carga frente al objetivo y la hora de acostarte); se actualizan tras cada sincronización. | S | F2 |
 | RF-WID-02 | *Widgets* de **pantalla de bloqueo** (circular de recuperación, rectangular con los tres valores) y modo StandBy. | S | F2 |
 | RF-WID-03 | **Live Activity** y Dynamic Island durante un entrenamiento iniciado en la app: tiempo, zona y FC en vivo (si RF-ENT-07 es viable) o carga acumulada. | C | F3 |
 | RF-WID-04 | Los *widgets* respetan el ajuste de privacidad de la pantalla de bloqueo (RF-PRI-03). | M | F2 |

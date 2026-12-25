@@ -9,12 +9,12 @@ import RunKit
 
 enum RunFormat {
     static func pace(_ secondsPerKm: Double?) -> String {
-        guard let s = secondsPerKm, s.isFinite, s > 0 else { return "–" }
+        guard let s = secondsPerKm, s.isFinite, s > 0 else { return "—" }
         return Format.pace(secondsPerKm: s)
     }
 
     static func paceFromSpeed(_ speed: Double?) -> String {
-        guard let v = speed, v > 0.3 else { return "–" }
+        guard let v = speed, v > 0.3 else { return "—" }
         return Format.pace(secondsPerKm: 1000 / v)
     }
 
@@ -28,7 +28,7 @@ enum RunFormat {
     static func count(_ n: Int, _ singular: String, _ plural: String) -> String { "\(n) \(n == 1 ? singular : plural)" }
 
     static func number(_ v: Double?, digits: Int = 0, unit: String = "") -> String {
-        guard let v, v.isFinite else { return "–" }
+        guard let v, v.isFinite else { return "—" }
         let text = digits == 0 ? "\(Int(v.rounded()))" : Format.decimal(v, digits: digits)
         return unit.isEmpty ? text : "\(text) \(unit)"
     }

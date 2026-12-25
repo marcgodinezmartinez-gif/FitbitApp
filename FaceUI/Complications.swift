@@ -214,7 +214,7 @@ struct InlineSlot: View {
         case .date: return [value.title, value.text, value.detail].compactMap { $0 }.joined(separator: " ")
         case .summary: return value.text
         case .workout: return [value.text, value.detail].compactMap { $0 }.joined(separator: " · ")
-        case .race: return "\(value.textWithUnit) · \(value.title.capitalized)"
+        case .race: return "\(value.textWithUnit) · \(value.name ?? "Carrera")"
         case .weather: return [value.text, value.detail].compactMap { $0 }.joined(separator: " ")
         default: return "\(value.title) \(value.textWithUnit)"
         }

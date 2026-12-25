@@ -664,7 +664,7 @@ final class RunsModel {
 
     /// Texto de ejemplo del modo demostración (no llama a ninguna IA).
     static func demoReport(run: FusedActivity, analysis r: RunAnalysis) -> AIReport {
-        let pace = r.avgPace.map { Format.pace(secondsPerKm: $0) } ?? "–"
+        let pace = r.avgPace.map { Format.pace(secondsPerKm: $0) } ?? "—"
         let decoupling = r.decouplingPct.map { "\(Format.decimal($0)) %" } ?? "bajo"
         let narrative = RunNarrative(
             titular: "Rodaje controlado con buen reparto del esfuerzo",

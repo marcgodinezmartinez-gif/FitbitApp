@@ -4,94 +4,346 @@ import Insights
 import Store
 import CoachKit
 
-/// Pestaña «Coach»: conversaciones guardadas en el iPhone, preguntas sugeridas y gasto del mes (doc. 06).
+// MARK: - Pestaña
+
+/// Pestaña «Coach» (doc. 06): lo primero, preguntarle; debajo, tus conversaciones, que se guardan en el iPhone.
 struct CoachHomeView: View {
     @Environment(AppModel.self) private var model
     @State private var threads: [CoachThread] = []
     @State private var openThread: ChatTarget?
+    @State private var showSettings = false
+    @State private var question = ""
+    /// La clave está en el Llavero, que no avisa de los cambios: se mira cada vez que se vuelve a esta pantalla.
+    @State private var hasKey = true
+    @FocusState private var isAsking: Bool
+
+    private var need: CoachNeed? { CoachNeed(model.settings, hasKey: hasKey) }
 
     var body: some View {
-        List {
-            if !model.settings.coachEnabled {
-                Section {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Coach IA", systemImage: "sparkles").font(.headline)
-                        Text("Pregunta por tus datos en lenguaje natural, analiza tu día y planifica entrenamiento y sueño. Usa tu propia clave de Claude o de Gemini y pagas solo lo que uses. Está desactivado: sin él no se envía ningún dato a ningún proveedor de IA.")
-                            .font(.subheadline).foregroundStyle(Palette.textSecondary)
-                        NavigationLink("Configurar el Coach") { CoachSettingsView() }
-                            .font(.headline)
-                    }
-                    .padding(.vertical, 6)
-                }
+        Group {
+            if let need, threads.isEmpty || !model.settings.coachEnabled {
+                CoachIntro(need: need) { showSettings = true }
             } else {
-                Section {
-                    Button {
-                        openThread = ChatTarget(threadID: nil, initial: nil)
-                    } label: {
-                        Label("Nueva conversación", systemImage: "square.and.pencil").font(.headline)
-                    }
-                    ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { q in
-                        Button {
-                            openThread = ChatTarget(threadID: nil, initial: q)
-                        } label: {
-                            Label(q, systemImage: "bubble.left").font(.subheadline)
-                        }
-                    }
-                } footer: {
-                    Text("Gasto estimado este mes: \(String(format: "%.2f", model.coachMonthSpend)) $ de \(String(format: "%.0f", model.settings.coachMonthlyBudgetUSD)) $ · \(providerLabel)")
-                }
-                if !threads.isEmpty {
-                    Section("Conversaciones") {
-                        ForEach(threads) { t in
-                            Button {
-                                openThread = ChatTarget(threadID: t.id, initial: nil)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.textPrimary).lineLimit(1)
-                                    Text("\(ModelCatalog.displayName(t.model)) · \(t.updatedAt.formatted(.relative(presentation: .named)))")
-                                        .font(.caption).foregroundStyle(Palette.textSecondary)
-                                }
-                            }
-                        }
-                        .onDelete { idx in
-                            for i in idx { try? model.db?.deleteThread(id: threads[i].id) }
-                            reload()
-                        }
-                    }
-                }
+                home
             }
         }
-        .scrollContentBackground(.hidden)
-        .screenBackground()
         .navigationTitle("Coach")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink { CoachSettingsView() } label: { Image(systemName: "slider.horizontal.3") }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                if need == nil {
+                    Button { openThread = ChatTarget() } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("Nueva conversación")
+                }
+                Button { showSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                     .accessibilityLabel("Ajustes del Coach")
             }
         }
         .navigationDestination(item: $openThread) { target in
             CoachChatView(threadID: target.threadID, initialQuestion: target.initial)
         }
+        .navigationDestination(isPresented: $showSettings) { CoachSettingsView() }
         .onAppear { reload() }
         .onChange(of: openThread) { _, value in if value == nil { reload() } }
     }
 
-    private var providerLabel: String {
-        let p = model.settings.coachProvider.rawValue
-        return ModelCatalog.displayName(model.settings.coachModel[p] ?? "")
+    private var home: some View {
+        AppForm {
+            if let need {
+                Section {
+                    Callout(symbol: "key.fill", title: need.title, message: need.message) {
+                        Button(need.action) { showSettings = true }.buttonStyle(.primary).padding(.top, 10)
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            } else {
+                Section { ask }
+                Section("Por ejemplo") {
+                    ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                        Button { fill(text) } label: { SuggestionLabel(text: text) }
+                            .accessibilityHint("La pone en el cuadro de texto")
+                    }
+                }
+            }
+            if !threads.isEmpty { conversations }
+        }
+    }
+
+    /// La protagonista: el cuadro para escribirle, quién contesta y cuánto llevas gastado.
+    private var ask: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("¿Qué quieres saber?").font(.title2.weight(.bold)).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 4)
+            QuestionField(text: $question, focus: $isAsking) {
+                // Sin soltar el cuadro, el teclado volvería a salir al cerrar la conversación.
+                isAsking = false
+                openThread = ChatTarget(initial: question)
+                question = ""
+            }
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: QuestionField.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: QuestionField.radius, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+            CoachSpend().padding(.horizontal, 4)
+        }
+        .padding(.vertical, 14)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(TwinGlow(left: Palette.sleep, right: Palette.strain))
+    }
+
+    private var conversations: some View {
+        Section {
+            ForEach(threads) { t in
+                Button { openThread = ChatTarget(threadID: t.id) } label: { ThreadLabel(thread: t) }
+            }
+            .onDelete { idx in
+                for i in idx { try? model.db?.deleteThread(id: threads[i].id) }
+                reload()
+            }
+        } header: {
+            Text("Conversaciones")
+        } footer: {
+            Text("Se guardan en tu iPhone. Desliza una para borrarla.")
+        }
+    }
+
+    /// Una pregunta sugerida no se manda sola: se pone en el cuadro, por si la quieres cambiar.
+    private func fill(_ text: String) {
+        question = text
+        isAsking = true
     }
 
     private func reload() {
         threads = (try? model.db?.threads()) ?? []
+        hasKey = model.aiKey(model.settings.coachProvider.rawValue) != nil
         model.refreshCoachSpend()
     }
 }
 
-struct ChatTarget: Hashable {
+/// La conversación que se abre: una guardada, o una nueva con su primera pregunta o en blanco.
+private struct ChatTarget: Hashable {
     var threadID: String?
     var initial: String?
 }
+
+/// Lo que le falta al Coach para poder contestar, cómo se cuenta y el botón que lo arregla.
+private enum CoachNeed {
+    case activation, key(AppSettings.CoachProvider), billing
+
+    init?(_ settings: AppSettings, hasKey: Bool) {
+        if !settings.coachEnabled {
+            self = .activation
+        } else if !hasKey {
+            self = .key(settings.coachProvider)
+        } else if settings.coachProvider == .gemini, !settings.geminiPaidTierConfirmed {
+            self = .billing
+        } else {
+            return nil
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .activation: return "Pregunta por tus datos"
+        case .key(let provider): return "Falta tu clave de \(provider.name)"
+        case .billing: return "Falta confirmar tu clave de Gemini"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .activation: return "Analiza tu día, compara semanas y te ayuda a planificar entrenos y sueño."
+        case .key: return "Con ella contesta el Coach. Se guarda en el Llavero de tu iPhone y pagas solo lo que uses."
+        case .billing: return "En el nivel gratuito, Google puede usar y revisar lo que preguntes. Confirma que la tuya es de un proyecto con facturación."
+        }
+    }
+
+    var action: String {
+        switch self {
+        case .activation: return "Activar el Coach"
+        case .key: return "Añadir tu clave"
+        case .billing: return "Revisar tu clave"
+        }
+    }
+}
+
+private extension AppSettings.CoachProvider {
+    var name: String { self == .gemini ? "Gemini" : "Claude" }
+}
+
+private extension AppSettings {
+    /// El modelo con el que se abren las conversaciones nuevas.
+    var coachModelID: String {
+        coachModel[coachProvider.rawValue] ?? (coachProvider == .gemini ? ModelCatalog.defaultGeminiModel : ModelCatalog.defaultAnthropicModel)
+    }
+}
+
+/// El Coach sin encender o sin su clave: qué hace, qué necesita y un solo botón.
+private struct CoachIntro: View {
+    @Environment(AppModel.self) private var model
+    let need: CoachNeed
+    var onSetUp: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Metrics.gap) {
+                header
+                Card(spacing: 14) {
+                    SectionHeader(title: "Podrás preguntarle")
+                    ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Image(systemName: "bubble.left").font(.footnote).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
+                            Text(text).font(.subheadline).foregroundStyle(Palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, Metrics.page).padding(.bottom, 24)
+        }
+        .screenBackground()
+    }
+
+    private var header: some View {
+        VStack(spacing: 18) {
+            CoachEmblem(size: 108)
+            VStack(spacing: 10) {
+                Text(need.title).font(.title.weight(.bold)).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+                Text(need.message).foregroundStyle(Palette.textPrimary)
+                if case .activation = need {
+                    Text("Necesita tu propia clave de Claude o de Gemini: pagas solo lo que uses.")
+                        .font(.subheadline).foregroundStyle(Palette.textSecondary)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            Button(action: onSetUp) { Text(need.action).frame(maxWidth: .infinity) }
+                .buttonStyle(.primary).controlSize(.large)
+            if case .activation = need {
+                Label("Está desactivado: no se envía ningún dato a ninguna IA.", systemImage: "lock.fill")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+            }
+        }
+        .padding(.top, 32).padding(.bottom, 20)
+        .frame(maxWidth: .infinity)
+        .background { TwinGlow(left: Palette.sleep, right: Palette.strain).padding(.horizontal, -120).padding(.vertical, -170) }
+    }
+}
+
+/// El Coach: un anillo con los colores de lo que mira (tu sueño, tu recuperación y tu carga).
+private struct CoachEmblem: View {
+    var size: CGFloat
+
+    private static let colors = [Palette.recoveryHigh, Palette.strain, Palette.sleep]
+
+    var body: some View {
+        let line = size * 0.06
+        ZStack {
+            Circle().fill(Palette.surface)
+            ForEach(Self.colors.indices, id: \.self) { i in
+                Circle().trim(from: 0.035, to: 0.298)
+                    .stroke(Self.colors[i], style: StrokeStyle(lineWidth: line, lineCap: .round))
+                    .rotationEffect(.degrees(Double(i) * 120 - 90))
+            }
+            .padding(line / 2)
+            Image(systemName: "sparkles").font(.system(size: size * 0.38, weight: .semibold)).foregroundStyle(Palette.textPrimary)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Una pregunta que se puede poner en el cuadro de texto.
+private struct SuggestionLabel: View {
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Palette.textPrimary).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Image(systemName: "arrow.up.left").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct ThreadLabel: View {
+    let thread: CoachThread
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(thread.title).font(.subheadline.weight(.medium)).foregroundStyle(Palette.textPrimary).lineLimit(2)
+                Text("\(ModelCatalog.displayName(thread.model)) · \(thread.updatedAt.formatted(.relative(presentation: .named)))")
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 8)
+            Chevron()
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Quién contesta y lo que llevas gastado este mes (es una estimación), frente al máximo que has puesto.
+private struct CoachSpend: View {
+    @Environment(AppModel.self) private var model
+    var showsModel = true
+
+    var body: some View {
+        let spent = model.coachMonthSpend, budget = model.settings.coachMonthlyBudgetUSD
+        let share = spent / max(budget, 0.01)
+        let amount = "≈ \(Format.decimal(spent, digits: 2)) $ de \(Format.decimal(budget, digits: 0)) $"
+        VStack(alignment: .leading, spacing: 8) {
+            AdaptiveRow {
+                Text(showsModel ? ModelCatalog.displayName(model.settings.coachModelID) : "Gasto estimado este mes")
+                Spacer(minLength: 8)
+                Text(showsModel ? amount + " este mes" : amount).monospacedDigit()
+            }
+            .font(.footnote).foregroundStyle(Palette.textSecondary)
+            // Sin color mientras va bien: el amarillo y el rojo avisan de que se acaba.
+            ProgressMeter(progress: share, color: share >= 1 ? Palette.recoveryLow : share >= 0.8 ? Palette.recoveryMedium : Palette.textPrimary,
+                          height: 4)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Escribirle
+
+/// El cuadro para escribirle, con el botón de enviar dentro. El fondo lo pone quien lo usa: en el chat, cristal; en la pestaña, sólido.
+private struct QuestionField: View {
+    static let radius: CGFloat = 23
+
+    @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+    var isBusy = false
+    var onSend: () -> Void
+
+    var body: some View {
+        let isReady = !isBusy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        HStack(alignment: .bottom, spacing: 4) {
+            TextField("Pregunta al Coach", text: $text, axis: .vertical)
+                .lineLimit(1...5)
+                .focused(focus)
+                .padding(.leading, 18).padding(.vertical, 12)
+            Button(action: onSend) {
+                Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(isReady ? Palette.onColor : Palette.textSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(isReady ? Palette.accent : Palette.track, in: Circle())
+                    // El círculo es pequeño, pero se toca en 46 puntos.
+                    .frame(width: 46, height: 46)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!isReady)
+            .accessibilityLabel("Enviar")
+        }
+        .animation(.snappy(duration: 0.2), value: isReady)
+    }
+}
+
+// MARK: - Conversación
 
 /// Chat con respuestas en *streaming*, «Datos usados», etiqueta de IA y valoración (RF-COA-01/03/09/11).
 struct CoachChatView: View {
@@ -100,13 +352,16 @@ struct CoachChatView: View {
     var initialQuestion: String? = nil
     var screenContext: String? = nil
 
+    /// Los que se enseñan: las llamadas a herramientas y sus resultados se guardan, pero no se ven.
     @State private var messages: [CoachMessageRecord] = []
+    @State private var title = "Nueva conversación"
+    /// Lo que ya está en la memoria: una propuesta guardada no se vuelve a ofrecer.
+    @State private var remembered: Set<String> = []
     @State private var input = ""
     @State private var live = ""
-    @State private var status: String?
+    @State private var status = "Pensando…"
     @State private var sending = false
-    @State private var error: String?
-    @State private var proposal: GoalProposal?
+    @State private var failure: CoachFailure?
     @State private var sentInitial = false
     @FocusState private var focused: Bool
 
@@ -116,70 +371,29 @@ struct CoachChatView: View {
         self.screenContext = screenContext
     }
 
-    var visible: [CoachMessageRecord] {
-        messages.filter { m in
-            guard m.role != "tool" else { return false }
-            return !(CoachMessageMeta.decode(m.metaJSON)?.hidden ?? false)
-        }
-    }
-
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
-                    ForEach(visible) { m in
-                        MessageBubble(message: m) { rating in
-                            try? model.db?.rateMessage(id: m.id, rating: rating)
-                            reload()
-                        } onAccept: { p in
-                            Task {
-                                try? await model.coach?.accept(p)
-                                proposal = nil
-                                Haptics.success()
-                            }
-                        }
+                LazyVStack(alignment: .leading, spacing: 22) {
+                    if messages.isEmpty, !sending { empty }
+                    ForEach(messages) { m in
+                        MessageBubble(message: m, remembered: remembered) { rate(m, $0) } onAccept: { accept($0) }
                     }
-                    if sending {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if !live.isEmpty {
-                                Text(markdown(live)).font(.body).foregroundStyle(Palette.textPrimary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                Text(status ?? "Pensando…").font(.footnote).foregroundStyle(Palette.textSecondary)
-                            }
-                        }
-                        .id("live")
-                    }
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.recoveryLow)
-                    }
-                    Color.clear.frame(height: 8).id("bottom")
+                    if sending { LiveAnswer(text: live, status: status).id("live") }
+                    if let failure { FailureCallout(failure: failure) }
+                    Color.clear.frame(height: 1).id("bottom")
                 }
-                .padding(16)
+                .padding(.horizontal, Metrics.page).padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } }
+            .onChange(of: failure) { _, new in if new != nil { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } }
             .onChange(of: live) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
         }
         .safeAreaInset(edge: .bottom) {
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Pregunta al Coach", text: $input, axis: .vertical)
-                    .lineLimit(1...5)
-                    .focused($focused)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
-                Button {
-                    send(input)
-                } label: {
-                    Image(systemName: "arrow.up").font(.headline).frame(width: 36, height: 36)
-                }
-                .buttonStyle(.primaryGlass)
-                .disabled(sending || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityLabel("Enviar")
-            }
-            .padding(.horizontal, 12).padding(.bottom, 8)
+            QuestionField(text: $input, focus: $focused, isBusy: sending) { send(input) }
+                .glassEffect(.regular, in: .rect(cornerRadius: QuestionField.radius))
+                .padding(.horizontal, 12).padding(.bottom, 8)
         }
         .screenBackground()
         .navigationTitle(title)
@@ -193,315 +407,654 @@ struct CoachChatView: View {
         }
     }
 
-    private var title: String {
-        guard let threadID, let t = try? model.db?.thread(id: threadID) else { return "Nueva conversación" }
-        return t.title
+    /// Una conversación nueva: qué puede mirar y por dónde empezar.
+    private var empty: some View {
+        VStack(spacing: 24) {
+            VStack(spacing: 10) {
+                CoachEmblem(size: 84).padding(.bottom, 6)
+                Text("¿Qué quieres saber?").font(.title2.weight(.bold)).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+                Text(model.settings.coachMode == .personal ? "Mira tus datos antes de contestar: tu sueño, tu recuperación, tu carga y tus entrenos."
+                     : "En modo educativo contesta en general, sin mirar tus datos.")
+                    .font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .multilineTextAlignment(.center)
+            .padding(.top, 28)
+            .frame(maxWidth: .infinity)
+            .background { TwinGlow(left: Palette.sleep, right: Palette.strain).padding(.horizontal, -120).padding(.vertical, -130) }
+            Card(padding: 8, spacing: 0) {
+                ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                    Button {
+                        input = text
+                        focused = true
+                    } label: {
+                        SuggestionLabel(text: text).padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 46)
+                    }
+                    .buttonStyle(.pressable)
+                    .accessibilityHint("La pone en el cuadro de texto")
+                }
+            }
+        }
     }
 
     private func reload() {
-        guard let threadID else { messages = []; return }
-        messages = (try? model.db?.messages(threadID: threadID)) ?? []
+        remembered = Set(((try? model.db?.memory()) ?? []).map(\.value))
+        guard let threadID else { return messages = [] }
+        title = (try? model.db?.thread(id: threadID))?.title ?? "Nueva conversación"
+        messages = ((try? model.db?.messages(threadID: threadID)) ?? []).filter { m in
+            m.role != "tool" && CoachMessageMeta.decode(m.metaJSON)?.hidden != true
+        }
+    }
+
+    private func rate(_ message: CoachMessageRecord, _ rating: Int) {
+        try? model.db?.rateMessage(id: message.id, rating: rating)
+        Haptics.selection()
+        reload()
+    }
+
+    private func accept(_ proposal: GoalProposal) {
+        Task {
+            try? await model.coach?.accept(proposal)
+            Haptics.success()
+            reload()
+        }
     }
 
     private func send(_ text: String) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !sending, let coach = model.coach else { return }
         guard let snapshot = model.coachSnapshot() else {
-            error = "Todavía no hay datos para el Coach."
+            failure = CoachFailure(message: "Todavía no hay datos para el Coach.")
+            if input.isEmpty { input = question }
             return
         }
         input = ""
-        error = nil
+        failure = nil
         live = ""
-        status = nil
+        status = "Pensando…"
         sending = true
         Task {
+            var isSaved = false, problem: Error?
+            let asked = CoachQuestion(threadID: threadID, text: question, screenContext: screenContext)
             do {
-                for try await event in coach.ask(CoachQuestion(threadID: threadID, text: question, screenContext: screenContext), snapshot: snapshot) {
+                for try await event in coach.ask(asked, snapshot: snapshot) {
                     switch event {
                     case .threadReady(let t):
                         threadID = t.id
-                    case .userMessage, .notice, .assistantMessage:
+                    case .userMessage:
+                        isSaved = true
                         live = ""
                         reload()
-                    case .stepSaved:
+                    case .notice, .assistantMessage, .stepSaved:
                         live = ""
                         reload()
-                    case .started:
-                        status = "Pensando…"
-                    case .thinking:
+                    case .started, .thinking:
                         status = "Pensando…"
                     case .text(let t):
                         live += t
                         status = "Escribiendo…"
                     case .tool(let label):
                         status = label + "…"
-                    case .proposal(let p):
-                        proposal = p
+                    case .proposal:
+                        break // Llega también con la respuesta, y es ahí donde se ofrece.
                     }
                 }
             } catch {
-                self.error = error.localizedDescription
+                problem = error
             }
             sending = false
             live = ""
             reload()
             model.refreshCoachSpend()
+            guard let problem else { return }
+            failure = CoachFailure(problem)
+            // Si no llegó ni a guardarse, la pregunta vuelve al cuadro: no hay que escribirla otra vez.
+            if !isSaved, input.isEmpty { input = question }
         }
     }
 }
 
-struct MessageBubble: View {
+/// Por qué no ha contestado y si se arregla en sus ajustes.
+private struct CoachFailure: Equatable {
+    var message: String
+    var isFixedInSettings = false
+
+    init(message: String) { self.message = message }
+
+    init(_ error: Error) {
+        message = error.localizedDescription
+        switch error as? CoachError {
+        case .disabled?, .missingKey?, .geminiNotConfirmed?, .dailyLimit?, .budgetReached?: isFixedInSettings = true
+        case .provider(let e)?:
+            switch e {
+            case .missingKey, .invalidKey: isFixedInSettings = true
+            default: break
+            }
+        default: break
+        }
+    }
+}
+
+private struct FailureCallout: View {
+    let failure: CoachFailure
+
+    var body: some View {
+        Callout(symbol: "exclamationmark.triangle.fill", title: "No ha podido contestar", message: failure.message, tint: Palette.recoveryLow) {
+            if failure.isFixedInSettings {
+                NavigationLink("Ajustes del Coach") { CoachSettingsView() }.buttonStyle(.bordered).padding(.top, 10)
+            }
+        }
+    }
+}
+
+/// La respuesta que se está escribiendo y, debajo, qué está haciendo.
+private struct LiveAnswer: View {
+    let text: String
+    let status: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !text.isEmpty { AnswerText(text: text) }
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles").symbolEffect(.pulse).accessibilityHidden(true)
+                Text(status).contentTransition(.opacity)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Palette.textSecondary)
+            .animation(.snappy, value: status)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+    }
+}
+
+private struct MessageBubble: View {
     let message: CoachMessageRecord
+    let remembered: Set<String>
     var onRate: (Int) -> Void
     var onAccept: (GoalProposal) -> Void
 
-    var meta: CoachMessageMeta? { CoachMessageMeta.decode(message.metaJSON) }
-
-    /// Etiqueta de IA con el modelo que respondió (RF-COA-11).
-    var aiLabel: String {
-        let modelID: String = meta?.model ?? message.model ?? ""
-        let fallback: String = meta?.usedFallback == true ? " (modelo de reserva)" : ""
-        return "Respuesta generada por IA · " + ModelCatalog.displayName(modelID) + fallback
-    }
-
     var body: some View {
-        let isUser = message.role == "user" || message.role == "local_user"
-        VStack(alignment: isUser ? .trailing : .leading, spacing: 6) {
-            if meta?.kind == "analysis", message.role == "assistant",
-               let analysis = try? JSONDecoder().decode(DayAnalysis.self, from: Data(message.displayText.utf8)) {
-                AnalysisContent(analysis: analysis)
-            } else {
-                Text(markdown(message.displayText))
-                    .font(.body)
-                    .foregroundStyle(isUser ? Palette.bg : Palette.textPrimary)
-                    .padding(isUser ? 12 : 0)
-                    .background(isUser ? AnyShapeStyle(Palette.textPrimary) : AnyShapeStyle(Color.clear),
-                                in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
+        let meta = CoachMessageMeta.decode(message.metaJSON)
+        switch message.role {
+        case "user", "local_user":
+            HStack(spacing: 0) {
+                Spacer(minLength: 56)
+                Text(message.displayText).foregroundStyle(Palette.onColor)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .background(Palette.accent, in: UnevenRoundedRectangle(topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 7,
+                                                                           topTrailingRadius: 22, style: .continuous))
             }
-            if message.role == "notice" {
-                EmptyView()
-            } else if message.role == "assistant" {
-                footer
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Tú: \(message.displayText)")
+        case "notice":
+            NoticeCard(text: message.displayText, isUrgent: meta?.kind == "urgency")
+        default:
+            VStack(alignment: .leading, spacing: 14) {
+                if meta?.kind == "analysis", message.role == "assistant",
+                   let analysis = try? JSONDecoder().decode(DayAnalysis.self, from: Data(message.displayText.utf8)) {
+                    AnalysisContent(analysis: analysis)
+                } else {
+                    AnswerText(text: message.displayText)
+                }
+                if message.role == "assistant" { footer(meta) }
             }
         }
     }
 
     @ViewBuilder
-    private var footer: some View {
+    private func footer(_ meta: CoachMessageMeta?) -> some View {
         if let p = meta?.proposal {
-            Button {
-                onAccept(p)
-            } label: {
-                Label("Guardar en la memoria: \(p.text)", systemImage: "tray.and.arrow.down")
-                    .font(.footnote)
-            }
-            .buttonStyle(.glass)
-        }
-        if let used = meta?.dataUsed, !used.isEmpty {
-            DisclosureGroup("Datos usados") {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(used, id: \.self) { d in
-                        Text("\(d.label) · \(d.dates)").font(.caption).foregroundStyle(Palette.textSecondary)
+            Callout(symbol: "tray.and.arrow.down", title: p.text, message: "Si lo guardas, lo tendrá en cuenta en las conversaciones nuevas.") {
+                Group {
+                    if remembered.contains(p.text) {
+                        Label("Guardado en la memoria", systemImage: "checkmark").font(.subheadline.weight(.semibold))
+                    } else {
+                        Button("Guardar en la memoria") { onAccept(p) }.buttonStyle(.bordered)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
             }
-            .font(.caption)
-            .tint(Palette.textSecondary)
         }
-        HStack(spacing: 12) {
-            Text(aiLabel)
-                .font(.caption2).foregroundStyle(Palette.textSecondary)
+        VStack(alignment: .leading, spacing: 6) {
+            if let used = meta?.dataUsed, !used.isEmpty { usedData(used) }
             if meta?.filtered == true {
-                Image(systemName: "shield.lefthalf.filled").font(.caption2).foregroundStyle(Palette.textSecondary)
-                    .accessibilityLabel("Respuesta sustituida por seguridad")
+                Label("Respuesta sustituida por seguridad", systemImage: "shield.lefthalf.filled")
             }
-            Spacer()
-            Button { onRate(1) } label: {
-                Image(systemName: message.rating == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
-            }
-            Button { onRate(-1) } label: {
-                Image(systemName: message.rating == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+            HStack(spacing: 0) {
+                Text(aiLabel(meta)).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                rating(1, "hand.thumbsup", "Útil")
+                rating(-1, "hand.thumbsdown", "No me sirve")
             }
         }
-        .buttonStyle(.plain)
-        .font(.caption)
+        .font(.footnote)
         .foregroundStyle(Palette.textSecondary)
     }
+
+    private func usedData(_ used: [CoachDataRef]) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(used, id: \.self) { d in DataRow(name: d.label, value: d.dates) }
+            }
+            .padding(.top, 10)
+        } label: {
+            Text("Datos usados").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary)
+        }
+        .tint(Palette.textSecondary)
+    }
+
+    /// Etiqueta de IA con el modelo que respondió (RF-COA-11).
+    private func aiLabel(_ meta: CoachMessageMeta?) -> String {
+        let modelID: String = meta?.model ?? message.model ?? ""
+        let fallback: String = meta?.usedFallback == true ? " (modelo de reserva)" : ""
+        return "Respuesta generada por IA · " + ModelCatalog.displayName(modelID) + fallback
+    }
+
+    private func rating(_ value: Int, _ symbol: String, _ label: String) -> some View {
+        let isOn = message.rating == value
+        return Button { onRate(value) } label: {
+            Image(systemName: isOn ? symbol + ".fill" : symbol).font(.footnote)
+                .foregroundStyle(isOn ? Palette.textPrimary : Palette.textSecondary)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
 }
+
+/// Un aviso que no viene de la IA: una posible urgencia, con sus teléfonos, o una pregunta que el proveedor no quiere contestar.
+private struct NoticeCard: View {
+    let text: String
+    let isUrgent: Bool
+
+    var body: some View {
+        Card(tint: isUrgent ? Palette.recoveryLow : nil) {
+            HStack(alignment: .top, spacing: 14) {
+                IconBadge(symbol: isUrgent ? "exclamationmark.triangle.fill" : "info.circle",
+                          color: isUrgent ? Palette.recoveryLow : Palette.textPrimary, size: 36)
+                    .accessibilityHidden(true)
+                AnswerText(text: text).padding(.top, 6)
+            }
+        }
+    }
+}
+
+/// Lo que escribe el Coach: párrafos y listas con su sangría. Las negritas las pone `markdown(_:)`.
+private struct AnswerText: View {
+    let text: String
+
+    private enum Block {
+        case paragraph(String), heading(String)
+        case item(marker: String, text: String, level: Int)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, block in row(block) }
+        }
+        .foregroundStyle(Palette.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func row(_ block: Block) -> some View {
+        switch block {
+        case .paragraph(let line): Text(markdown(line)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        case .heading(let line): Text(markdown(line)).font(.headline).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
+        case .item(let marker, let line, let level):
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Text(marker).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                Text(markdown(line)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(level) * 18)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    /// Un párrafo o un punto de una lista sigue hasta la línea en blanco o hasta el punto siguiente.
+    private static func blocks(_ text: String) -> [Block] {
+        var out: [Block] = [], isNew = true
+        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else {
+                isNew = true
+                continue
+            }
+            if let point = item(line) {
+                out.append(.item(marker: point.marker, text: point.text, level: min(2, raw.prefix(while: \.isWhitespace).count / 2)))
+            } else if line.hasPrefix("#") {
+                out.append(.heading(line.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)))
+            } else if !isNew, case .paragraph(let before)? = out.last {
+                out[out.count - 1] = .paragraph(before + "\n" + line)
+            } else if !isNew, case .item(let marker, let before, let level)? = out.last {
+                out[out.count - 1] = .item(marker: marker, text: before + "\n" + line, level: level)
+            } else {
+                out.append(.paragraph(line))
+            }
+            isNew = false
+        }
+        return out
+    }
+
+    /// «- », «* », «• » o «1. » al empezar la línea.
+    private static func item(_ line: String) -> (marker: String, text: String)? {
+        if let first = line.first, "-*•".contains(first), line.dropFirst().first == " " { return ("•", String(line.dropFirst(2))) }
+        let number = line.prefix(while: \.isNumber), rest = line.dropFirst(number.count)
+        guard (1...2).contains(number.count), rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
+        return ("\(number).", String(rest.dropFirst(2)))
+    }
+}
+
+// MARK: - Ajustes
 
 /// Ajustes del Coach: proveedor, modelo, clave en el Llavero, prueba de conexión, límites y memoria (RF-COA-21).
 struct CoachSettingsView: View {
     @Environment(AppModel.self) private var model
+    /// Si hay una clave guardada: la clave no se enseña nunca.
+    @State private var hasKey = false
     @State private var keyDraft = ""
     @State private var testing = false
-    @State private var testResult: String?
+    @State private var testResult: (text: String, tone: OutcomeLine.Tone)?
     @State private var customModel = ""
     @State private var memory: [CoachMemoryItem] = []
     @State private var newMemory = ""
     @State private var newCategory = "objetivos"
     @State private var confirmWipe = false
 
-    var provider: String { model.settings.coachProvider.rawValue }
+    private var provider: String { model.settings.coachProvider.rawValue }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Activar el Coach IA", isOn: Binding(get: { model.settings.coachEnabled }, set: { v in
-                    model.updateSettings {
-                        $0.coachEnabled = v
-                        if v { $0.coachConsentVersion = 1 }
-                    }
-                    try? model.db?.recordPrivacyEvent(v ? "Coach activado" : "Coach desactivado")
-                }))
-                Picker("Modo", selection: Binding(get: { model.settings.coachMode }, set: { v in model.updateSettings { $0.coachMode = v } })) {
-                    Text("Personal (con tus datos)").tag(AppSettings.CoachMode.personal)
+        AppForm {
+            activation
+            keySection
+            modelSection
+            reports
+            limits
+            memorySection
+            wipe
+        }
+        .navigationTitle("Coach IA")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            loadKey()
+            loadMemory()
+            model.refreshCoachSpend()
+        }
+    }
+
+    // MARK: Encenderlo
+
+    private var activation: some View {
+        Section {
+            Toggle(isOn: Binding(get: { model.settings.coachEnabled }, set: { v in
+                model.updateSettings {
+                    $0.coachEnabled = v
+                    if v { $0.coachConsentVersion = 1 }
+                }
+                try? model.db?.recordPrivacyEvent(v ? "Coach activado" : "Coach desactivado")
+            })) {
+                SettingLabel(title: "Activar el Coach IA", symbol: "sparkles")
+            }
+            .switchTint()
+            VStack(alignment: .leading, spacing: 12) {
+                SettingLabel(title: "Modo", detail: model.settings.coachMode == .personal ? "Contesta con tus datos"
+                             : "Contesta en general, sin mirar tus datos", symbol: "person.text.rectangle")
+                Picker("Modo", selection: setting(\.coachMode)) {
+                    Text("Personal").tag(AppSettings.CoachMode.personal)
                     Text("Solo educativo").tag(AppSettings.CoachMode.educational)
                 }
-            } footer: {
-                Text("Con el Coach activado y en modo personal se envían al proveedor elegido solo los resultados de las herramientas que la IA pide (resúmenes de tus métricas; nunca coordenadas GPS, tu nombre ni tu email). En modo educativo no se envía ningún dato de salud.")
+                .pickerStyle(.segmented)
             }
+            .padding(.vertical, 4)
+        } footer: {
+            Text("Con el Coach activado y en modo personal se envían al proveedor elegido solo los resultados de las herramientas que la IA pide (resúmenes de tus métricas; nunca coordenadas GPS, tu nombre ni tu email). En modo educativo no se envía ningún dato de salud.")
+        }
+    }
 
-            Section("Proveedor y modelo") {
-                Picker("Proveedor", selection: Binding(get: { model.settings.coachProvider }, set: { v in
-                    model.updateSettings { $0.coachProvider = v }
+    // MARK: Proveedor y clave
+
+    private var keySection: some View {
+        Section {
+            Picker("Proveedor", selection: Binding(get: { model.settings.coachProvider }, set: { v in
+                model.updateSettings { $0.coachProvider = v }
+                keyDraft = ""
+                testResult = nil
+                loadKey()
+            })) {
+                Text("Claude (Anthropic)").tag(AppSettings.CoachProvider.anthropic)
+                Text("Gemini (Google)").tag(AppSettings.CoachProvider.gemini)
+            }
+            .pickerStyle(.segmented)
+            HStack(spacing: 8) {
+                SettingLabel(title: "Clave de \(model.settings.coachProvider.name)",
+                             detail: hasKey ? "Guardada en el Llavero" : "Sin ella no puede contestar", symbol: "key.fill")
+                Spacer(minLength: 8)
+                Image(systemName: hasKey ? "checkmark.circle.fill" : "exclamationmark.circle.fill").imageScale(.large)
+                    .foregroundStyle(hasKey ? Palette.recoveryHigh : Palette.recoveryMedium).accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 12) {
+                SecureField(hasKey ? "Pega otra para cambiarla" : "Pega aquí tu clave", text: $keyDraft)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Guardar") {
+                    model.setAIKey(keyDraft, provider: provider)
                     keyDraft = ""
+                    testResult = ("Clave guardada en el Llavero.", .good)
+                    loadKey()
+                }
+                .buttonStyle(.bordered)
+                .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel("Guardar clave")
+            }
+            .fullWidthSeparator()
+            if model.settings.coachProvider == .gemini {
+                Toggle(isOn: setting(\.geminiPaidTierConfirmed)) {
+                    SettingLabel(title: "Mi clave es de un proyecto con facturación activada", symbol: "checkmark.shield")
+                }
+                .switchTint()
+            }
+            Button { Task { await test() } } label: {
+                HStack(spacing: 8) {
+                    SettingLabel(title: testing ? "Probando…" : "Probar conexión", symbol: "antenna.radiowaves.left.and.right")
+                    Spacer(minLength: 8)
+                    if testing { ProgressView() }
+                }
+            }
+            .disabled(testing || !hasKey)
+            if let testResult { OutcomeLine(text: testResult.text, tone: testResult.tone) }
+            if hasKey {
+                Button(role: .destructive) {
+                    model.setAIKey(nil, provider: provider)
                     testResult = nil
-                })) {
-                    Text("Claude (Anthropic)").tag(AppSettings.CoachProvider.anthropic)
-                    Text("Gemini (Google)").tag(AppSettings.CoachProvider.gemini)
+                    loadKey()
+                } label: {
+                    SettingLabel(title: "Borrar clave", symbol: "trash", isDestructive: true)
                 }
-                ForEach(ModelCatalog.options(for: provider)) { option in
-                    Button {
-                        model.updateSettings { $0.coachModel[provider] = option.id }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(option.name).foregroundStyle(Palette.textPrimary)
-                                Text("\(option.note) · ≈ \(String(format: "%.3f", ModelCatalog.estimatedCostPerQuestion(provider: provider, model: option.id))) $ por pregunta")
-                                    .font(.caption).foregroundStyle(Palette.textSecondary)
-                            }
-                            Spacer()
-                            if model.settings.coachModel[provider] == option.id {
-                                Image(systemName: "checkmark").foregroundStyle(Palette.recoveryHigh)
-                            }
-                        }
-                    }
+            }
+        } header: {
+            Text("Proveedor y clave")
+        } footer: {
+            Text(model.settings.coachProvider == .gemini
+                 ? "Usa solo una clave del nivel de pago: en el gratuito Google puede usar y revisar el contenido. Restringe la clave a la API de Gemini y pon un límite de gasto en Google Cloud."
+                 : "Crea la clave en la consola de Anthropic y pon allí un límite de gasto. Si Claude declina una pregunta por sus filtros de seguridad, contesta el modelo de reserva que recomienda Anthropic y la respuesta lo indica.")
+        }
+    }
+
+    // MARK: Modelo
+
+    private var modelSection: some View {
+        Section {
+            ForEach(ModelCatalog.options(for: provider)) { option in
+                let cost = ModelCatalog.estimatedCostPerQuestion(provider: provider, model: option.id)
+                modelRow(option.name, note: "\(option.note)\n≈ \(Format.decimal(cost, digits: 3)) $ por pregunta", id: option.id)
+            }
+            if !ModelCatalog.options(for: provider).contains(where: { $0.id == model.settings.coachModelID }) {
+                modelRow(model.settings.coachModelID, note: "Puesto a mano", id: model.settings.coachModelID)
+            }
+            HStack(spacing: 12) {
+                TextField("Otro modelo (ID exacto)", text: $customModel)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Usar") {
+                    let id = customModel.trimmingCharacters(in: .whitespaces)
+                    if !id.isEmpty { model.updateSettings { $0.coachModel[provider] = id } }
+                    customModel = ""
                 }
-                HStack {
-                    TextField("Otro modelo (ID exacto)", text: $customModel)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Usar") {
-                        let id = customModel.trimmingCharacters(in: .whitespaces)
-                        if !id.isEmpty { model.updateSettings { $0.coachModel[provider] = id } }
-                    }
-                    .disabled(customModel.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Picker("Esfuerzo de razonamiento", selection: Binding(get: { model.settings.coachEffort }, set: { v in model.updateSettings { $0.coachEffort = v } })) {
+                .buttonStyle(.bordered)
+                .disabled(customModel.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .fullWidthSeparator()
+            VStack(alignment: .leading, spacing: 12) {
+                SettingLabel(title: "Esfuerzo de razonamiento", detail: "Con más, piensa mejor, pero tarda y cuesta más",
+                             symbol: "gauge.with.dots.needle.50percent")
+                Picker("Esfuerzo de razonamiento", selection: setting(\.coachEffort)) {
                     Text("Bajo").tag("low")
                     Text("Medio").tag("medium")
                     Text("Alto").tag("high")
                 }
-                Text("Cambiar de proveedor o de modelo abre conversaciones nuevas: el razonamiento guardado de cada hilo está ligado al modelo que lo generó.")
-                    .font(.caption).foregroundStyle(Palette.textSecondary)
+                .pickerStyle(.segmented)
             }
-
-            Section {
-                SecureField(model.aiKey(provider) == nil ? "Pega aquí tu clave" : "Clave guardada · pega otra para cambiarla", text: $keyDraft)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                HStack {
-                    Button("Guardar clave") {
-                        model.setAIKey(keyDraft, provider: provider)
-                        keyDraft = ""
-                        testResult = "Clave guardada en el Llavero."
-                    }
-                    .disabled(keyDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-                    Spacer()
-                    Button(testing ? "Probando…" : "Probar conexión") { Task { await test() } }
-                        .disabled(testing || model.aiKey(provider) == nil)
-                }
-                if model.aiKey(provider) != nil {
-                    Button("Borrar clave", role: .destructive) { model.setAIKey(nil, provider: provider); testResult = nil }
-                }
-                if let testResult { Text(testResult).font(.footnote).foregroundStyle(Palette.textSecondary) }
-                if provider == "gemini" {
-                    Toggle("Mi clave es de un proyecto con facturación activada", isOn: Binding(get: { model.settings.geminiPaidTierConfirmed },
-                                                                                               set: { v in model.updateSettings { $0.geminiPaidTierConfirmed = v } }))
-                }
-            } header: {
-                Text("Clave de \(provider == "gemini" ? "Gemini" : "Claude")")
-            } footer: {
-                Text(provider == "gemini"
-                     ? "Usa solo una clave del nivel de pago: en el gratuito Google puede usar y revisar el contenido. Restringe la clave a la API de Gemini y pon un límite de gasto en Google Cloud."
-                     : "Crea la clave en la consola de Anthropic y pon un límite de gasto allí. Si Claude declina una pregunta por sus filtros de seguridad, responde automáticamente el modelo de reserva que recomienda Anthropic y la respuesta lo indica.")
-            }
-
-            Section {
-                Toggle("Resumen matinal redactado", isOn: Binding(get: { model.settings.aiMorningSummary },
-                                                                 set: { v in model.updateSettings { $0.aiMorningSummary = v } }))
-                Toggle("Informe semanal redactado", isOn: Binding(get: { model.settings.aiWeeklyReport },
-                                                                 set: { v in model.updateSettings { $0.aiWeeklyReport = v } }))
-            } header: {
-                Text("Informes de la IA")
-            } footer: {
-                Text("Una petición corta al día (el resumen, en cuanto llega tu sueño) y otra los lunes (el informe de la semana pasada), solo con las cifras ya calculadas y sin herramientas. Cuentan para el gasto máximo del mes, pero no como preguntas. Mientras no estén, se muestran los textos automáticos de siempre.")
-            }
-
-            Section("Límites") {
-                Stepper("Máximo \(model.settings.coachDailyLimit) preguntas al día", value: Binding(get: { model.settings.coachDailyLimit },
-                                                                                                set: { v in model.updateSettings { $0.coachDailyLimit = v } }),
-                        in: 1...200)
-                Stepper("Gasto máximo al mes: \(Int(model.settings.coachMonthlyBudgetUSD)) $", value: Binding(get: { model.settings.coachMonthlyBudgetUSD },
-                                                                                                             set: { v in model.updateSettings { $0.coachMonthlyBudgetUSD = v } }),
-                        in: 1...100, step: 1)
-            }
-
-            Section {
-                ForEach(memory) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.value).font(.subheadline)
-                        Text(item.category.replacingOccurrences(of: "_", with: " ")).font(.caption).foregroundStyle(Palette.textSecondary)
-                    }
-                }
-                .onDelete { idx in
-                    for i in idx { try? model.db?.deleteMemory(category: memory[i].category, key: memory[i].key) }
-                    loadMemory()
-                }
-                Picker("Categoría", selection: $newCategory) {
-                    ForEach(CoachTools.memoryCategories, id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
-                }
-                HStack {
-                    TextField("Añadir (p. ej. «Quiero correr un 10K en noviembre»)", text: $newMemory)
-                    Button("Añadir") {
-                        Task {
-                            try? await model.coach?.accept(GoalProposal(category: newCategory, text: newMemory))
-                            newMemory = ""
-                            loadMemory()
-                        }
-                    }
-                    .disabled(newMemory.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            } header: {
-                Text("Memoria del Coach")
-            } footer: {
-                Text("Objetivos, estilo de vida, preferencias, eventos y salud declarada. Se guardan solo en tu iPhone y se añaden al contexto de las conversaciones nuevas.")
-            }
-
-            Section {
-                Button("Borrar todo el historial del Coach", role: .destructive) { confirmWipe = true }
-            }
+            .padding(.vertical, 4)
+        } header: {
+            Text("Modelo")
+        } footer: {
+            Text("Si cambias de proveedor o de modelo, vale para las conversaciones nuevas: cada una sigue con el que la empezó.")
         }
-        .navigationTitle("Coach IA")
-        .onAppear { loadMemory() }
-        .confirmationDialog("¿Borrar todas las conversaciones?", isPresented: $confirmWipe, titleVisibility: .visible) {
-            Button("Borrar", role: .destructive) {
-                try? model.db?.deleteAllThreads()
-                try? model.db?.recordPrivacyEvent("historial del Coach borrado")
+    }
+
+    private func modelRow(_ name: String, note: String, id: String) -> some View {
+        let isOn = model.settings.coachModelID == id
+        return Button {
+            model.updateSettings { $0.coachModel[provider] = id }
+            Haptics.selection()
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).fontWeight(isOn ? .semibold : .regular).foregroundStyle(Palette.textPrimary)
+                    Text(note).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: isOn ? "checkmark.circle.fill" : "circle").imageScale(.large)
+                    .foregroundStyle(isOn ? Palette.accent : Palette.textSecondary.opacity(0.5)).accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // MARK: Informes y límites
+
+    private var reports: some View {
+        Section {
+            Toggle(isOn: setting(\.aiMorningSummary)) {
+                SettingLabel(title: "Resumen matinal redactado", detail: "Cada día, en cuanto llega tu sueño", symbol: "sunrise.fill")
+            }
+            .switchTint()
+            Toggle(isOn: setting(\.aiWeeklyReport)) {
+                SettingLabel(title: "Informe semanal redactado", detail: "Los lunes, el de la semana pasada", symbol: "calendar")
+            }
+            .switchTint()
+        } header: {
+            Text("Informes de la IA")
+        } footer: {
+            Text("Son peticiones cortas, solo con las cifras ya calculadas. Cuentan para el gasto del mes, pero no como preguntas. Mientras no estén, verás los textos automáticos de siempre.")
+        }
+    }
+
+    private var limits: some View {
+        Section("Límites") {
+            Stepper(value: setting(\.coachDailyLimit), in: 1...200) {
+                limitLabel("Preguntas al día", "bubble.left", "\(model.settings.coachDailyLimit)")
+            }
+            Stepper(value: setting(\.coachMonthlyBudgetUSD), in: 1...100, step: 1) {
+                limitLabel("Gasto al mes", "creditcard", "\(Int(model.settings.coachMonthlyBudgetUSD)) $")
+            }
+            CoachSpend(showsModel: false).padding(.vertical, 4).fullWidthSeparator()
+        }
+    }
+
+    private func limitLabel(_ title: String, _ symbol: String, _ value: String) -> some View {
+        HStack(spacing: 8) {
+            SettingLabel(title: title, symbol: symbol)
+            Spacer(minLength: 4)
+            Text(value).metric(17, .semibold).foregroundStyle(Palette.textPrimary).contentTransition(.numericText())
+        }
+    }
+
+    // MARK: Memoria e historial
+
+    private var memorySection: some View {
+        Section {
+            ForEach(memory) { item in
+                SettingLabel(title: item.value, detail: Self.categoryName(item.category), symbol: Self.categorySymbol(item.category))
+                    .accessibilityElement(children: .combine)
+            }
+            .onDelete { idx in
+                for i in idx { try? model.db?.deleteMemory(category: memory[i].category, key: memory[i].key) }
+                loadMemory()
+            }
+            Picker(selection: $newCategory) {
+                ForEach(CoachTools.memoryCategories, id: \.self) { Text(Self.categoryName($0)).tag($0) }
+            } label: {
+                SettingLabel(title: "Categoría", symbol: Self.categorySymbol(newCategory))
+            }
+            HStack(spacing: 12) {
+                TextField("«Quiero correr un 10K en mayo»", text: $newMemory).accessibilityLabel("Algo que deba recordar")
+                Button("Añadir") {
+                    Task {
+                        try? await model.coach?.accept(GoalProposal(category: newCategory, text: newMemory))
+                        newMemory = ""
+                        loadMemory()
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(newMemory.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .fullWidthSeparator()
+        } header: {
+            Text("Memoria del Coach")
+        } footer: {
+            Text("Se guarda solo en tu iPhone y se añade al contexto de las conversaciones nuevas. Desliza una línea para borrarla.")
+        }
+    }
+
+    private var wipe: some View {
+        Section {
+            Button(role: .destructive) { confirmWipe = true } label: {
+                SettingLabel(title: "Borrar todo el historial del Coach", symbol: "trash", isDestructive: true)
+            }
+            .confirmationDialog("¿Borrar todas las conversaciones?", isPresented: $confirmWipe, titleVisibility: .visible) {
+                Button("Borrar", role: .destructive) {
+                    try? model.db?.deleteAllThreads()
+                    try? model.db?.recordPrivacyEvent("historial del Coach borrado")
+                }
             }
         }
     }
+
+    /// «Estilo de vida» en lugar de «estilo_de_vida».
+    private static func categoryName(_ id: String) -> String { Format.sentenceStart(id.replacingOccurrences(of: "_", with: " ")) }
+
+    private static func categorySymbol(_ id: String) -> String {
+        switch id {
+        case "objetivos": return "target"
+        case "estilo_de_vida": return "leaf.fill"
+        case "preferencias": return "slider.horizontal.3"
+        case "eventos": return "calendar"
+        default: return "heart.text.square"
+        }
+    }
+
+    // MARK: Lo que hace cada fila
+
+    /// Un ajuste que se guarda en cuanto se cambia.
+    private func setting<Value>(_ key: WritableKeyPath<AppSettings, Value>) -> Binding<Value> {
+        Binding(get: { model.settings[keyPath: key] }, set: { v in model.updateSettings { $0[keyPath: key] = v } })
+    }
+
+    private func loadKey() { hasKey = model.aiKey(provider) != nil }
 
     private func loadMemory() { memory = (try? model.db?.memory()) ?? [] }
 
@@ -509,13 +1062,13 @@ struct CoachSettingsView: View {
         guard let coach = model.coach, let key = model.aiKey(provider) else { return }
         testing = true
         defer { testing = false }
-        let modelID = model.settings.coachModel[provider] ?? (provider == "gemini" ? ModelCatalog.defaultGeminiModel : ModelCatalog.defaultAnthropicModel)
+        let modelID = model.settings.coachModelID
         do {
             try await coach.testConnection(provider: provider, model: modelID, key: key)
-            testResult = "Conexión correcta con \(ModelCatalog.displayName(modelID))."
+            testResult = ("Conexión correcta con \(ModelCatalog.displayName(modelID)).", .good)
             Haptics.success()
         } catch {
-            testResult = error.localizedDescription
+            testResult = (error.localizedDescription, .failure)
         }
     }
 }

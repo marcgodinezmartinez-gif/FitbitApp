@@ -47,11 +47,11 @@ struct FaceStyle {
         switch t {
         case .accent: return accent
         case .primary: return primary
-        case .recoveryHigh: return Color(red: 0.24, green: 0.86, blue: 0.52).opacity(k)
-        case .recoveryMedium: return Color(red: 1.0, green: 0.82, blue: 0.25).opacity(k)
-        case .recoveryLow: return Color(red: 1.0, green: 0.36, blue: 0.36).opacity(k)
-        case .strain: return Color(red: 0.30, green: 0.64, blue: 1.0).opacity(k)
-        case .sleep: return Color(red: 0.70, green: 0.55, blue: 1.0).opacity(k)
+        case .recoveryHigh: return Color(red: 0.239, green: 0.863, blue: 0.518).opacity(k)
+        case .recoveryMedium: return Color(red: 1.0, green: 0.824, blue: 0.247).opacity(k)
+        case .recoveryLow: return Color(red: 1.0, green: 0.361, blue: 0.361).opacity(k)
+        case .strain: return Color(red: 0.294, green: 0.714, blue: 0.949).opacity(k)
+        case .sleep: return Color(red: 0.647, green: 0.478, blue: 0.996).opacity(k)
         case .heart: return Color(red: 1.0, green: 0.27, blue: 0.35).opacity(k)
         case .move: return Color(red: 0.98, green: 0.07, blue: 0.31).opacity(k)
         case .exercise: return Color(red: 0.57, green: 0.91, blue: 0.16).opacity(k)
