@@ -39,6 +39,8 @@ public enum CoachError: Error, Equatable, LocalizedError {
     case dailyLimit(Int)
     case budgetReached(Double)
     case threadNotFound
+    /// En modo educativo, un hilo que empezó en modo personal: lleva dentro tu perfil, tu memoria y tus cifras.
+    case personalThread
     case noData
     case tooManySteps
     case provider(LLMError)
@@ -51,6 +53,7 @@ public enum CoachError: Error, Equatable, LocalizedError {
         case .dailyLimit(let n): return "Has llegado al límite de \(n) preguntas de hoy. Puedes cambiarlo en Ajustes › Coach."
         case .budgetReached(let usd): return "Has alcanzado el gasto máximo del mes (\(String(format: "%.2f", usd)) $). Puedes cambiarlo en Ajustes › Coach."
         case .threadNotFound: return "La conversación ya no existe."
+        case .personalThread: return "Esta conversación empezó en modo personal y lleva tus datos. En modo educativo, abre una nueva."
         case .noData: return "No hay datos de ese día."
         case .tooManySteps: return "El Coach no ha conseguido terminar la respuesta. Prueba a reformular la pregunta."
         case .provider(let e): return e.errorDescription
@@ -229,8 +232,10 @@ public actor CoachEngine {
             thread = try newThread(title: text, settings: settings, snapshot: snapshot, kind: "chat")
         }
         emit(.threadReady(thread))
-        let provider = try providerFor(thread, settings: settings)
         guard let context = CoachThreadContext(json: thread.contextJSON) else { throw CoachError.threadNotFound }
+        // El hilo guarda lo que se le contó a la IA al empezar: seguirlo sería volver a enviarlo.
+        if settings.coachMode == .educational, context.mode != AppSettings.CoachMode.educational.rawValue { throw CoachError.personalThread }
+        let provider = try providerFor(thread, settings: settings)
 
         // 4 · Pregunta del usuario con su contexto de fecha y pantalla.
         let header = CoachPrompts.questionHeader(now: now, utcOffsetSeconds: snapshot.utcOffsetSeconds, screen: q.screenContext)
@@ -484,7 +489,12 @@ public actor CoachEngine {
 
 /// Preguntas sugeridas según el contexto (RF-COA-08).
 public enum CoachSuggestions {
-    public static func questions(for cycle: CycleMetrics?) -> [String] {
+    /// En modo educativo no salen de tus datos: ni los cuentan ni preguntan por ellos.
+    public static let general = ["¿Qué es la VFC?", "¿Cuánto hace falta dormir?", "¿Cómo empiezo a correr sin lesionarme?",
+                                 "¿Por qué hace falta descansar entre entrenos?"]
+
+    public static func questions(for cycle: CycleMetrics?, mode: AppSettings.CoachMode = .personal) -> [String] {
+        guard mode == .personal else { return general }
         var out: [String] = []
         if let c = cycle {
             switch c.recovery.zone {

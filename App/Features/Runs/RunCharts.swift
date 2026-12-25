@@ -221,19 +221,12 @@ struct RunMetricChart: View {
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(plot.metric.label) a lo largo de la carrera")
-        .accessibilityValue(spoken)
     }
 
     private func position(_ v: Double) -> String {
         let text = Format.decimal(v, digits: v == v.rounded() ? 0 : 1)
         return plot.byDistance ? text : text + "′"
-    }
-
-    private var spoken: String {
-        if let average = plot.average { return "\(plot.text(average)) \(plot.metric.unit) de media" }
-        return plot.extremes.map { "\($0) \(plot.metric.unit), mínimo y máximo" } ?? ""
     }
 
     // Cada cosa, por su lado: todas juntas son demasiado para el compilador.
@@ -299,7 +292,7 @@ struct RunMetricChart: View {
     @ChartContentBuilder private func source(_ kind: DataSourceKind, _ bpm: KeyPath<ChartPoint, Double?>) -> some ChartContent {
         ForEach(plot.points.filter { $0.source[keyPath: bpm] != nil }) { p in
             LineMark(x: .value("Punto", p.x), y: .value("lpm", p.source[keyPath: bpm] ?? p.y), series: .value("Serie", kind.label))
-                .foregroundStyle(kind == .googleHealth ? Palette.fitbit : Palette.recoveryLow)
+                .foregroundStyle(kind.tint)
                 .lineStyle(Self.stroke)
                 .interpolationMethod(.monotone)
         }
@@ -681,7 +674,8 @@ struct RunRoute {
 /// El trazado de la ruta al lado de la gráfica, con los colores del mapa: el punto va por donde va el dedo.
 struct RouteTrace: View {
     let route: RunRoute
-    let metric: RouteColorMetric
+    /// Sin ella (la zancada, por ejemplo), el trazado va en gris.
+    let metric: RouteColorMetric?
     /// Segundos activos del punto elegido en la gráfica.
     let active: Double?
 
@@ -708,7 +702,7 @@ struct RouteTrace: View {
     private func lines(_ points: [CGPoint]) -> [(level: Int, line: Path)] {
         var paths: [Int: Path] = [:]
         for i in 1..<points.count {
-            let level = route.level(step: i, metric) ?? -1
+            let level = metric.flatMap { route.level(step: i, $0) } ?? -1
             paths[level, default: Path()].move(to: points[i - 1])
             paths[level, default: Path()].addLine(to: points[i])
         }

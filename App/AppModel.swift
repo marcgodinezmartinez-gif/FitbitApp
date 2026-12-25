@@ -30,6 +30,8 @@ final class AppModel {
     /// Google aún no ha contestado si está la noche: hasta entonces no se sabe si falta de verdad.
     private(set) var isLookingForNight = false
     var syncMessage: String?
+    /// Por qué no se ha podido leer Apple Health la última vez (el de Google va en `connection`).
+    private(set) var appleSyncError: String?
     /// Primera importación del historial en curso (fase y fracción), para la barra de progreso de Hoy.
     var importProgress: ImportProgress?
     /// Día que se está viendo en «Hoy» (`nil` = ciclo actual).
@@ -300,6 +302,7 @@ final class AppModel {
         if let e = report.google.error { problems.append("Google Health: \(e)") }
         if let e = report.apple.error { problems.append("Apple Health: \(e)") }
         syncMessage = problems.isEmpty ? nil : problems.joined(separator: "\n")
+        appleSyncError = report.apple.error
         if requested == .pull { Haptics.soft() }
         // Con la app abierta, después sigue trayendo el historial completo (en segundo plano lo hace la tarea nocturna).
         if !awaitReports { continueHistoryImport() }
@@ -1095,6 +1098,7 @@ final class AppModel {
         history = nil
         forgetHistoryCycles()
         syncMessage = nil
+        appleSyncError = nil
         reloadState()
         try? Self.databaseDirectory().excludeFromBackup(settings.excludeFromICloudBackup)
         // El reloj también se queda sin tus datos.

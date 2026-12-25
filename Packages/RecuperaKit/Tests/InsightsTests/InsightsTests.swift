@@ -191,6 +191,8 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let report = WeeklyReportBuilder.build(output: out, weekStart: LocalDate(year: 2026, month: 9, day: 21))
         #expect(report.recommendations.count >= 1 && report.recommendations.count <= 3)
         #expect(report.runs >= 2)
+        // De una semana sin datos no se dice nada.
+        #expect(WeeklyReportBuilder.build(output: out, weekStart: LocalDate(year: 2025, month: 1, day: 6)).recommendations.isEmpty)
     }
 
     /// Hoy enseña por separado el titular y lo que hay que hacer; los *widgets* y los avisos, todo seguido.

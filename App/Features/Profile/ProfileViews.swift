@@ -461,7 +461,7 @@ struct ProfileEditor: View {
         } header: {
             Text("VO₂ máx. sin ejercicio (opcional)")
         } footer: {
-            Text("Para estimarlo con el modelo del estudio HUNT si no llega del Apple Watch ni de Google. Mide la cintura a la altura del ombligo, al final de una espiración.")
+            Text("Para estimarlo con el modelo del estudio HUNT si no llega del Apple Watch ni de Google. Hacen falta también tu fecha de nacimiento y tu sexo. Mide la cintura a la altura del ombligo, al final de una espiración.")
         }
     }
 
@@ -607,7 +607,8 @@ struct ProfileEditor: View {
 /// Fuentes de datos: estado de cada una, preferencia de FC y cómo se evitan duplicados (RF-FUS-07/10, RF-CON-09).
 struct SourcesView: View {
     @Environment(AppModel.self) private var model
-    @State private var working: DataSourceKind?
+    /// Las que se están conectando: conectar una no impide conectar la otra.
+    @State private var working: Set<DataSourceKind> = []
     /// Cómo ha ido la última conexión: se cuenta junto a su aparato.
     @State private var outcome: (source: DataSourceKind, text: String, tone: OutcomeLine.Tone)?
     @State private var confirmDisconnect = false
@@ -681,7 +682,7 @@ struct SourcesView: View {
             }
         } else {
             let title = model.connection.googleStatus == .needsReauth ? "Volver a conectar" : "Conectar Google Health"
-            connectButton(title, .googleHealth) { await connectGoogle() }.disabled(working != nil)
+            connectButton(title, .googleHealth) { await connectGoogle() }.disabled(working.contains(.googleHealth))
         }
     }
 
@@ -703,8 +704,9 @@ struct SourcesView: View {
         Section {
             SourceHeader(source: .appleHealth, service: "Apple Health", state: model.connectionState(of: .appleHealth))
             if let d = model.connection.healthKitLastImportAt { SourceFacts(facts: [.init(name: "Última importación", value: Self.ago(d))]) }
+            if model.settings.healthKitEnabled, let error = model.appleSyncError { OutcomeLine(text: error, tone: .failure) }
             if !model.settings.healthKitEnabled {
-                connectButton("Conectar Apple Health", .appleHealth) { await connectApple() }.disabled(working != nil || !model.healthKit.isAvailable)
+                connectButton("Conectar Apple Health", .appleHealth) { await connectApple() }.disabled(working.contains(.appleHealth) || !model.healthKit.isAvailable)
             }
             if let outcome, outcome.source == .appleHealth { OutcomeLine(text: outcome.text, tone: outcome.tone) }
             if model.settings.healthKitEnabled {
@@ -723,7 +725,7 @@ struct SourcesView: View {
     private func connectButton(_ title: String, _ source: DataSourceKind, action: @escaping () async -> Void) -> some View {
         Button { Task { await action() } } label: {
             HStack(spacing: 8) {
-                if working == source { ProgressView() }
+                if working.contains(source) { ProgressView() }
                 Text(title)
             }
             .frame(maxWidth: .infinity)
@@ -759,8 +761,8 @@ struct SourcesView: View {
     private static func ago(_ date: Date) -> String { date.formatted(.relative(presentation: .named)) }
 
     private func connectGoogle() async {
-        working = .googleHealth
-        defer { working = nil }
+        working.insert(.googleHealth)
+        defer { working.remove(.googleHealth) }
         do {
             try await model.connectGoogle()
             let rest = model.history?.isComplete == true ? "" : " Importando tu historial…"
@@ -772,8 +774,8 @@ struct SourcesView: View {
     }
 
     private func connectApple() async {
-        working = .appleHealth
-        defer { working = nil }
+        working.insert(.appleHealth)
+        defer { working.remove(.appleHealth) }
         do {
             try await model.connectAppleHealth()
             outcome = (.appleHealth, "Apple Health conectado.", .good)
@@ -985,6 +987,8 @@ private struct SyncLogRow: View {
 /// Ajustes generales: tema, avisos y horas de silencio.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @State private var areAllowed = false
 
     private struct Notice: Identifiable {
         let id: String
@@ -1033,15 +1037,26 @@ struct SettingsView: View {
                     SettingLabel(title: "Cifras en la pantalla de bloqueo", detail: "En los avisos y los widgets", symbol: "lock.iphone")
                 }
                 .switchTint()
-                Button { Task { _ = await LocalNotifications.requestAuthorization() } } label: {
+                Button { Task { await allowNotifications() } } label: {
                     SettingLabel(title: "Permitir avisos", symbol: "bell.badge")
                 }
+                if areAllowed { OutcomeLine(text: "Los avisos están permitidos.", tone: .good) }
             } footer: {
                 Text("Como mucho 3 al día. De 22:30 a 7:00 solo suenan la recuperación, la hora de acostarse y los críticos. Casi todos salen cuando la app sincroniza, abierta o en segundo plano.")
             }
         }
         .navigationTitle("Ajustes")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// iOS solo pregunta una vez: si dijiste que no, se cambia en sus ajustes.
+    private func allowNotifications() async {
+        if await LocalNotifications.requestAuthorization() {
+            withAnimation { areAllowed = true }
+            Haptics.success()
+        } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            openURL(url)
+        }
     }
 
     private func notices(_ list: [Notice]) -> some View {
@@ -1271,7 +1286,8 @@ private struct CalculationTopic: Identifiable {
             idea: "El del Apple Watch o, si no hay, el de Google. Sin ninguno, una estimación.",
             formula: sex == .male ? [men] : sex == .female ? [women] : ["Hombres: \(men)", "Mujeres: \(women)"],
             points: ["El del Watch sale de tus carreras y caminatas al aire libre. Pasados \(maxAge) días manda el de Google; nunca se hace la media.",
-                     "La cuenta es la de la estimación, del estudio HUNT, y es orientativa. La actividad va de 0 a 15: frecuencia × intensidad × duración."])
+                     "La cuenta es la de la estimación, del estudio HUNT, y es orientativa. La actividad va de 0 a 15: frecuencia × intensidad × duración.",
+                     "Para estimarlo hacen falta tu fecha de nacimiento, tu sexo, la cintura y el cuestionario de actividad: si falta algo, no se calcula."])
     }
 
     private static func fusion(_ p: AlgorithmParams) -> CalculationTopic {
@@ -1388,10 +1404,14 @@ struct SettingLabel: View {
     var tint: Color = Palette.textPrimary
     var isDestructive = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: symbol, color: isDestructive ? Palette.recoveryLow : tint, size: 32).accessibilityHidden(true)
+            // Con la letra muy grande, el sitio es para el texto.
+            if !typeSize.isAccessibilitySize {
+                IconBadge(symbol: symbol, color: isDestructive ? Palette.recoveryLow : tint, size: 32).accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(isDestructive ? Palette.recoveryLow : Palette.textPrimary)
                 if let detail { Text(detail).font(.footnote).foregroundStyle(Palette.textSecondary) }

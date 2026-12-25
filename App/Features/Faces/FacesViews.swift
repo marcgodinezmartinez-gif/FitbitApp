@@ -11,6 +11,7 @@ struct FacesView: View {
     @State private var library = FaceLibrary()
     @State private var editing: EditingFace?
     @State private var choosingTemplate = false
+    @State private var deleting: FaceDesign?
     @State private var link = WatchLink.shared
 
     /// Lo del iPhone y, para ver cómo quedan, valores de ejemplo de lo que mide el reloj.
@@ -48,6 +49,12 @@ struct FacesView: View {
                     editing = EditingFace(design: template.defaultDesign(), isNew: true)
                 }
             }
+        }
+        .confirmationDialog("¿Borrar «\(deleting?.name ?? "")»?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { design in
+            Button("Borrar", role: .destructive) { update { $0.delete(design.id) } }
+        } message: { _ in
+            Text("Desaparece también del reloj.")
         }
         .onAppear {
             library = WatchLink.library(db: model.db)
@@ -130,7 +137,7 @@ struct FacesView: View {
         if let index, index < library.designs.count - 1 {
             Button { update { $0.move(from: index, to: index + 1) } } label: { Label("Después", systemImage: "arrow.right") }
         }
-        Button(role: .destructive) { update { $0.delete(design.id) } } label: { Label("Borrar", systemImage: "trash") }
+        Button(role: .destructive) { deleting = design } label: { Label("Borrar", systemImage: "trash") }
     }
 
     private func edit(_ design: FaceDesign) { editing = EditingFace(design: design, isNew: false) }

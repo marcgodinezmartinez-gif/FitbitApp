@@ -165,7 +165,7 @@ struct StartWorkoutView: View {
 
     private func start() {
         let cur = model.output?.current
-        model.liveWorkout.start(kind: kind, dayStrain: cur?.strain.strain, target: cur?.target)
+        model.liveWorkout.start(kind: kind, dayStrain: cur?.shownStrain, target: cur?.target)
         Haptics.success()
         dismiss()
     }
@@ -211,7 +211,7 @@ struct LiveWorkoutBanner: View {
             Button(action: finish) {
                 Label("Terminar", systemImage: "stop.fill").font(.title3.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 38)
             }
-            .buttonStyle(.primaryGlass).controlSize(.extraLarge)
+            .buttonStyle(.primary).controlSize(.extraLarge)
             .tint(Palette.recoveryLow)
         }
         .padding(.bottom, Metrics.section - Metrics.gap)
@@ -267,6 +267,10 @@ struct FinishWorkoutView: View {
     @State private var rpe: Double? = 6
     @State private var notes = ""
     @State private var saving = false
+    @State private var confirmDiscard = false
+
+    /// Si es tan corto que no se guarda, no hay nada que perder.
+    private var isWorthKeeping: Bool { finished.minutes >= 1 }
 
     var body: some View {
         NavigationStack {
@@ -276,7 +280,7 @@ struct FinishWorkoutView: View {
                                 note: "De \(clock(finished.start)) a \(clock(finished.end))") {
                         Quantity(minutes: finished.minutes, size: 88)
                     }
-                    if finished.minutes < 1 {
+                    if !isWorthKeeping {
                         Callout(symbol: "stopwatch", title: "Ha durado menos de un minuto", message: "Es demasiado corto para guardarlo.")
                     }
                     Card(spacing: 14) {
@@ -300,12 +304,24 @@ struct FinishWorkoutView: View {
                 BottomBar {
                     Button(action: save) { Label("Guardar", systemImage: "checkmark").frame(maxWidth: .infinity) }
                         .buttonStyle(.primaryGlass)
-                        .disabled(saving || finished.minutes < 1)
+                        .disabled(saving || !isWorthKeeping)
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Descartar", role: .destructive) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Descartar", role: .destructive) {
+                        if isWorthKeeping { confirmDiscard = true } else { dismiss() }
+                    }
+                    .confirmationDialog("¿Descartar este entreno?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                        Button("Descartar", role: .destructive) { dismiss() }
+                        Button("Seguir aquí", role: .cancel) {}
+                    } message: {
+                        Text("No se guardará y no se puede recuperar.")
+                    }
+                }
             }
+            // Solo está aquí: al bajar la hoja con el dedo se perdería.
+            .interactiveDismissDisabled(isWorthKeeping)
         }
     }
 
@@ -332,6 +348,11 @@ struct StrengthLogView: View {
     @State private var start: Date
     @State private var durationMin: Int
     @State private var sets: [StrengthSet] = []
+    /// Las que ya estaban guardadas al abrir.
+    @State private var stored: [StrengthSet] = []
+    @State private var confirmLeave = false
+    /// Viene de un entreno que se acaba de terminar y que solo está aquí.
+    private let isFromWorkout: Bool
     /// La serie que se está cambiando.
     @State private var editing: String?
     @FocusState private var typesWeight: Bool
@@ -346,6 +367,7 @@ struct StrengthLogView: View {
 
     init(activity: FusedActivity?, start: Date? = nil, end: Date? = nil) {
         self.activity = activity
+        isFromWorkout = activity == nil && start != nil
         let s = activity?.start ?? start ?? Date().addingTimeInterval(-3600)
         let e = activity?.end ?? end ?? Date()
         _start = State(initialValue: s)
@@ -366,7 +388,17 @@ struct StrengthLogView: View {
             .navigationTitle(activity?.name ?? "Registrar fuerza")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") {
+                        if hasUnsaved { confirmLeave = true } else { dismiss() }
+                    }
+                    .confirmationDialog("¿Salir sin guardar?", isPresented: $confirmLeave, titleVisibility: .visible) {
+                        Button("Salir sin guardar", role: .destructive) { dismiss() }
+                        Button("Seguir aquí", role: .cancel) {}
+                    } message: {
+                        Text(isFromWorkout ? "Se perderá el entreno que acabas de terminar." : "Se perderán las series que has cambiado.")
+                    }
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("Listo") { typesWeight = false }
@@ -382,8 +414,11 @@ struct StrengthLogView: View {
             }
             .onAppear(perform: load)
             .onChange(of: start) { _, new in bests = model.previousBests(before: new) }
+            .interactiveDismissDisabled(hasUnsaved)
         }
     }
+
+    private var hasUnsaved: Bool { isFromWorkout || sets != stored }
 
     private var content: some View {
         ScrollView {
@@ -524,7 +559,8 @@ struct StrengthLogView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
-        if let activity { sets = model.strengthSets(for: activity) }
+        if let activity { stored = model.strengthSets(for: activity) }
+        sets = stored
         bests = model.previousBests(before: start)
     }
 

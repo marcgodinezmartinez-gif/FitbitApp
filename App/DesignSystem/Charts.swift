@@ -80,6 +80,10 @@ struct TrendChart: View {
     var bandLabel = "Tu rango habitual"
     /// Una raya que conviene no pasar, con su nombre.
     var limit: (value: Double, label: String)? = nil
+    /// Cómo se llama un punto, si no es un día («semana del 14 dic»).
+    var caption: ((Date) -> String)? = nil
+    /// La media que se enseña, si no es la de los puntos.
+    var mean: Double? = nil
 
     @State private var selected: Date?
 
@@ -99,8 +103,8 @@ struct TrendChart: View {
         let picked = nearest(points, to: selected)
         VStack(alignment: .leading, spacing: 12) {
             if let picked {
-                ChartReadout(value: text(picked.value), unit: unit, caption: shortDay(picked.date))
-            } else if let mean = Stats.mean(points.map(\.value)) {
+                ChartReadout(value: text(picked.value), unit: unit, caption: caption?(picked.date) ?? shortDay(picked.date))
+            } else if let mean = mean ?? Stats.mean(points.map(\.value)) {
                 ChartReadout(value: text(mean), unit: unit, caption: "de media")
             }
             chart(domain: domain, picked: picked).frame(height: height)
@@ -185,7 +189,7 @@ struct TrendChart: View {
     }
 
     private var autoDomain: ClosedRange<Double> {
-        let values = points.map(\.value) + (band.map { [$0.lowerBound, $0.upperBound] } ?? [])
+        let values = points.map(\.value) + (band.map { [$0.lowerBound, $0.upperBound] } ?? []) + (limit.map { [$0.value] } ?? [])
         guard let lo = values.min(), let hi = values.max() else { return 0...1 }
         let pad = max((hi - lo) * 0.15, 0.5)
         return (lo - pad)...(hi + pad)

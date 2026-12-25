@@ -247,7 +247,7 @@ public enum ReportFacts {
                 ("actividades", .array(prev.activities.map { a in
                     var text = a.activity.name
                     if let d = a.activity.distanceM, d > 0 { text += " de \(Format.km(d))" }
-                    return .string(text + " (\(Format.duration(minutes: a.activity.durationMinutes)), carga \(Format.decimal(a.strain.strain)))")
+                    return .string(text + " (\(Format.duration(minutes: a.activity.durationMinutes))" + (a.knownStrain.map { ", carga \(Format.decimal($0))" } ?? "") + ")")
                 })),
             ])))
         }

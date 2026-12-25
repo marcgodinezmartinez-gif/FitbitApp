@@ -413,7 +413,7 @@ public enum CoachTools {
             ("fuentes", .array(f.sources.map { .string($0.analysisSourceID) })),
             ("fc_registrada_por", source(f.hrSource)),
             ("fuentes_discrepan", f.sourcesDisagree ? .bool(true) : .null),
-            ("carga", .rounded(a.strain.strain)),
+            ("carga", .rounded(a.knownStrain)),
             ("minutos_por_zona_fc_z0_z5", .array(a.strain.zoneMinutes.map { .from($0) })),
             ("fc_media", .rounded(watch?.avgHR ?? f.primary.avgHR, 0)),
             ("fc_max", .rounded(watch?.maxHR ?? f.primary.maxHR, 0)),

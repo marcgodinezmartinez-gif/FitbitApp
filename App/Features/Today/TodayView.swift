@@ -136,7 +136,7 @@ struct TodayView: View {
         case "breathing": model.showBreathing = true
         case "panel": scrollTarget = "panel"
         case "workout":
-            if !model.liveWorkout.isRunning { model.liveWorkout.start(kind: .running, dayStrain: cycle.strain.strain, target: cycle.target) }
+            if !model.liveWorkout.isRunning { model.liveWorkout.start(kind: .running, dayStrain: cycle.shownStrain, target: cycle.target) }
         case "strength":
             strengthActivity = output.fusedActivities.last { $0.kind.isStrength }
         default: break

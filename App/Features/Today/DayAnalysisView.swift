@@ -163,7 +163,7 @@ private struct AnalysisCards: View {
 
     var body: some View {
         let topics = KeyTopic.assign(to: analysis.claves, in: day)
-        let others = analysis.actividades.filter { !isDrawn($0, in: topics) }
+        let others = undrawn(topics)
         Card(spacing: 16) {
             ForEach(Array(zip(analysis.claves, topics).enumerated()), id: \.offset) { i, item in
                 if i > 0 { RowDivider() }
@@ -183,13 +183,17 @@ private struct AnalysisCards: View {
         if !analysis.datosUsados.isEmpty { UsedData(items: analysis.datosUsados) }
     }
 
-    /// Ya sale arriba, con su esfera.
-    private func isDrawn(_ activity: DayAnalysis.ActivitySummary, in topics: [KeyTopic?]) -> Bool {
-        topics.contains { topic in
-            guard case .activity(let drawn)? = topic else { return false }
-            let km = (drawn.activity.distanceM ?? 0) / 1000
-            return abs(drawn.strain.strain - activity.carga) < 0.1 && abs(km - (activity.distanciaKm ?? 0)) < 0.1
+    /// Las que no salen arriba con su esfera: cada esfera quita una, y antes la de su mismo tipo que otra que se le parezca.
+    private func undrawn(_ topics: [KeyTopic?]) -> [DayAnalysis.ActivitySummary] {
+        var others = analysis.actividades
+        for case .activity(let drawn)? in topics {
+            let km = (drawn.activity.distanceM ?? 0) / 1000, kind = Format.inSentence(drawn.activity.kind.displayName)
+            let similar = others.indices.filter {
+                abs((drawn.knownStrain ?? 0) - (others[$0].carga ?? 0)) < 0.1 && abs(km - (others[$0].distanciaKm ?? 0)) < 0.1
+            }
+            if let i = similar.first(where: { Format.inSentence(others[$0].tipo) == kind }) ?? similar.first { others.remove(at: i) }
         }
+        return others
     }
 
     private var ahead: some View {
@@ -448,10 +452,11 @@ private extension SubDial {
 
     /// La carga que puso, en la misma escala que la del día.
     static func activity(_ activity: ActivityMetrics, side: CGFloat) -> SubDial {
-        let a = activity.activity, load = activity.strain.strain
+        let a = activity.activity, load = activity.knownStrain
         let name = a.kind.isRun ? ActivityKind.running.displayName : String(a.kind.displayName.prefix { $0 != " " })
         let size = a.distanceM.map { Format.km($0) } ?? Format.duration(minutes: a.durationMinutes)
-        return SubDial(name: name, value: Format.decimal(load), note: size, progress: load / 21, color: Palette.strain, ticks: 63, unit: side / 106)
+        return SubDial(name: name, value: load.map { Format.decimal($0) } ?? "—", note: size, progress: load.map { $0 / 21 }, color: Palette.strain,
+                       ticks: 63, unit: side / 106)
     }
 }
 
@@ -491,7 +496,7 @@ private struct ActivityLine: View {
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 0) {
-                Text(Format.decimal(activity.carga)).metric(20, .semibold).foregroundStyle(Palette.textPrimary)
+                Text(activity.carga.map { Format.decimal($0) } ?? "—").metric(20, .semibold).foregroundStyle(Palette.textPrimary)
                 Text("carga").font(.caption).foregroundStyle(Palette.textSecondary)
             }
         }
@@ -522,8 +527,10 @@ private struct UsedData: View {
                 .padding(.top, 14)
             } label: {
                 SectionHeader(title: "Datos usados", trailing: Format.list(unique(items.map { sourceName($0.fuente) })))
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
             .tint(Palette.textSecondary)
+            .padding(.vertical, -10)
         }
     }
 

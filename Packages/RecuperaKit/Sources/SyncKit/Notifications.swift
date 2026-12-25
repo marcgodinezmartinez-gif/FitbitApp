@@ -88,7 +88,7 @@ public enum NotificationPlanner {
                 guard let act = output.cycles.flatMap(\.activities).first(where: { $0.activity.members.contains { $0.id == id } }) else { continue }
                 var body = "\(act.activity.name)"
                 if let d = act.activity.distanceM, d > 0 { body += " de \(Format.km(d))" }
-                body += " importada · carga \(Format.decimal(act.strain.strain))"
+                body += " importada" + (act.knownStrain.map { " · carga \(Format.decimal($0))" } ?? "")
                 out.append(PlannedNotification(id: "NOT-12", key: "NOT-12:\(id)", title: "Apple Watch", body: body))
             }
         }

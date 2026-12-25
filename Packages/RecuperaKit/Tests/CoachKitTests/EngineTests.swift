@@ -198,6 +198,26 @@ import Testing
         #expect(try db.threads().count == 1)
     }
 
+    /// En modo educativo no se envía ningún dato tuyo: un hilo personal los lleva dentro.
+    @Test func educationalModeDoesNotContinueAPersonalThread() async throws {
+        let http = ScriptedHTTP([ClaudeSSE.reply([ClaudeSSE.start(), ClaudeSSE.text(0, ["Bien."]), ClaudeSSE.stop("end_turn")]),
+                                 ClaudeSSE.reply([ClaudeSSE.start(), ClaudeSSE.text(0, ["En general, bien."]), ClaudeSSE.stop("end_turn")])])
+        let (engine, db) = try setup(http)
+        let snapshot = makeSnapshot(now: now)
+        _ = try await collect(engine.ask(CoachQuestion(text: "Uno"), snapshot: snapshot))
+        let personal = try #require(try db.threads().first)
+        try db.updateSettings { $0.coachMode = .educational }
+        await #expect(throws: CoachError.personalThread) {
+            _ = try await collect(engine.ask(CoachQuestion(threadID: personal.id, text: "Dos"), snapshot: snapshot))
+        }
+        // Ni se envía ni se guarda la pregunta.
+        let saved = try db.messages(threadID: personal.id)
+        #expect(http.requestBodies.count == 1 && saved.count == 2)
+        _ = try await collect(engine.ask(CoachQuestion(text: "¿Qué es la VFC?"), snapshot: snapshot))
+        #expect(http.requestBodies.count == 2)
+        #expect(CoachSuggestions.questions(for: snapshot.output.current, mode: .educational) == CoachSuggestions.general)
+    }
+
     @Test func urgencyNeverReachesTheProvider() async throws {
         let http = ScriptedHTTP([])
         let (engine, db) = try setup(http)

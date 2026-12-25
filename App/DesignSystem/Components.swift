@@ -120,8 +120,10 @@ struct CardLinkLabel: View {
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(Palette.textPrimary)
-        .frame(minHeight: 28)
+        // Se toca en 44 puntos aunque ocupe menos.
+        .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .padding(.vertical, -8)
     }
 }
 

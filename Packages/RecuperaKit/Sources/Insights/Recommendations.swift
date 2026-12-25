@@ -227,7 +227,7 @@ public enum WeeklyReportBuilder {
         }
         if (zones["low"] ?? 0) >= 3 { recs.append("Varios días en rojo: reserva un día de descanso completo.") }
         if (zones["high"] ?? 0) >= 4, let s = Stats.mean(strains), s < 10 { recs.append("Te has recuperado bien: hay margen para subir la carga.") }
-        if recs.isEmpty { recs.append("Sigue así: tu semana ha sido equilibrada.") }
+        if recs.isEmpty, !(recoveries.isEmpty && strains.isEmpty && sleeps.isEmpty) { recs.append("Sigue así: tu semana ha sido equilibrada.") }
         return WeeklyReport(periodStart: weekStart.isoString, periodEnd: weekStart.adding(days: 6).isoString,
                             avgRecovery: Stats.mean(recoveries), avgStrain: Stats.mean(strains),
                             totalLoad: week.reduce(0) { $0 + $1.strain.loadRaw }, avgSleepMin: avgSleep, avgNeedMin: avgNeed,

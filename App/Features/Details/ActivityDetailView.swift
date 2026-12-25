@@ -207,11 +207,6 @@ struct ActivityDetailView: View {
     }
 }
 
-extension ActivityMetrics {
-    /// La carga, si llegó tu pulso: sin él, un 0,0 parecería un dato.
-    var knownStrain: Double? { strain.validHours > 0 ? strain.strain : nil }
-}
-
 /// Una cifra con su unidad y su nombre.
 private struct Figure: Identifiable {
     var name: String
@@ -338,7 +333,8 @@ private struct StrengthSetsCard: View {
                 MeasureGrid {
                     Stat(name: summary.totalSets == 1 ? "serie" : "series", value: "\(summary.totalSets)", size: 26)
                     Stat(name: "repeticiones", value: "\(summary.totalReps)", size: 26)
-                    Stat(name: "volumen", value: Format.thousands(summary.volumeKg), unit: "kg", size: 26)
+                    // Con el peso corporal no hay kilos que sumar.
+                    if summary.volumeKg > 0 { Stat(name: "volumen", value: Format.thousands(summary.volumeKg), unit: "kg", size: 26) }
                 }
                 VStack(spacing: 8) {
                     ForEach(summary.exercises) { e in

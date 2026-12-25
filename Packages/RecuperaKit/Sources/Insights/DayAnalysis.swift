@@ -21,7 +21,8 @@ public struct DayAnalysis: Codable, Sendable, Hashable {
         public var tipo: String
         public var distanciaKm: Double?
         public var ritmoMinKm: String?
-        public var carga: Double
+        /// `nil` si no llegó su pulso.
+        public var carga: Double?
         public var fuentes: [String]
 
         enum CodingKeys: String, CodingKey {
@@ -66,7 +67,7 @@ public struct DayAnalysis: Codable, Sendable, Hashable {
         "required":["tipo","distancia_km","ritmo_min_km","carga","fuentes"],
         "properties":{"tipo":{"type":"string"},"distancia_km":{"anyOf":[{"type":"number"},{"type":"null"}]},
         "ritmo_min_km":{"anyOf":[{"type":"string"},{"type":"null"}]},
-        "carga":{"type":"number"},"fuentes":{"type":"array","items":{"type":"string"}}}}},
+        "carga":{"anyOf":[{"type":"number"},{"type":"null"}]},"fuentes":{"type":"array","items":{"type":"string"}}}}},
       "esta_noche":{"type":"string"},
       "manana":{"type":"string"},
       "datos_usados":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["metrica","fecha","fuente"],

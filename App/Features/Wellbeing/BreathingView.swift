@@ -78,6 +78,7 @@ struct BreathingView: View {
         }
         UIApplication.shared.isIdleTimerDisabled = false
         Haptics.success()
+        UIAccessibility.post(notification: .screenChanged, argument: "Hecho")
     }
 
     private func close() {
@@ -249,7 +250,8 @@ private struct BreathingSession: View {
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(start), total = Double(minutes * 60)
+            // Al acabar se queda en el último instante: si no, justo ahí empezaría otra inspiración.
+            let since = timeline.date.timeIntervalSince(start), total = Double(minutes * 60), elapsed = Swift.min(since, total - 0.001)
             let state = pattern.state(at: elapsed), phase = pattern.phases[state.index]
             let word = Self.word(phase.kind), left = Swift.max(1, Int((phase.seconds * (1 - state.progress)).rounded(.up)))
             // Cambia con cada fase: marca el ritmo de la vibración y de lo que dice VoiceOver.
@@ -264,7 +266,7 @@ private struct BreathingSession: View {
             .padding(.horizontal, 24)
             .sensoryFeedback(.impact(weight: .light), trigger: turn)
             .onChange(of: turn, initial: true) { UIAccessibility.post(notification: .announcement, argument: word) }
-            .onChange(of: elapsed >= total) { _, over in
+            .onChange(of: since >= total) { _, over in
                 if over { onEnd() }
             }
         }

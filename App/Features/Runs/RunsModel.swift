@@ -627,11 +627,12 @@ final class RunsModel {
 
     @MainActor
     func assign(shoeID: String?, to run: FusedActivity, model: AppModel) {
-        assignments[run.id] = shoeID
+        // «Ninguna» se guarda vacía: sin nada, valdrían las predeterminadas.
+        assignments[run.id] = shoeID ?? ""
         guard !model.settings.demoMode, let db = model.db else { return }
         for member in run.members {
             var a = (try? db.annotation(for: member.id)) ?? ActivityAnnotation(activityID: member.id)
-            a.shoeID = shoeID
+            a.shoeID = shoeID ?? ""
             try? db.saveAnnotation(a)
         }
     }

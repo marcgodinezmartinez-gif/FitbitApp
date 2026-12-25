@@ -116,7 +116,7 @@ struct RunDetailView: View {
     private func part(_ run: FusedActivity, _ loaded: LoadedRun) -> some View {
         switch section {
         case .summary: RunSummarySection(run: run, analysis: loaded.analysis, report: $report, rpe: $rpe)
-        case .pace: RunPaceSection(loaded: loaded, route: route, mapMetric: mapMetric, metric: $chartMetric, byDistance: $byDistance)
+        case .pace: RunPaceSection(loaded: loaded, route: route, metric: $chartMetric, byDistance: $byDistance)
         case .body: RunBodySection(run: run, loaded: loaded)
         }
     }
@@ -333,15 +333,18 @@ private struct RunHero: View {
                     }
                 }
                 .menuStyle(.button)
+                .background(Palette.surface, in: Capsule())
                 .accessibilityLabel("Color de la ruta")
                 .accessibilityValue(metric.label)
             }
             Button(action: openMap) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 .buttonBorderShape(.circle)
+                .background(Palette.surface, in: Circle())
                 .accessibilityLabel("Ampliar el mapa")
         }
         .font(.subheadline.weight(.semibold))
-        .buttonStyle(.glass)
+        // Se desplazan con la página: sobre un fondo sólido, no de cristal.
+        .buttonStyle(.bordered)
         .controlSize(.large)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -726,7 +729,8 @@ private struct RunBestEffortsCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(RunFormat.pace(e.seconds / e.distance.rawValue * 1000)) /km")
                 // Un récord de entonces puede tener ya otro mejor.
-                if gap >= 0.5 { Text("a \(RunFormat.time(gap)) del récord") } else if isRecord { Text("récord") }
+                if isRecord { Text(gap >= 0.5 ? "récord ese día" : "récord") }
+                if gap >= 0.5 { Text(isRecord ? "ahora, a \(RunFormat.time(gap))" : "a \(RunFormat.time(gap)) del récord") }
             }
             .font(.caption).monospacedDigit().foregroundStyle(Palette.textSecondary)
         }
@@ -935,7 +939,7 @@ private struct RunComparisonCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     HStack(spacing: 8) {
-                        Text(name).foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(name).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         ForEach(values.indices, id: \.self) { i in
                             Text(values[i]).fontWeight(.medium).lineLimit(1).minimumScaleFactor(0.8).frame(width: column, alignment: .trailing)
@@ -986,14 +990,13 @@ private struct RunSourcesCard: View {
 private struct RunPaceSection: View {
     let loaded: LoadedRun
     let route: RunRoute?
-    let mapMetric: RouteColorMetric
     @Binding var metric: RunChartMetric
     @Binding var byDistance: Bool
 
     var body: some View {
         let r = loaded.analysis, points = loaded.input.route
         VStack(alignment: .leading, spacing: Metrics.gap) {
-            RunChartsCard(analysis: r, zones: loaded.input.zones, route: route, mapMetric: mapMetric, metric: $metric, byDistance: $byDistance)
+            RunChartsCard(analysis: r, zones: loaded.input.zones, route: route, metric: $metric, byDistance: $byDistance)
                 .id("charts")
             if r.intervals != nil || !r.splits.isEmpty || !r.laps.isEmpty || !points.isEmpty { SectionTitle("Tramo a tramo") }
             if let session = r.intervals { RunIntervalsCard(session: session).id("intervals") }
@@ -1014,7 +1017,6 @@ private struct RunChartsCard: View {
     let analysis: RunAnalysis
     let zones: HRZones
     let route: RunRoute?
-    let mapMetric: RouteColorMetric
     @Binding var metric: RunChartMetric
     @Binding var byDistance: Bool
     @State private var selection: Double?
@@ -1045,7 +1047,8 @@ private struct RunChartsCard: View {
                         if hasDistance { axis }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    RouteTrace(route: route, metric: mapMetric, active: picked?.source.t).frame(width: 128, height: 96)
+                    RouteTrace(route: route, metric: RouteColorMetric(rawValue: plot.metric.rawValue).flatMap { route.metrics.contains($0) ? $0 : nil },
+                               active: picked?.source.t).frame(width: 128, height: 96)
                 }
             } else {
                 AdaptiveRow(alignment: .center, spacing: 12) {
@@ -1085,7 +1088,7 @@ private struct RunChartsCard: View {
     private func legend(_ plot: RunPlot, _ picked: RunPlot.Point?) -> some View {
         AdaptiveRow(alignment: .center, spacing: 14) {
             if plot.hasTwoSources {
-                key("Apple Watch", Palette.recoveryLow, picked?.source.hrWatch.map { RunFormat.number($0) })
+                key("Apple Watch", Palette.watch, picked?.source.hrWatch.map { RunFormat.number($0) })
                 key("Fitbit Air", Palette.fitbit, picked?.source.hrFitbit.map { RunFormat.number($0) })
             } else {
                 key(plot.metric.label, plot.metric.color, nil)
@@ -1127,7 +1130,7 @@ private struct RunIntervalsCard: View {
                 Stat(name: "de la primera a la última", value: session.fadePct.map { Format.change($0, digits: 1) }, unit: "%")
             }
             RowDivider()
-            PaceTable(first: "N.º", columns: [.init(title: "Distancia", width: 62), .init(title: "Tiempo", width: 50), .init(title: "Pulso", width: 38),
+            PaceTable(first: "N.º", columns: [.init(title: "Distancia", width: 58), .init(title: "Tiempo", width: 48), .init(title: "Pulso", width: 38),
                                              .init(title: "Rec.", width: 44)],
                       rows: session.reps.map(row), average: nil, fastestName: "la más rápida")
             Text(advice).font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -1276,15 +1279,18 @@ private struct PaceTable: View {
     @ScaledMetric(relativeTo: .subheadline) private var unit: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Con la letra grande, cada tramo en sus líneas. Sin barras, que son las que ceden el sitio, antes.
+    private var isStacked: Bool { typeSize >= (average == nil ? .xLarge : .xxLarge) }
+
     var body: some View {
         let scale = Scale(rows)
         // Con una sola fila no hay con qué comparar.
         let fastest = rows.count > 1 ? rows.filter { $0.isWhole && $0.pace == scale.fastest }.map(\.id).first : nil
         VStack(alignment: .leading, spacing: 0) {
-            if typeSize < .xxLarge { header }
+            if !isStacked { header }
             ForEach(limit.map { Array(rows.prefix($0)) } ?? rows) { row in
                 Group {
-                    if typeSize < .xxLarge { line(row, scale, isFastest: row.id == fastest) } else { stacked(row, scale, isFastest: row.id == fastest) }
+                    if isStacked { stacked(row, scale, isFastest: row.id == fastest) } else { line(row, scale, isFastest: row.id == fastest) }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(first == "Km" ? "Kilómetro" : "Número") \(row.name)")
@@ -1468,7 +1474,7 @@ private struct RunBodySection: View {
         let peers = RunPeers(of: model.runs.summary(run.id), in: model.runs.history)
         VStack(alignment: .leading, spacing: Metrics.gap) {
             if r.avgHR == nil {
-                Callout(symbol: "heart.slash", title: "Sin pulso", message: "De esta carrera no ha llegado el pulso: sin él no hay zonas ni eficiencia.")
+                Callout(symbol: "heart.slash", title: "Sin pulso", message: "De esta carrera no ha llegado el pulso: sin él no hay zonas de pulso, ni desacoplamiento, ni carga.")
             } else {
                 RunPulseCard(analysis: r, series: loaded.series, zones: loaded.input.zones, drop: run.watchMember?.hrRecovery1Min)
             }
@@ -1592,7 +1598,7 @@ private struct RunEfficiencyCard: View {
         let r = analysis
         if r.efficiencyFactor != nil || r.decouplingPct != nil || r.intensityFactor != nil {
             Card(spacing: 16) {
-                SectionHeader(title: "Eficiencia aeróbica")
+                SectionHeader(title: r.efficiencyFactor == nil && r.decouplingPct == nil ? "Intensidad" : "Eficiencia aeróbica")
                 MeasureGrid(columns: 2) {
                     if let d = r.decouplingPct {
                         Measure(name: "Desacoplamiento (Pa:FC)", value: Format.change(d, digits: 1), unit: "%", note: "bien, hasta el 5 %") {

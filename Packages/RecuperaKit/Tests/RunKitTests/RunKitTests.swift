@@ -323,6 +323,9 @@ enum SyntheticRun {
         let new = Shoe(id: "b", name: "Vaporfly", addedAt: ISO8601DateFormatter().date(from: "2026-09-24T00:00:00Z")!)
         let km = h.shoeKilometers(shoes: [old, new], assignments: ["run-2026-09-25": "b"])
         #expect(km["a"] == 418 && km["b"] == 12)
+        // «Sin asignar» no vuelve a las predeterminadas.
+        let without = h.shoeKilometers(shoes: [old, new], assignments: ["run-2026-09-25": "b", "run-2026-09-28": ""])
+        #expect(without["a"] == 410 && without["b"] == 12)
     }
 
     @Test func gpxHasTrackPointsWithHeartRateAndCadence() {

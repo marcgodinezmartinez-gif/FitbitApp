@@ -377,6 +377,8 @@ private struct HeroFigure: View {
                     .fixedSize().alignmentGuide(.trailing) { $0[.leading] - 4 }
             }
         }
+        // «12.345» a este tamaño ya llena la pantalla.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.vertical, -6)
     }
 }
@@ -604,6 +606,10 @@ private struct Movers: View {
                 MoverTile(title: "Lo que más empeora", change: worst)
             }
             .fixedSize(horizontal: false, vertical: true)
+        } else if let change = changes.filter(\.isNotable).max(by: { abs($0.size) < abs($1.size) }) {
+            // La carga o la respiración no son mejores ni peores, pero también cambian.
+            InsightCard(text: "\(change.metric.title): \(change.amount) \(change.delta > 0 ? "más" : "menos") de media que \(period.whenPrevious). "
+                        + "Es lo que más cambia.", symbol: change.symbol)
         } else if !changes.isEmpty {
             InsightCard(text: "Nada se aparta mucho \(period.ofPrevious).", symbol: "equal", tint: Palette.textSecondary)
         }
@@ -635,7 +641,6 @@ private struct MoverTile: View {
             tile(tint: nil) {
                 Image(systemName: "equal").font(.title3.weight(.bold)).foregroundStyle(Palette.textSecondary).frame(minHeight: 38).accessibilityHidden(true)
                 Text("Nada que destaque").font(.headline).foregroundStyle(Palette.textPrimary)
-                Text("lo demás sigue parecido").font(.caption).foregroundStyle(Palette.textSecondary)
             }
         }
     }
@@ -740,11 +745,13 @@ private struct LastWeek: View {
                             days: days, daysBefore: cycles(from: monday.adding(days: -7)))
                 RowDivider()
                 WeekMornings(monday: monday, days: days)
-                RowDivider()
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(report.recommendations, id: \.self) { text in
-                        Label(text, systemImage: "arrow.forward.circle.fill").font(.subheadline)
-                            .labelStyle(TintedIconLabel(tint: Palette.textSecondary))
+                if !report.recommendations.isEmpty {
+                    RowDivider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(report.recommendations, id: \.self) { text in
+                            Label(text, systemImage: "arrow.forward.circle.fill").font(.subheadline)
+                                .labelStyle(TintedIconLabel(tint: Palette.textSecondary))
+                        }
                     }
                 }
                 if let plan = model.planProgress(weekStart: monday) {
@@ -1244,7 +1251,9 @@ struct MetricTrendView: View {
             let isLong = slice.days > 400
             TrendChart(points: isLong ? PeriodBar.build(slice.points, step: .week).map { DayPoint(date: $0.start, value: $0.value) } : slice.points,
                        color: metric.color, band: slice.band, showAverage: period != .week && !isLong, yDomain: metric.domain, unit: metric.figureUnit ?? "",
-                       height: 240, format: { metric.written($0, digits: metric.meanDigits) })
+                       height: 240, format: { metric.written($0, digits: metric.meanDigits) },
+                       caption: isLong ? { "semana del " + RunFormat.shortDate(LocalDate($0, timeZone: .current), today: today) } : nil, mean: slice.mean)
+            if isLong { Text("Cada punto, una semana").font(.caption).foregroundStyle(Palette.textSecondary) }
         }
     }
 
@@ -1357,12 +1366,12 @@ private struct PeriodBar: Identifiable, Hashable {
     var id: Date { start }
 
     /// `today`: lo que llevas hoy, si se sigue acumulando.
-    static func build(_ points: [DayPoint], today: DayPoint?, days: Int) -> [PeriodBar] {
+    @MainActor static func build(_ points: [DayPoint], today: DayPoint?, days: Int) -> [PeriodBar] {
         guard days <= 100 else { return build(points, step: days <= 900 ? .week : .month) }
         return build(points, step: .day) + (today.map { [bar(LocalDate($0.date, timeZone: .current), .day, $0.value, isOpen: true)] } ?? [])
     }
 
-    static func build(_ points: [DayPoint], step: Step) -> [PeriodBar] {
+    @MainActor static func build(_ points: [DayPoint], step: Step) -> [PeriodBar] {
         let groups = Dictionary(grouping: points) { (p: DayPoint) -> LocalDate in
             let d = LocalDate(p.date, timeZone: .current)
             switch step {
@@ -1374,12 +1383,12 @@ private struct PeriodBar: Identifiable, Hashable {
         return groups.sorted { $0.key < $1.key }.map { bar($0.key, step, $0.value.map(\.value).reduce(0, +) / Double($0.value.count)) }
     }
 
-    private static func bar(_ first: LocalDate, _ step: Step, _ value: Double, isOpen: Bool = false) -> PeriodBar {
+    @MainActor private static func bar(_ first: LocalDate, _ step: Step, _ value: Double, isOpen: Bool = false) -> PeriodBar {
         let day = "\(first.day) \(Format.monthName(first.month).prefix(3))"
         let (next, label): (LocalDate, String) = {
             switch step {
             case .day: return (first.adding(days: 1), "\(Format.weekdayName(first).prefix(3)) \(day)")
-            case .week: return (first.adding(days: 7), "semana del \(day)")
+            case .week: return (first.adding(days: 7), "semana del " + RunFormat.shortDate(first, today: LocalDate(AppModel.now, timeZone: .current)))
             case .month:
                 let end = first.adding(days: 31)
                 return (LocalDate(year: end.year, month: end.month, day: 1), "\(Format.monthName(first.month).prefix(3)) \(String(first.year))")
@@ -1439,7 +1448,9 @@ private struct PeriodBars: View {
     }
 
     private func chart(_ picked: PeriodBar?, line: [DayPoint]) -> some View {
-        let domain = metric.domain ?? 0...max(1, (bars.map(\.value).max() ?? 1) * 1.08)
+        // Con la banda dentro: es de días sueltos y las barras largas, medias de semanas o de meses.
+        let top = max(bars.map(\.value).max() ?? 1, band?.upperBound ?? 0)
+        let domain = metric.domain ?? 0...max(1, top * 1.08)
         // Pocas barras y muy anchas pesarían demasiado.
         let margin = bars.count > 10 ? 0.16 : 0.27
         return Chart {

@@ -43,9 +43,11 @@ struct OnboardingView: View {
         .animation(.snappy, value: step)
         .background { light }
         .screenBackground()
-        .onChange(of: step) {
+        .onChange(of: step) { old, _ in
             typing = nil
             arrival = Date()
+            // Se pasa de página también con el dedo: lo que has puesto se guarda igual.
+            if old == 2 { Task { await saveProfile() } }
         }
     }
 
@@ -109,11 +111,6 @@ struct OnboardingView: View {
     private func next() {
         guard Date().timeIntervalSince(arrival) > 0.5 else { return }
         switch step {
-        case 2:
-            Task {
-                await saveProfile()
-                step = 3
-            }
         case 4:
             Task {
                 busy = true
@@ -133,17 +130,24 @@ struct OnboardingView: View {
 
     // MARK: Pasos
 
+    /// En el centro de la página y, si la letra es tan grande que no cabe, se desplaza.
     private var welcome: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            WelcomeDial().frame(maxWidth: 300).padding(.horizontal, 30)
-            VStack(spacing: 10) {
-                Text("Recupera").font(.metric(40))
-                Text("Tu sueño, tu recuperación y tu carga, con los datos de tu Fitbit Air y tu Apple Watch. "
-                     + "Sin suscripciones y sin salir de tu iPhone.")
-                    .font(.body).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.center).padding(.horizontal, 24)
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 28) {
+                    WelcomeDial().frame(maxWidth: typeSize.isAccessibilitySize ? 180 : 300).padding(.horizontal, 30)
+                    VStack(spacing: 10) {
+                        Text("Recupera").font(.metric(40))
+                        Text("Tu sueño, tu recuperación y tu carga, con los datos de tu Fitbit Air y tu Apple Watch. "
+                             + "Sin suscripciones y sin salir de tu iPhone.")
+                            .font(.body).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 24)
+                    }
+                }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
             }
-            Spacer()
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 

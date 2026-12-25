@@ -59,6 +59,9 @@ public struct ActivityMetrics: Hashable, Codable, Sendable, Identifiable {
     public var activity: FusedActivity
     public var strain: StrainResult
     public var id: String { activity.id }
+
+    /// La carga, si llegó tu pulso: sin él, un 0,0 parecería un dato.
+    public var knownStrain: Double? { strain.validHours > 0 ? strain.strain : nil }
 }
 
 public struct CycleMetrics: Hashable, Codable, Sendable, Identifiable {

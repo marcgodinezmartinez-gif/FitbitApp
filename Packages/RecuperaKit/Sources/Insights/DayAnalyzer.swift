@@ -77,9 +77,9 @@ public enum DayAnalyzer {
             summaries.append(DayAnalysis.ActivitySummary(tipo: Format.inSentence(act.kind.displayName),
                                                          distanciaKm: act.distanceM.map { ($0 / 100).rounded() / 10 },
                                                          ritmoMinKm: act.paceSecondsPerKm.map { Format.pace(secondsPerKm: $0) },
-                                                         carga: a.strain.strain, fuentes: sources))
-            var text = "\(act.name): \(Format.duration(minutes: act.durationMinutes)), carga \(Format.decimal(a.strain.strain))"
-            var relevance = a.strain.strain / 10
+                                                         carga: a.knownStrain, fuentes: sources))
+            var text = "\(act.name): \(Format.duration(minutes: act.durationMinutes))" + (a.knownStrain.map { ", carga \(Format.decimal($0))" } ?? "")
+            var relevance = (a.knownStrain ?? 0) / 10
             var tone: DayAnalysis.Tone = .neutro
             if act.kind.isRun, let d = act.distanceM, let pace = act.paceSecondsPerKm {
                 text += ", \(Format.km(d)) a \(Format.pace(secondsPerKm: pace))/km"

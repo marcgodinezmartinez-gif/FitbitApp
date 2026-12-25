@@ -451,6 +451,8 @@ public struct RunHistory: Sendable {
 
     /// Zapatillas de una carrera: las elegidas o, si no, las predeterminadas que ya tenías ese día.
     public static func shoeID(for run: RunSummary, shoes: [Shoe], assignments: [String: String]) -> String? {
+        // Vacío: dijiste que ese día no llevabas ninguna.
+        if assignments[run.id] == "" { return nil }
         if let id = assignments[run.id], shoes.contains(where: { $0.id == id }) { return id }
         return shoes.first { $0.isDefault && !$0.retired && $0.addedAt <= run.start.addingTimeInterval(86_400) }?.id
     }

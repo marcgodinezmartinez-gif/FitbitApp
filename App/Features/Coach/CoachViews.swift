@@ -60,7 +60,7 @@ struct CoachHomeView: View {
             } else {
                 Section { ask }
                 Section("Por ejemplo") {
-                    ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                    ForEach(CoachSuggestions.questions(for: model.output?.current, mode: model.settings.coachMode), id: \.self) { text in
                         Button { fill(text) } label: { SuggestionLabel(text: text) }
                             .accessibilityHint("La pone en el cuadro de texto")
                     }
@@ -189,7 +189,7 @@ private struct CoachIntro: View {
                 header
                 Card(spacing: 14) {
                     SectionHeader(title: "Podrás preguntarle")
-                    ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                    ForEach(CoachSuggestions.questions(for: model.output?.current, mode: model.settings.coachMode), id: \.self) { text in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Image(systemName: "bubble.left").font(.footnote).foregroundStyle(Palette.textSecondary).accessibilityHidden(true)
                             Text(text).font(.subheadline).foregroundStyle(Palette.textPrimary).fixedSize(horizontal: false, vertical: true)
@@ -422,7 +422,7 @@ struct CoachChatView: View {
             .frame(maxWidth: .infinity)
             .background { TwinGlow(left: Palette.sleep, right: Palette.strain).padding(.horizontal, -120).padding(.vertical, -130) }
             Card(padding: 8, spacing: 0) {
-                ForEach(CoachSuggestions.questions(for: model.output?.current), id: \.self) { text in
+                ForEach(CoachSuggestions.questions(for: model.output?.current, mode: model.settings.coachMode), id: \.self) { text in
                     Button {
                         input = text
                         focused = true
@@ -438,6 +438,12 @@ struct CoachChatView: View {
 
     private func reload() {
         remembered = Set(((try? model.db?.memory()) ?? []).map(\.value))
+        // Desde aquí se llega a los ajustes, donde se puede borrar el historial: lo siguiente será una conversación nueva.
+        if let id = threadID, let db = model.db, (try? db.thread(id: id)) == nil {
+            threadID = nil
+            title = "Nueva conversación"
+            failure = nil
+        }
         guard let threadID else { return messages = [] }
         title = (try? model.db?.thread(id: threadID))?.title ?? "Nueva conversación"
         messages = ((try? model.db?.messages(threadID: threadID)) ?? []).filter { m in
@@ -639,6 +645,7 @@ private struct MessageBubble: View {
             .padding(.top, 10)
         } label: {
             Text("Datos usados").font(.footnote.weight(.semibold)).foregroundStyle(Palette.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
         }
         .tint(Palette.textSecondary)
     }
@@ -809,7 +816,7 @@ struct CoachSettingsView: View {
             }
             .padding(.vertical, 4)
         } footer: {
-            Text("Con el Coach activado y en modo personal se envían al proveedor elegido solo los resultados de las herramientas que la IA pide (resúmenes de tus métricas; nunca coordenadas GPS, tu nombre ni tu email). En modo educativo no se envía ningún dato de salud.")
+            Text("En modo personal se envían al proveedor que elijas tu perfil (edad, sexo, altura, peso, deportes y hora de despertar), lo que haya en la memoria del Coach y los resúmenes de tus métricas que hagan falta para contestarte o redactar los informes. Nunca, tus coordenadas, tu nombre ni tu correo. En modo educativo solo se envía lo que escribas.")
         }
     }
 
@@ -976,7 +983,7 @@ struct CoachSettingsView: View {
     }
 
     private func limitLabel(_ title: String, _ symbol: String, _ value: String) -> some View {
-        HStack(spacing: 8) {
+        AdaptiveRow(alignment: .center, spacing: 8) {
             SettingLabel(title: title, symbol: symbol)
             Spacer(minLength: 4)
             Text(value).metric(17, .semibold).foregroundStyle(Palette.textPrimary).contentTransition(.numericText())
@@ -1016,7 +1023,7 @@ struct CoachSettingsView: View {
         } header: {
             Text("Memoria del Coach")
         } footer: {
-            Text("Se guarda solo en tu iPhone y se añade al contexto de las conversaciones nuevas. Desliza una línea para borrarla.")
+            Text("Se guarda en tu iPhone y, en modo personal, se envía a la IA al empezar cada conversación. Desliza una línea para borrarla.")
         }
     }
 

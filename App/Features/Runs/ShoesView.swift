@@ -138,7 +138,7 @@ private struct MainShoe: View {
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(shoe.name + (shoe.isDefault ? ", predeterminadas" : ""))
-        .accessibilityValue(wear.spoken)
+        .accessibilityValue(wear.spoken + (shoe.startKm > 0 ? " Ya tenían \(Format.thousands(shoe.startKm)) km." : ""))
     }
 }
 

@@ -23,6 +23,7 @@ struct SmartAlarmCard: View {
                     }
                     .buttonStyle(.bordered)
                 }
+                Text("Suena aunque el iPhone esté en silencio.").font(.subheadline).foregroundStyle(Palette.textSecondary)
             } else if let plan = plan(bedtime: Date()) {
                 time("Si te acuestas ahora, sonaría a las", plan.alarm)
                 Text(plan.needMet ? "Habrás dormido lo que necesitas. Suena aunque el iPhone esté en silencio."
@@ -33,14 +34,15 @@ struct SmartAlarmCard: View {
                 } label: {
                     Label("Me voy a dormir", systemImage: "moon.zzz.fill").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.primaryGlass)
+                .buttonStyle(.primary)
                 .controlSize(.large)
                 .disabled(working || model.settings.demoMode)
                 if model.settings.demoMode {
                     Text("En el modo demostración no se programa ninguna alarma.").font(.footnote).foregroundStyle(Palette.textSecondary)
                 }
             } else {
-                Text("Hace falta al menos una noche con datos para calcular cuánto necesitas.").font(.subheadline).foregroundStyle(Palette.textSecondary)
+                Text("Suena cuando hayas dormido lo que necesitas, dentro de tu ventana. Para calcularlo hace falta al menos una noche con datos.")
+                    .fixedSize(horizontal: false, vertical: true).font(.subheadline).foregroundStyle(Palette.textSecondary)
             }
             RowDivider()
             Stepper(value: Binding(get: { model.settings.smartAlarmWindowMin }, set: { v in model.updateSettings { $0.smartAlarmWindowMin = v } }), in: 15...90, step: 15) {
