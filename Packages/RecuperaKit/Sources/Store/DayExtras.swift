@@ -109,8 +109,9 @@ public struct DayExtras: Codable, Sendable, Hashable {
             || activeKcal != nil || hrAvg != nil || (floors ?? 0) > 0
     }
 
-    /// Día de ejemplo para el modo demostración (siempre el mismo para la misma fecha).
-    public static func demo(date: LocalDate, sleepStart: Date?, sleepEnd: Date?, hrv: Double?, restingHR: Double?, strain: Double) -> DayExtras {
+    /// Día de ejemplo para el modo demostración (siempre el mismo para la misma fecha). `share`: qué parte del día ha pasado ya, de 0 a 1.
+    public static func demo(date: LocalDate, sleepStart: Date?, sleepEnd: Date?, hrv: Double?, restingHR: Double?, strain: Double,
+                            share: Double = 1) -> DayExtras {
         var x = DayExtras(date: date)
         var seed = UInt64(truncatingIfNeeded: date.year * 10_000 + date.month * 100 + date.day) &* 6_364_136_223_846_793_005 &+ 1
         func next() -> Double {
@@ -122,7 +123,7 @@ public struct DayExtras: Codable, Sendable, Hashable {
         x.spo2Lower = 92.5 + next() * 1.5
         x.spo2Upper = 98 + next() * 1.5
         x.spo2Stddev = 0.8 + next() * 0.6
-        x.tempBaselineC = 33.6
+        x.tempBaselineC = 34.1
         x.tempStddevC = 0.35
         let rr = 14.2 + next()
         x.respLight = rr + 0.4
@@ -142,7 +143,7 @@ public struct DayExtras: Codable, Sendable, Hashable {
             x.hrvSamples = h
             x.spo2Samples = o
         }
-        x.activeMinLight = Int(90 + 80 * next())
+        x.activeMinLight = Int((90 + 80 * next()) * share)
         x.activeMinModerate = Int(10 + 40 * effort + 10 * next())
         x.activeMinVigorous = Int(45 * effort * next())
         x.azmFatBurn = Int(8 + 35 * effort)
@@ -150,8 +151,8 @@ public struct DayExtras: Codable, Sendable, Hashable {
         x.azmPeak = Int(8 * effort * next()) * 2
         x.zoneMinutes = ["LIGHT": 60 + 120 * next(), "MODERATE": 8 + 35 * effort, "VIGOROUS": 20 * effort * next(), "PEAK": 4 * effort * next()]
         x.zoneKcal = ["LIGHT": 180 + 200 * next(), "MODERATE": 60 + 250 * effort, "VIGOROUS": 220 * effort * next(), "PEAK": 60 * effort * next()]
-        x.sedentaryMin = 560 + 180 * next()
-        x.levelMinutes = ["SEDENTARY": x.sedentaryMin ?? 600, "LIGHTLY_ACTIVE": 150 + 80 * next(), "MODERATELY_ACTIVE": 15 + 40 * effort,
+        x.sedentaryMin = (560 + 180 * next()) * share
+        x.levelMinutes = ["SEDENTARY": x.sedentaryMin ?? 600, "LIGHTLY_ACTIVE": (150 + 80 * next()) * share, "MODERATELY_ACTIVE": 15 + 40 * effort,
                           "VERY_ACTIVE": 5 + 50 * effort * next()]
         x.activeKcal = 320 + 700 * effort + 120 * next()
         let rest = restingHR ?? 54

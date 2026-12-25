@@ -58,14 +58,16 @@ Generadas automáticamente en el simulador (iPhone, iOS 26) por el *workflow* **
 | ![Mi panel](docs/capturas/mi-panel.jpg) | ![Plan semanal](docs/capturas/plan-semanal.jpg) | ![Registro de fuerza](docs/capturas/fuerza.jpg) | ![Entrenamiento con Live Activity](docs/capturas/entrenamiento.jpg) |
 | **Respiración guiada** | **Alarma inteligente** | **VO₂ máx. y edad fisiológica** | **Informe semanal (IA)** |
 | ![Respiración guiada](docs/capturas/respiracion.jpg) | ![Alarma inteligente](docs/capturas/alarma.jpg) | ![VO₂ máx.](docs/capturas/vo2max.jpg) | ![Informe semanal](docs/capturas/informe-semanal.jpg) |
+| **Coach** | ***Widgets*** | **Bienvenida** | **Perfil** |
+| ![Coach con IA](docs/capturas/coach.jpg) | ![Widgets de la pantalla de inicio](docs/capturas/widgets.jpg) | ![Primera pantalla de la bienvenida](docs/capturas/onboarding.jpg) | ![Perfil y ajustes](docs/capturas/perfil.jpg) |
 
 **Correr** ([doc. 18](docs/18-analisis-de-carreras.md)):
 
 | Correr | Una carrera (Watch + Fitbit) | Análisis con IA | Gráficas |
 |---|---|---|---|
 | ![Pestaña Correr](docs/capturas/correr.jpg) | ![Mapa y cifras de una carrera](docs/capturas/carrera.jpg) | ![Análisis de la carrera con IA](docs/capturas/correr-ia.jpg) | ![Gráficas y parciales](docs/capturas/correr-graficas.jpg) |
-| **Parciales, zonas y marcas** | **Técnica y Watch frente a Fitbit** | **Rendimiento (VDOT)** | **Récords y tendencias** |
-| ![Parciales, zonas y mejores marcas](docs/capturas/correr-zonas.jpg) | ![Técnica de carrera y comparación de dispositivos](docs/capturas/correr-tecnica.jpg) | ![VDOT, predicciones y ritmos](docs/capturas/correr-rendimiento.jpg) | ![Récords y tendencias](docs/capturas/correr-records.jpg) |
+| **Parciales y segmentos** | **Técnica de carrera** | **Rendimiento (VDOT)** | **Récords y tendencias** |
+| ![Parciales por kilómetro y segmentos](docs/capturas/correr-zonas.jpg) | ![Técnica de carrera frente a lo recomendable](docs/capturas/correr-tecnica.jpg) | ![VDOT, predicciones y ritmos](docs/capturas/correr-rendimiento.jpg) | ![Récords y tendencias](docs/capturas/correr-records.jpg) |
 
 **Entrenar hacia una carrera** (doc. 18 §4 y §6–9):
 

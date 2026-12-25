@@ -115,7 +115,7 @@ public enum SyntheticData {
             }
             // El total de Google de hoy es parcial (hasta ahora), como en la API.
             if dayEnd > dayStart {
-                totals[day] = DailySourceTotals(steps: steps, distanceM: distance, caloriesKcal: 2300 + Double(steps) * 0.04)
+                totals[day] = DailySourceTotals(steps: steps, distanceM: distance, caloriesKcal: 2300 * min(1, now.timeIntervalSince(midnight) / 86_400) + Double(steps) * 0.04)
             }
             if k > 0 {
                 journal.append(JournalAnswer(date: day, questionKey: "alcohol", yes: (k - 1) % 7 == 5))

@@ -694,8 +694,9 @@ final class AppModel {
     func dayExtras(_ date: LocalDate) -> DayExtras? {
         if settings.demoMode {
             guard let c = output?.cycle(on: date) else { return nil }
+            let share = min(1, max(0, Self.now.timeIntervalSince(date.start()) / 86_400))
             return DayExtras.demo(date: date, sleepStart: c.sleepSession?.start, sleepEnd: c.sleepSession?.end,
-                                  hrv: c.vitals?.hrvRmssdAvg, restingHR: c.vitals?.restingHR, strain: c.strain.strain)
+                                  hrv: c.vitals?.hrvRmssdAvg, restingHR: c.vitals?.restingHR, strain: c.strain.strain, share: share)
         }
         guard let db else { return nil }
         return try? db.dayExtras(on: date)
