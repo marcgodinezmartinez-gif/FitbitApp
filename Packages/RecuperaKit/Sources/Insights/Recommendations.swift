@@ -250,7 +250,7 @@ public enum JournalCatalog {
         q("screens_in_bed", "¿Usaste pantallas en la cama?", "pantallas en la cama", "Sueño", true),
         q("work_stress", "¿Tuviste un día estresante en el trabajo?", "estrés laboral", "Salud mental", true),
         q("travel", "¿Viajaste?", "viaje", "Estilo de vida", false),
-        q("sick", "¿Te sentías enfermo?", "enfermedad", "Salud", true),
+        q("sick", "¿Te encontrabas mal?", "enfermedad", "Salud", true),
         q("meditation", "¿Meditaste?", "meditación", "Recuperación", false),
         q("stretching", "¿Estiraste o hiciste movilidad?", "estiramientos", "Recuperación", false),
         q("sauna", "¿Fuiste a la sauna?", "sauna", "Recuperación", false),
@@ -260,7 +260,7 @@ public enum JournalCatalog {
         q("sugar", "¿Tomaste mucho azúcar?", "azúcar", "Nutrición", false),
         q("reading_in_bed", "¿Leíste en papel antes de dormir?", "lectura", "Sueño", false),
         q("nap", "¿Echaste la siesta?", "siesta", "Sueño", false),
-        q("shared_bed", "¿Dormiste acompañado?", "cama compartida", "Sueño", false),
+        q("shared_bed", "¿Compartiste la cama?", "cama compartida", "Sueño", false),
         q("dark_room", "¿Dormiste a oscuras?", "habitación a oscuras", "Sueño", false),
         q("outdoor_light", "¿Tomaste luz natural por la mañana?", "luz natural", "Estilo de vida", false),
         q("social", "¿Tuviste un plan social?", "plan social", "Salud mental", false),
@@ -273,7 +273,7 @@ public enum JournalCatalog {
         q("fasting", "¿Hiciste ayuno?", "ayuno", "Nutrición", false),
         q("nicotine", "¿Consumiste nicotina?", "nicotina", "Estilo de vida", false),
         q("cannabis", "¿Consumiste cannabis?", "cannabis", "Estilo de vida", false),
-        JournalQuestion(key: "energy", text: "¿Cómo de recuperado te sientes? (1–5)", shortLabel: "autoevaluación",
+        JournalQuestion(key: "energy", text: "¿Cuánto crees que te has recuperado? (1–5)", shortLabel: "autoevaluación",
                         category: "Autoevaluación", answerType: .scale, enabledByDefault: true),
     ]
 

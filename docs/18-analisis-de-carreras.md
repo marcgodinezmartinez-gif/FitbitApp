@@ -249,7 +249,7 @@ Arriba, **la semana en una esfera**: los km corridos sobre los que tocan (los de
 - **Si editas la carrera:** el nombre, el objetivo, el recorrido o el tiempo previsto ponen al día solos los ritmos de carrera de lo que queda. Si cambias el día o la distancia, avisa de que hay que rehacer el plan.
 - Cada sesión se marca como hecha (una carrera ese día con al menos el 70 % de la distancia prevista), a medias, saltada, hoy o pendiente.
 
-**El plan se adapta** (`PlanAdapter`): propone cambios y nunca los aplica solo. Con «Cambiar» se hacen (y ese día se pueden deshacer); con «Ahora no» no vuelven a salir. En Correr salen todos; en Hoy, los del día. Las propuestas esperan a que lleguen los datos de la noche, y una sesión cambiada hoy no se vuelve a recortar hoy.
+**El plan se adapta** (`PlanAdapter`): propone cambios y nunca los aplica solo. Cada propuesta enseña lo que tocaba y lo que quedaría (`PlanAdjustment.changes`), con la forma de cada entreno a la misma escala, para que el cambio se vea antes de leerlo. Con «Cambiar» se hacen (y ese día se pueden deshacer); con «Ahora no» no vuelven a salir. En Correr salen todos; en Hoy, los del día. Las propuestas esperan a que lleguen los datos de la noche, y una sesión cambiada hoy no se vuelve a recortar hoy.
 
 - **Recuperación en rojo:** hoy, como mucho, un trote muy suave, siempre más corto que lo que tocaba y de 30 min como mucho.
   - Si tocaba una sesión de calidad, va al primer día libre de la semana sin otra sesión dura ni el día antes ni el después, y nunca a menos de tres días de la carrera. El trote de hoy sustituye al rodaje que quedaba esa semana, así que no hay ni más días ni más km.

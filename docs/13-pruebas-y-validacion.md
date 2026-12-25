@@ -74,7 +74,7 @@ Objetivo: demostrar que las puntuaciones son **estables, sensibles y coherentes*
 
 | Métrica | Referencia de comparación | Criterio de aceptación inicial |
 |---|---|---|
-| Recuperación | Autoevaluación matinal de 1 a 5 («¿Cómo de recuperado te sientes?») registrada en el diario durante ≥ 30 días | Correlación de Spearman ρ ≥ 0,3 entre recuperación y autoevaluación |
+| Recuperación | Autoevaluación matinal de 1 a 5 («¿Cuánto crees que te has recuperado?») registrada en el diario durante ≥ 30 días | Correlación de Spearman ρ ≥ 0,3 entre recuperación y autoevaluación |
 | Recuperación | Puntuación de *Daily Readiness* de Google (si la API la expone) | ρ ≥ 0,5 (coherencia, **no** verdad absoluta) |
 | Carga | RPE de sesión (escala CR-10 × minutos, método de Foster) registrado tras cada entrenamiento | ρ ≥ 0,6 entre carga de actividad y sRPE |
 | Carga diaria | Calibración con escenarios de referencia: día sedentario, 60 min de carrera suave, competición | Sedentario 2–8; 60 min suave 10–14; esfuerzo máximo prolongado ≥ 17 |

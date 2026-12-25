@@ -24,6 +24,7 @@ public enum CoachPrompts {
     - Markdown sencillo: negritas y listas. Sin tablas ni encabezados.
     - Cuando tenga sentido, termina con una recomendación concreta para hoy o para esta noche.
     - Nada de culpa: «hoy toca recuperar», nunca «has fallado».
+    - No marques el género de quien te lee: «has descansado bien», no «estás descansado».
     """
 
     public static func system(mode: AppSettings.CoachMode, profile: UserProfile, memory: [CoachMemoryItem], today: LocalDate) -> String {
@@ -119,6 +120,7 @@ public enum CoachPrompts {
         Estilo
         - Español de España, tuteo, cercano y directo. Frases cortas.
         - Nada de culpa: «hoy toca recuperar», nunca «has fallado».
+        - No marques el género de quien te lee: «has descansado bien», no «estás descansado».
 
         Perfil
         \(profileSummary(profile, today: today))
