@@ -3,6 +3,7 @@ import Charts
 import MapKit
 import MetricsKit
 import Insights
+import Store
 import RunKit
 
 // MARK: - Gráficas de una carrera

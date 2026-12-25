@@ -17,9 +17,15 @@ struct DayTimeline: View {
     }
 
     private var slots: [Slot] {
-        Dictionary(grouping: cycle.stress.windows.filter { $0.level != nil }) { $0.start / 900 }
-            .map { key, windows in Slot(start: Date(timeIntervalSince1970: TimeInterval(key * 900 + 450)), level: Stats.mean(windows.compactMap(\.level)) ?? 0) }
-            .sorted { $0.start < $1.start }
+        // Paso a paso: en una sola expresión, el compilador se rinde.
+        var levels: [Int: [Double]] = [:]
+        for window in cycle.stress.windows {
+            if let level = window.level { levels[window.start / 900, default: []].append(level) }
+        }
+        return levels.keys.sorted().map { key in
+            let middle = Date(timeIntervalSince1970: TimeInterval(key * 900 + 450))
+            return Slot(start: middle, level: Stats.mean(levels[key] ?? []) ?? 0)
+        }
     }
 
     /// La hora de acostarse, como momento: la de antes de medianoche es de hoy y la de después, de mañana.
