@@ -155,6 +155,7 @@ private func plan(_ input: MetricsInput, _ out: MetricsOutput, goal: SleepCalcul
         let several = DayAnalyzer.facts(for: cycle, output: out, bedtime: nil, now: now, utcOffsetSeconds: 7200).facts.map(\.text)
         #expect(several.contains("Esta noche tu VFC, tu frecuencia respiratoria y tu SpO₂ quedaron fuera de tu rango habitual."), "\(several)")
         #expect(["HIIT", "Bici estática", "SpO₂", "FC en reposo", ""].map(Format.inSentence) == ["HIIT", "bici estática", "SpO₂", "FC en reposo", ""])
+        #expect(["estilo de vida", "árbol", "FC", ""].map(Format.sentenceStart) == ["Estilo de vida", "Árbol", "FC", ""])
         let breathing = RecoveryComponent(kind: .respiratoryRate, z: 0.1, weight: 0.1, value: 14, baseline: 14)
         #expect(TodayRecommendation.explain(breathing) == "Tu frecuencia respiratoria está en tu rango habitual.")
         #expect(TodayRecommendation.explain(breathing, isPast: true) == "Tu frecuencia respiratoria estaba en tu rango habitual.")

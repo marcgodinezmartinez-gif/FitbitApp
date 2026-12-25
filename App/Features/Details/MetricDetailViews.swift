@@ -221,22 +221,36 @@ struct SleepDetailView: View {
                 SleepPlannerCard()
                     .id("planner")
                 SmartAlarmCard()
-                Card {
-                    SectionHeader(title: "Últimos 30 días")
-                    DayBars(points: series(model, until: date, days: 30) { $0.sleep.map { $0.asleepMin / 60 } }, color: { _ in Palette.sleep },
-                            goals: series(model, until: date, days: 30) { $0.sleep.map { $0.need.totalMin / 60 } },
-                            format: { Format.duration(minutes: $0 * 60) }, yTicks: [4, 8])
-                    HStack(spacing: 5) {
-                        Capsule().fill(Palette.textPrimary.opacity(0.55)).frame(width: 14, height: 2)
-                        Text("Lo que necesitabas")
-                    }
-                    .font(.caption).foregroundStyle(Palette.textSecondary)
-                }
+                lastNights
             }
             .padding(.horizontal, Metrics.page).padding(.bottom, 24)
         }
         .screenBackground()
         .detailTitle("Sueño", date: date)
+    }
+
+    /// Las dos últimas semanas: lo que dormiste, lo que necesitabas y cómo te levantaste.
+    private var lastNights: some View {
+        let zones = (model.output?.cycles ?? []).filter { $0.sleep != nil }.compactMap { c in c.recovery.zone.map { (c.date.start(), $0) } }
+        return Card {
+            SectionHeader(title: "Últimas 14 noches")
+            DayBars(points: series(model, until: date, days: 14) { $0.sleep.map { $0.asleepMin / 60 } }, color: { _ in Palette.sleep },
+                    goals: series(model, until: date, days: 14) { $0.sleep.map { $0.need.totalMin / 60 } }, height: 170,
+                    format: { Format.duration(minutes: $0 * 60) }, yTicks: [4, 8], zones: Dictionary(zones) { first, _ in first })
+            AdaptiveRow(alignment: .center, spacing: 14) {
+                HStack(spacing: 5) {
+                    Capsule().fill(Palette.textPrimary.opacity(0.55)).frame(width: 14, height: 2)
+                    Text("Necesitabas")
+                }
+                HStack(spacing: 4) {
+                    ForEach([RecoveryZone.high, .medium, .low], id: \.self) { zone in
+                        Image(systemName: zone.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.recovery(zone)).accessibilityHidden(true)
+                    }
+                    Text("Recuperación al despertar").padding(.leading, 2)
+                }
+            }
+            .font(.caption).foregroundStyle(Palette.textSecondary)
+        }
     }
 
     private func hero(_ session: SleepSession, _ s: SleepResult) -> some View {
@@ -257,13 +271,23 @@ struct SleepDetailView: View {
                 percent("Suficiencia", s.sufficiency, "de lo que necesitabas")
                 percent("Eficiencia", s.efficiency, "del rato en la cama")
                 percent("Constancia", s.consistency, "en tus horarios")
-                Measure(name: "En dormirte", value: s.latencyMin.map { "\(Int($0.rounded()))" }, unit: "min") {
-                    TickMeter(progress: (s.latencyMin ?? 0) / 30)
-                }
-                Measure(name: "Despertares", value: "\(s.awakenings)") { TickMeter(progress: Double(s.awakenings) / 10) }
-                Measure(name: "Deuda", value: s.debtMin >= 1 ? DayDial.short(s.debtMin) : "Nada") { TickMeter(progress: s.debtMin / 300) }
+                compared("En dormirte", s.latencyMin, unit: "min") { $0.latencyMin }
+                compared("Despertares", Double(s.awakenings)) { Double($0.awakenings) }
+                compared("Deuda", s.debtMin, format: { $0 >= 1 ? DayDial.short($0) : "Nada" }) { $0.debtMin }
             }
             if !cycle.naps.isEmpty { DataRow(name: "Siestas", value: "\(cycle.naps.count)") }
+        }
+    }
+
+    /// Lo que no tiene un tope, frente a lo habitual en ti: del 20 % al 80 % de tus últimas 30 noches.
+    private func compared(_ name: String, _ value: Double?, unit: String? = nil, format: @escaping (Double) -> String = { "\(Int($0.rounded()))" },
+                          _ of: @escaping (SleepResult) -> Double?) -> some View {
+        let past = series(model, until: date.adding(days: -1), days: 30) { $0.sleep.flatMap(of) }.map(\.value)
+        let usual = past.count < 10 ? nil : Stats.percentile(past, 20).flatMap { low in Stats.percentile(past, 80).map { low...Swift.max(low, $0) } }
+        let from = usual.map { format($0.lowerBound) }, to = usual.map { format($0.upperBound) }
+        return Measure(name: name, value: value.map(format), unit: unit,
+                       note: from.flatMap { from in to.map { from == $0 ? "sueles \(from)" : "sueles \(from)–\($0)" } }) {
+            if let value, let usual { RangeMeter(value: value, band: usual.lowerBound...(usual.upperBound + 0.5)) }
         }
     }
 

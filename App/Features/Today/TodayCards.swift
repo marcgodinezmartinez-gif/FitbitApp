@@ -40,6 +40,10 @@ struct FocusCard: View {
                 ForEach(focus.details.filter(isNews), id: \.self) { item in
                     row(item.text, item.kind == .bedtime ? "bed.double.fill" : "flame.fill", item.kind == .bedtime ? Palette.sleep : Palette.strain)
                 }
+                // Por la tarde, la pregunta ya es a qué hora acostarse: se dice aquí y con lo que dormirás.
+                if cycle.isOpen, (clock.hour ?? 0) >= 19, let bed = model.bedtimePlan, focus.details.contains(where: { $0.kind == .bedtime && !isNews($0) }) {
+                    row("Acuéstate a las \(Format.clock(minutes: bed.minutes)) para dormir \(Format.duration(minutes: bed.sleepMin)).", "bed.double.fill", Palette.sleep)
+                }
             }
             RowDivider()
             Button { showAnalysis = true } label: { CardLinkLabel(title: "Analizar mi día", symbol: "sparkles") }

@@ -178,9 +178,10 @@ private struct BezelArc: View {
         .accessibilityHidden(true)
     }
 
+    /// El apagado, además de a media luz, más fino: en el tema claro el color solo no bastaría.
     private func piece(_ from: Double, _ to: Double, _ width: CGFloat) -> some View {
         Circle().inset(by: width / 2).trim(from: CGFloat(from), to: CGFloat(Swift.max(from, to)))
-            .stroke(arc.color.opacity(arc.isOn ? 1 : 0.42), lineWidth: width)
+            .stroke(arc.color.opacity(arc.isOn ? 1 : 0.5), lineWidth: arc.isOn ? width : width * 0.55)
             .rotationEffect(.degrees(-90))
     }
 }
@@ -194,6 +195,8 @@ struct SubDial: View {
     var color: Color
     var ticks = 60
     var target: ClosedRange<Double>? = nil
+    /// Al tocarla se abre su pantalla: lo dice una flecha.
+    var opens = false
     /// La unidad de medida de la esfera grande.
     var unit: CGFloat
     var delay: Double = 0.15
@@ -213,13 +216,16 @@ struct SubDial: View {
             }
             DialScale(progress: shown, color: color, ticks: ticks, major: 0, outer: 0.905, lit: 0.115, short: 0.115, hasNeedle: false)
             VStack(spacing: 0) {
-                Text(name.uppercased()).font(.system(size: Swift.max(10, 11 * unit), weight: .semibold)).tracking(0.7)
-                    .foregroundStyle(Palette.textSecondary)
+                Text(name.uppercased()).font(.system(size: Swift.max(11, 12 * unit), weight: .semibold)).tracking(0.6)
+                    .foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.75)
                 Text(value).font(.system(size: 25 * unit, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(Palette.textPrimary).lineLimit(1).minimumScaleFactor(0.6)
                 if let note {
-                    Text(note).font(.system(size: Swift.max(10, 12 * unit), weight: .medium)).monospacedDigit().foregroundStyle(Palette.textSecondary)
-                        .lineLimit(1).minimumScaleFactor(0.75)
+                    HStack(spacing: 3 * unit) {
+                        Text(note).font(.system(size: Swift.max(11, 13 * unit), weight: .medium)).monospacedDigit()
+                        if opens { Image(systemName: "chevron.right").font(.system(size: 8 * unit, weight: .bold)) }
+                    }
+                    .foregroundStyle(Palette.textSecondary).lineLimit(1).minimumScaleFactor(0.75)
                 }
             }
             .frame(width: side * 0.72)
@@ -286,6 +292,8 @@ struct DialStage<Content: View>: View {
     var topTrailing: DialNote? = nil
     var bottomLeading: DialNote? = nil
     var bottomTrailing: DialNote? = nil
+    /// Lo más que mide la esfera.
+    var side: CGFloat = 380
     @ViewBuilder var dial: Content
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -294,14 +302,14 @@ struct DialStage<Content: View>: View {
     var body: some View {
         VStack(spacing: 16) {
             if typeSize > .xLarge {
-                dial.frame(maxWidth: 380).frame(maxWidth: .infinity).glow(color, strength: 0.7)
+                dial.frame(maxWidth: side).frame(maxWidth: .infinity).glow(color, strength: 0.7)
                 if !notes.isEmpty {
                     LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)], alignment: .leading, spacing: 14) {
                         ForEach(Array(notes.enumerated()), id: \.offset) { _, note in link(note, .leading) }
                     }
                 }
             } else {
-                dial.frame(maxWidth: 380).padding(.horizontal, 20).padding(.vertical, 14)
+                dial.frame(maxWidth: side).padding(.horizontal, 20).padding(.vertical, 14)
                     .frame(maxWidth: .infinity)
                     .glow(color, strength: 0.7)
                     .overlay(alignment: .topLeading) { if let topLeading { link(topLeading, .leading) } }
@@ -316,7 +324,7 @@ struct DialStage<Content: View>: View {
     private func link(_ note: DialNote, _ side: HorizontalAlignment) -> some View {
         let text = VStack(alignment: side, spacing: 0) {
             Text(note.value).metric(19, .semibold).foregroundStyle(Palette.textPrimary).contentTransition(.numericText())
-            Text(note.caption).font(.caption.weight(.medium)).foregroundStyle(Palette.textSecondary)
+            Text(note.caption).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary)
         }
         .lineLimit(1)
         .contentShape(Rectangle())

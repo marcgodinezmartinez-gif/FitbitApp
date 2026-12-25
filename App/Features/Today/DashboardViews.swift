@@ -104,6 +104,7 @@ struct DashboardEditor: View {
                 } footer: {
                     Text("Arrastra para ordenar. Cada tarjeta abre la tendencia de su métrica.")
                 }
+                .listRowBackground(Palette.surface)
                 Section("Añadir") {
                     ForEach(DayMetric.allCases.filter { !selected.contains($0) }) { m in
                         Button {
@@ -116,7 +117,10 @@ struct DashboardEditor: View {
                         .deleteDisabled(true)
                     }
                 }
+                .listRowBackground(Palette.surface)
             }
+            .scrollContentBackground(.hidden)
+            .screenBackground()
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Mi panel")
             .navigationBarTitleDisplayMode(.inline)

@@ -598,6 +598,39 @@ struct ChipRow<Item: Hashable>: View {
     }
 }
 
+// MARK: - Formularios
+
+/// Un formulario de ajustes o un editor, con los mismos fondos que las tarjetas.
+struct AppForm<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Form {
+            Group { content }.listRowBackground(Palette.surface)
+        }
+        .scrollContentBackground(.hidden)
+        .screenBackground()
+    }
+}
+
+/// Una fila que abre un ajuste: icono, nombre y, a la derecha, cómo está. La flecha la pone el enlace.
+struct SettingRow: View {
+    var title: String
+    var symbol: String
+    var value: String? = nil
+    var tint: Color = Palette.textPrimary
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconBadge(symbol: symbol, color: tint, size: 32).accessibilityHidden(true)
+            Text(title).foregroundStyle(Palette.textPrimary)
+            Spacer(minLength: 8)
+            if let value { Text(value).font(.subheadline).foregroundStyle(Palette.textSecondary).multilineTextAlignment(.trailing) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Fondo
 
 /// La luz de color detrás de la cabecera de una pantalla. Solo degradados: los desenfoques gastan batería.

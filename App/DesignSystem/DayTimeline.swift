@@ -45,39 +45,11 @@ struct DayTimeline: View {
     var body: some View {
         let range = range
         Chart {
-            if let s = cycle.sleepSession {
-                RectangleMark(xStart: .value("Te dormiste", s.start), xEnd: .value("Te despertaste", s.end), yStart: .value("", 0.0), yEnd: .value("", 0.56))
-                    .foregroundStyle(LinearGradient(colors: [Palette.sleep.opacity(0.75), Palette.sleep], startPoint: .leading, endPoint: .trailing))
-                    .cornerRadius(9)
-                    .annotation(position: .overlay) {
-                        Text(Format.duration(minutes: cycle.sleep?.asleepMin ?? s.minutesAsleep)).font(.caption.weight(.bold)).monospacedDigit()
-                            .foregroundStyle(Palette.onColor)
-                    }
-            }
-            ForEach(slots) { slot in
-                BarMark(x: .value("Hora", slot.start), yStart: .value("", 0.0), yEnd: .value("Estrés", 0.05 + 0.51 * slot.level / 3), width: .fixed(2.5))
-                    .foregroundStyle(Palette.stress.opacity(slot.level < 1 ? 0.45 : (slot.level < 2 ? 0.75 : 1)))
-                    .cornerRadius(1.25)
-            }
-            ForEach(cycle.activities) { a in
-                let (start, end) = block(a)
-                RectangleMark(xStart: .value("Empieza", start), xEnd: .value("Acaba", end), yStart: .value("", 0.0), yEnd: .value("", 0.74))
-                    .foregroundStyle(Palette.strain)
-                    .cornerRadius(6)
-                    .annotation(position: .top, spacing: 3) {
-                        Text(Format.decimal(a.strain.strain)).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(Palette.textPrimary)
-                    }
-            }
-            if let bed = bedtimeDate, let bedtime {
-                RuleMark(x: .value("Acuéstate", bed), yStart: .value("", 0.0), yEnd: .value("", 0.62))
-                    .foregroundStyle(Palette.sleep)
-                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 5]))
-                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                        Label(Format.clock(minutes: bedtime.minutes), systemImage: "bed.double.fill").labelStyle(.titleAndIcon)
-                            .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.sleep)
-                    }
-            }
-            RuleMark(y: .value("", 0.0)).foregroundStyle(Palette.separator).lineStyle(StrokeStyle(lineWidth: 1))
+            night
+            stress
+            workouts
+            bed
+            RuleMark(y: .value("Altura", 0.0)).foregroundStyle(Palette.separator).lineStyle(StrokeStyle(lineWidth: 1))
         }
         .chartYScale(domain: 0...1)
         .chartXScale(domain: range)
@@ -91,6 +63,54 @@ struct DayTimeline: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Tu día")
         .accessibilityValue(spoken)
+    }
+
+    // Cada cosa, por su lado: todas juntas son demasiado para el compilador.
+
+    @ChartContentBuilder private var night: some ChartContent {
+        if let s = cycle.sleepSession {
+            RectangleMark(xStart: .value("Te dormiste", s.start), xEnd: .value("Te despertaste", s.end), yStart: .value("Altura", 0.0), yEnd: .value("Altura", 0.56))
+                .foregroundStyle(LinearGradient(colors: [Palette.sleep.opacity(0.75), Palette.sleep], startPoint: .leading, endPoint: .trailing))
+                .cornerRadius(9)
+                .annotation(position: .overlay) {
+                    Text(Format.duration(minutes: cycle.sleep?.asleepMin ?? s.minutesAsleep)).font(.caption.weight(.bold)).monospacedDigit()
+                        .foregroundStyle(Palette.onColor)
+                }
+        }
+    }
+
+    @ChartContentBuilder private var stress: some ChartContent {
+        ForEach(slots) { slot in
+            let top: Double = 0.05 + 0.51 * slot.level / 3
+            let light: Double = slot.level < 1 ? 0.45 : (slot.level < 2 ? 0.75 : 1)
+            BarMark(x: .value("Hora", slot.start), yStart: .value("Altura", 0.0), yEnd: .value("Estrés", top), width: .fixed(2.5))
+                .foregroundStyle(Palette.stress.opacity(light))
+                .cornerRadius(1.25)
+        }
+    }
+
+    @ChartContentBuilder private var workouts: some ChartContent {
+        ForEach(cycle.activities) { a in
+            let block = block(a)
+            RectangleMark(xStart: .value("Empieza", block.0), xEnd: .value("Acaba", block.1), yStart: .value("Altura", 0.0), yEnd: .value("Altura", 0.74))
+                .foregroundStyle(Palette.strain)
+                .cornerRadius(6)
+                .annotation(position: .top, spacing: 3) {
+                    Text(Format.decimal(a.strain.strain)).font(.caption.weight(.bold)).monospacedDigit().foregroundStyle(Palette.textPrimary)
+                }
+        }
+    }
+
+    @ChartContentBuilder private var bed: some ChartContent {
+        if let date = bedtimeDate, let bedtime {
+            RuleMark(x: .value("Acuéstate", date), yStart: .value("Altura", 0.0), yEnd: .value("Altura", 0.62))
+                .foregroundStyle(Palette.sleep)
+                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [1, 5]))
+                .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                    Label(Format.clock(minutes: bedtime.minutes), systemImage: "bed.double.fill").labelStyle(.titleAndIcon)
+                        .font(.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.sleep)
+                }
+        }
     }
 
     private var spoken: String {

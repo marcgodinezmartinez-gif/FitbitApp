@@ -156,7 +156,7 @@ struct WeeklyPlanEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            AppForm {
                 ForEach($plan.goals) { $goal in
                     Section(goal.kind.label) {
                         goalEditor($goal)

@@ -9,6 +9,9 @@ public enum Format {
         return first.lowercased() + name.dropFirst()
     }
 
+    /// Al principio de una línea: «Estilo de vida». (`capitalized` pone en mayúscula todas las palabras, y en español no se hace.)
+    public static func sentenceStart(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+
     /// «a», «a y b», «a, b y c».
     public static func list(_ items: [String]) -> String {
         items.count < 2 ? items.joined() : items.dropLast().joined(separator: ", ") + " y " + items[items.count - 1]
@@ -93,6 +96,6 @@ public enum Format {
     public static func dayMonth(_ d: LocalDate) -> String { "\(d.day) de \(monthName(d.month))" }
 
     public static func longDate(_ d: LocalDate) -> String {
-        "\(weekdayName(d).capitalized) \(dayMonth(d))"
+        "\(sentenceStart(weekdayName(d))) \(dayMonth(d))"
     }
 }

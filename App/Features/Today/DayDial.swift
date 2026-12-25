@@ -8,8 +8,8 @@ struct DayDial: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let cycle: CycleMetrics
 
-    /// Con letra muy grande, el sueño y la carga salen fuera de la esfera: dentro no se leerían.
-    private var isLarge: Bool { typeSize.isAccessibilitySize }
+    /// Con letra grande, el sueño y la carga salen fuera de la esfera: dentro no pueden crecer.
+    private var isLarge: Bool { typeSize > .xLarge }
 
     var body: some View {
         let zone = cycle.recovery.zone
@@ -62,7 +62,7 @@ struct DayDial: View {
     private func sleep(_ u: CGFloat) -> some View {
         NavigationLink(value: DetailRoute.sleep(cycle.date)) {
             SubDial(name: "Sueño", value: cycle.sleep.map { "\(Int($0.performance.rounded())) %" } ?? "—",
-                    note: cycle.sleep.map { Self.short($0.asleepMin) }, progress: cycle.sleep.map { $0.performance / 100 }, color: Palette.sleep, unit: u)
+                    note: cycle.sleep.map { Self.short($0.asleepMin) }, progress: cycle.sleep.map { $0.performance / 100 }, color: Palette.sleep, opens: true, unit: u)
         }
         .zoomSource(.sleep(cycle.date))
     }
@@ -71,7 +71,7 @@ struct DayDial: View {
         NavigationLink(value: DetailRoute.strain(cycle.date)) {
             SubDial(name: "Carga", value: cycle.shownStrain.map { Format.decimal($0) } ?? "—", note: "de 21",
                     progress: cycle.shownStrain.map { $0 / 21 }, color: Palette.strain, ticks: 63,
-                    target: cycle.target.map { ($0.low / 21)...($0.high / 21) }, unit: u, delay: 0.25)
+                    target: cycle.target.map { ($0.low / 21)...($0.high / 21) }, opens: true, unit: u, delay: 0.25)
         }
         .zoomSource(.strain(cycle.date))
     }

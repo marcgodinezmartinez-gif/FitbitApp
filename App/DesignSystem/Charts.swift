@@ -77,6 +77,7 @@ struct TrendChart: View {
     var height: CGFloat = 170
     /// Cómo se escribe un valor («7 h 15 min»); si no, con un decimal.
     var format: ((Double) -> String)? = nil
+    var bandLabel = "Tu rango habitual"
 
     @State private var selected: Date?
 
@@ -111,7 +112,7 @@ struct TrendChart: View {
             if band != nil {
                 HStack(spacing: 5) {
                     RoundedRectangle(cornerRadius: 3).fill(Palette.track).frame(width: 14, height: 10)
-                    Text("Tu rango habitual")
+                    Text(bandLabel)
                 }
             }
             if !average.isEmpty {
@@ -194,6 +195,8 @@ struct DayBars: View {
     var format: ((Double) -> String)? = nil
     /// Marcas del eje, si las automáticas no caen en sitios con sentido.
     var yTicks: [Double]? = nil
+    /// La recuperación de cada día: la forma de su zona, debajo de su barra.
+    var zones: [Date: RecoveryZone] = [:]
 
     @State private var selected: Date?
 
@@ -202,12 +205,14 @@ struct DayBars: View {
     var body: some View {
         let picked = day(points, at: selected)
         let top = yDomain?.upperBound ?? ((points + goals).map(\.value).max() ?? 1) * 1.08
-        let domain = (yDomain?.lowerBound ?? 0)...max(top, 0.1)
+        // Las formas van por debajo del cero: la barra sigue saliendo de él.
+        let domain = (zones.isEmpty ? yDomain?.lowerBound ?? 0 : -top * 0.15)...max(top, 0.1)
         VStack(alignment: .leading, spacing: 12) {
             if let picked {
                 let goal = goals.first { $0.date == picked.date }
                 ChartReadout(value: text(picked.value), unit: unit,
-                             caption: shortDay(picked.date) + (goal.map { " · de \(text($0.value))" } ?? ""))
+                             caption: shortDay(picked.date) + (goal.map { " · de \(text($0.value))" } ?? "")
+                                 + (zones[picked.date].map { " · recuperación \($0.label.lowercased())" } ?? ""))
             } else if let mean = Stats.mean(points.map(\.value)) {
                 ChartReadout(value: text(mean), unit: unit, caption: "de media")
             }
@@ -221,11 +226,8 @@ struct DayBars: View {
                         .foregroundStyle(color(p.value).opacity(picked == nil || picked == p ? 1 : 0.35))
                         .cornerRadius(3)
                 }
-                ForEach(goals) { g in
-                    RuleMark(xStart: .value("Inicio", g.date), xEnd: .value("Fin", g.date.addingTimeInterval(86_400)), y: .value("Meta", g.value))
-                        .foregroundStyle(Palette.textPrimary.opacity(0.55))
-                        .lineStyle(StrokeStyle(lineWidth: 1.5))
-                }
+                goalMarks
+                zoneMarks(at: domain.lowerBound * 0.6)
             }
             .chartYScale(domain: domain)
             .chartXSelection(value: $selected)
@@ -250,6 +252,25 @@ struct DayBars: View {
             .frame(height: height)
         }
         .sensoryFeedback(.selection, trigger: picked)
+    }
+
+    @ChartContentBuilder private var goalMarks: some ChartContent {
+        ForEach(goals) { g in
+            RuleMark(xStart: .value("Inicio", g.date), xEnd: .value("Fin", g.date.addingTimeInterval(86_400)), y: .value("Meta", g.value))
+                .foregroundStyle(Palette.textPrimary.opacity(0.55))
+                .lineStyle(StrokeStyle(lineWidth: 1.5))
+        }
+    }
+
+    @ChartContentBuilder private func zoneMarks(at height: Double) -> some ChartContent {
+        ForEach(points.filter { zones[$0.date] != nil }) { p in
+            PointMark(x: .value("Día", p.date, unit: .day), y: .value("Recuperación", height))
+                .symbol {
+                    if let zone = zones[p.date] {
+                        Image(systemName: zone.symbol).font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.recovery(zone))
+                    }
+                }
+        }
     }
 }
 
