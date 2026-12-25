@@ -1,4 +1,5 @@
 import SwiftUI
+import Charts
 import MetricsKit
 import Insights
 import RunKit
@@ -37,7 +38,16 @@ struct PlanAdjustmentsCard: View {
     }
 
     private func row(_ a: PlanAdjustment) -> some View {
-        line(a.title, detail: a.reason, symbol: symbol(a.kind), color: color(a.kind)) {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(a.title).font(.title3.weight(.bold)).foregroundStyle(Palette.textPrimary).accessibilityAddTraits(.isHeader)
+                Text(a.reason).font(.subheadline).foregroundStyle(Palette.textSecondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            if let plan = runs.plan {
+                let changes = a.changes(in: plan, from: runs.today)
+                if !changes.isEmpty { PlanChanges(changes: changes, today: runs.today) }
+            }
             AdaptiveRow(alignment: .center, spacing: 10) {
                 Button("Cambiar") {
                     withAnimation(.snappy) { runs.accept(a, model: model) }
@@ -149,29 +159,62 @@ struct PlanAdjustmentsCard: View {
         }
     }
 
-    private func symbol(_ kind: PlanAdjustment.Kind) -> String {
-        switch kind {
-        case .easierToday: return "bed.double"
-        case .shorterToday: return "gauge.with.dots.needle.33percent"
-        case .moveMissed: return "calendar.badge.clock"
-        case .repace: return "speedometer"
+}
+
+/// Lo que cambia: hoy, lo que tocaba y lo que se propone, con sus formas a la misma escala de tiempo; los demás días, en una línea.
+private struct PlanChanges: View {
+    let changes: [PlanDayChange]
+    let today: LocalDate
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let main = changes.first(where: { $0.date == today }) {
+                let longest = max(main.before?.estimatedSeconds ?? 0, main.after?.estimatedSeconds ?? 0, 1)
+                AdaptiveRow(alignment: .top, spacing: 16) {
+                    side("Tocaba", main.before, longest, isNew: false)
+                    side("Propuesta", main.after, longest, isNew: true)
+                }
+                .padding(.bottom, 2)
+            }
+            ForEach(changes.filter { $0.date != today }) { change in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(RunFormat.day(change.date, today: today)).fontWeight(.semibold).frame(minWidth: 82, alignment: .leading)
+                    Text(change.before?.kind.label ?? "Descanso").foregroundStyle(Palette.textSecondary)
+                    Image(systemName: "arrow.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.textSecondary).accessibilityLabel("pasa a")
+                    Text(change.after?.kind.label ?? "Descanso").fontWeight(.semibold)
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+            }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.nested, in: RoundedRectangle(cornerRadius: Metrics.nestedRadius, style: .continuous))
     }
 
-    private func color(_ kind: PlanAdjustment.Kind) -> Color {
-        switch kind {
-        case .easierToday: return Palette.recoveryLow
-        case .shorterToday: return Palette.recoveryMedium
-        case .moveMissed: return Palette.strain
-        case .repace: return Palette.textPrimary
+    private func side(_ title: String, _ workout: StructuredWorkout?, _ longest: Double, isNew: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary)
+            if let workout {
+                WorkoutShape(workout: workout, height: 40, color: isNew ? Palette.strain : Palette.textSecondary, share: workout.estimatedSeconds / longest)
+            } else {
+                Capsule().fill(Palette.track).frame(height: 4).frame(height: 40, alignment: .bottom)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(workout?.title ?? "Descanso").font(.subheadline.weight(.semibold)).foregroundStyle(isNew ? Palette.textPrimary : Palette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let workout { Text(RunFormat.size(workout)).font(.footnote).monospacedDigit().foregroundStyle(Palette.textSecondary) }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
 // MARK: - Estrategia de carrera
 
-/// Cómo correr la carrera objetivo: consejos, el entreno para el Watch, una tira de ritmos para llevar y, km a km, el ritmo a
-/// esfuerzo constante y el tiempo de paso.
+/// Cómo correr la carrera objetivo: el tiempo que persigues, el ritmo de cada km, consejos, el entreno para el Watch y una tira de
+/// ritmos para llevar.
 struct RaceStrategyView: View {
     @Environment(AppModel.self) private var model
     let runs: RunsModel
@@ -183,22 +226,23 @@ struct RaceStrategyView: View {
         let strategy = runs.strategy
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Metrics.gap) {
                     if let goal = runs.goal, let strategy {
-                        header(goal, strategy)
+                        hero(goal, strategy)
                         if !strategy.tips.isEmpty { tipsCard(strategy.tips) }
                         watchCard(goal, strategy)
                         if let band { bandCard(goal, band).id("band") }
-                        splitsCard(strategy)
+                        SplitsCard(strategy: strategy)
                     } else {
                         StateCard(symbol: "flag.checkered", title: "Falta tu carrera o tu forma",
                                   message: "Añade tu carrera objetivo y alguna carrera con FC o una marca de 3 km o más: con eso sale tu estrategia.")
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, Metrics.page).padding(.bottom, 24)
             }
             .screenBackground()
             .navigationTitle("Estrategia de carrera")
+            .navigationSubtitle(runs.goal?.title ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .task(id: strategy) {
                 renderBand(strategy)
@@ -210,98 +254,63 @@ struct RaceStrategyView: View {
         }
     }
 
-    private func header(_ goal: GoalRace, _ s: RaceStrategy) -> some View {
-        Card {
-            SectionHeader(title: goal.title, trailing: RunFormat.distance(goal.distanceM))
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(RunFormat.time(s.targetSeconds)).font(.metric(44, weight: .bold)).monospacedDigit()
-                Text(s.isUserTarget ? "tu objetivo" : "predicción").font(.subheadline).foregroundStyle(Palette.textSecondary)
+    private func hero(_ goal: GoalRace, _ s: RaceStrategy) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(s.isUserTarget ? "Tu objetivo" : "Tu predicción").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.strain)
+                Quantity(RunFormat.time(s.targetSeconds), size: 68)
+                Text("\(RunFormat.distance(goal.distanceM)) a \(RunFormat.pace(s.averagePace)) /km"
+                    + (s.isUserTarget ? " · hoy harías \(RunFormat.time(s.predictedSeconds))" : ""))
+                    .font(.subheadline).monospacedDigit().foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
-            Text(s.hasHills
-                ? "A \(RunFormat.pace(s.averagePace)) /km de media, a esfuerzo constante: más despacio en las subidas, algo más rápido en las bajadas y con una salida prudente."
-                : "A \(RunFormat.pace(s.averagePace)) /km de media, a ritmo constante y con una salida prudente.")
+            if s.splits.count > 2 { PacePlanChart(strategy: s) }
+            Text(s.hasHills ? "A esfuerzo constante: más despacio en las subidas, algo más rápido en las bajadas y con una salida prudente."
+                : "A ritmo constante, con una salida prudente.")
                 .font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            if s.isUserTarget {
-                Text("Tu forma predice \(RunFormat.time(s.predictedSeconds)).").font(.caption).foregroundStyle(Palette.textSecondary)
-            }
         }
+        .padding(.vertical, 14)
+        .glow(Palette.strain, strength: 0.8)
     }
 
     private func tipsCard(_ tips: [String]) -> some View {
-        Card {
+        Card(spacing: 14) {
             SectionHeader(title: "Consejos")
             ForEach(tips, id: \.self) { tip in
-                Label {
-                    Text(tip).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "lightbulb").foregroundStyle(Palette.recoveryMedium)
-                }
+                Label(tip, systemImage: "lightbulb").labelStyle(TintedIconLabel(tint: Palette.textSecondary)).font(.subheadline)
             }
         }
     }
 
     private func watchCard(_ goal: GoalRace, _ s: RaceStrategy) -> some View {
-        Card {
+        Card(spacing: 14) {
             SectionHeader(title: "En el Apple Watch", trailing: RunFormat.count(s.segments.count, "tramo", "tramos"))
-            ForEach(s.segments) { seg in
-                HStack {
-                    Text(seg.label).font(.subheadline.weight(.semibold)).monospacedDigit()
-                    Spacer()
-                    Text(RunFormat.distance(seg.distanceM)).font(.subheadline).foregroundStyle(Palette.textSecondary).monospacedDigit()
-                }
-            }
-            Text("Empiézalo al cruzar la salida: no lleva calentamiento. El reloj te avisa si te sales del ritmo de cada tramo por más de 5\u{00A0}s/\u{2060}km.")
-                .font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(s.segments) { seg in DataRow(name: seg.label, value: RunFormat.distance(seg.distanceM)) }
             Button {
                 Task { await send(goal, s) }
             } label: {
                 Label(sending ? "Mandando…" : "Mandar al Apple Watch", systemImage: "applewatch").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.primary)
+            .buttonStyle(.primary).controlSize(.large)
             .disabled(sending || !WatchWorkouts.isSupported || (runs.raceDay ?? runs.today) < runs.today)
-            if let message {
-                Text(message).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
+            if let message { Text(message).font(.subheadline).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true) }
+            Text("Empiézalo al cruzar la salida: no lleva calentamiento. El reloj avisa si te sales del ritmo de cada tramo por más de 5\u{00A0}s/\u{2060}km.")
+                .font(.footnote).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     /// La tira de ritmos tal como se comparte.
     private func bandCard(_ goal: GoalRace, _ band: Image) -> some View {
-        Card {
-            SectionHeader(title: "Tira de ritmos", trailing: "para imprimir o llevar")
+        Card(spacing: 14) {
+            SectionHeader(title: "Tira de ritmos", trailing: "para la muñeca o el dorsal")
             band.resizable().scaledToFit()
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .frame(maxHeight: 280)
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Tira con el ritmo y el tiempo de paso de cada km")
             ShareLink(item: band, preview: SharePreview("Tira de ritmos · \(goal.title)", image: band)) {
-                Label("Compartir la tira de ritmos", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                Label("Compartir la tira", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
-        }
-    }
-
-    private func splitsCard(_ s: RaceStrategy) -> some View {
-        Card {
-            SectionHeader(title: "Km a km", trailing: "ritmo · paso")
-            ForEach(s.splits) { split in
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack {
-                        Text(split.label).font(.subheadline.weight(.bold)).frame(width: 44, alignment: .leading)
-                        if abs(split.gradePct) >= 1 {
-                            Text(Format.signed(split.gradePct, digits: 1) + " %")
-                                .font(.caption).foregroundStyle(split.gradePct > 0 ? Palette.recoveryLow : Palette.recoveryHigh)
-                        }
-                        Spacer()
-                        Text("\(RunFormat.pace(split.paceSeconds)) /km").font(.subheadline.weight(.semibold)).monospacedDigit()
-                        Text(RunFormat.time(split.cumulativeSeconds)).font(.subheadline).foregroundStyle(Palette.textSecondary)
-                            .monospacedDigit().frame(width: 72, alignment: .trailing)
-                    }
-                    if let note = split.note {
-                        Text(note).font(.caption).foregroundStyle(Palette.textSecondary).padding(.leading, 44)
-                    }
-                }
-            }
+            .buttonStyle(.bordered).controlSize(.large)
         }
     }
 
@@ -327,6 +336,92 @@ struct RaceStrategyView: View {
         let renderer = ImageRenderer(content: PaceBandView(goal: goal, strategy: strategy))
         renderer.scale = 3
         band = renderer.uiImage.map { Image(uiImage: $0) }
+    }
+}
+
+/// El ritmo de cada km frente al medio: hacia arriba, más rápido; hacia abajo, más lento.
+private struct PacePlanChart: View {
+    let strategy: RaceStrategy
+    @State private var selected: String?
+
+    var body: some View {
+        let splits = strategy.splits.filter { !$0.isTail }
+        let average = strategy.averagePace
+        let most = max(6, (splits.map { abs($0.paceSeconds - average) }.max() ?? 0).rounded(.up))
+        let picked = selected.flatMap { label in splits.first { $0.label == label } }
+        VStack(alignment: .leading, spacing: 8) {
+            if let picked {
+                ChartReadout(value: RunFormat.pace(picked.paceSeconds), unit: "/km", caption: caption(picked))
+            } else {
+                ChartReadout(value: RunFormat.pace(average), unit: "/km", caption: "de media · cada barra, un km")
+            }
+            Chart {
+                bars(splits, picked)
+                RuleMark(y: .value("Media", 0)).foregroundStyle(Palette.textSecondary).lineStyle(StrokeStyle(lineWidth: 1))
+            }
+            .chartXSelection(value: $selected)
+            .chartYScale(domain: -most...most)
+            .chartXAxis {
+                AxisMarks(values: splits.map(\.label)) { value in
+                    AxisValueLabel(centered: true) {
+                        if splits.count <= 12 || (value.index + 1) % 5 == 0 { Text("\(value.index + 1)").foregroundStyle(Palette.textSecondary) }
+                    }
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .trailing, values: [-most, 0, most]) { value in
+                    AxisGridLine().foregroundStyle(Palette.separator)
+                    AxisValueLabel {
+                        if let v = value.as(Double.self) { Text(RunFormat.pace(average - v)).monospacedDigit().foregroundStyle(Palette.textSecondary) }
+                    }
+                }
+            }
+            .frame(height: 150)
+        }
+        .sensoryFeedback(.selection, trigger: picked)
+    }
+
+    @ChartContentBuilder private func bars(_ splits: [StrategySplit], _ picked: StrategySplit?) -> some ChartContent {
+        ForEach(splits) { split in
+            BarMark(x: .value("Km", split.label), yStart: .value("Media", 0.0),
+                    yEnd: .value("Frente a la media", strategy.averagePace - split.paceSeconds), width: .ratio(0.7))
+                .foregroundStyle(Palette.strain.opacity(picked == nil || picked == split ? 1 : 0.35))
+                .cornerRadius(3)
+        }
+    }
+
+    private func caption(_ split: StrategySplit) -> String {
+        ["km \(split.label)", abs(split.gradePct) >= 1 ? Format.signed(split.gradePct, digits: 1) + " %" : nil,
+         "paso en \(RunFormat.time(split.cumulativeSeconds))"].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// Km a km: el ritmo, la cuesta y el tiempo de paso.
+private struct SplitsCard: View {
+    let strategy: RaceStrategy
+
+    var body: some View {
+        Card(spacing: 12) {
+            SectionHeader(title: "Km a km", trailing: "ritmo · paso")
+            ForEach(strategy.splits) { split in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(split.label).font(.subheadline.weight(.bold)).frame(minWidth: 40, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if abs(split.gradePct) >= 1 {
+                            Label(Format.signed(split.gradePct, digits: 1) + " %", systemImage: split.gradePct > 0 ? "arrow.up.right" : "arrow.down.right")
+                                .labelStyle(.titleAndIcon).monospacedDigit()
+                        }
+                        if let note = split.note { Text(note).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    .font(.footnote).foregroundStyle(Palette.textSecondary)
+                    Spacer(minLength: 8)
+                    Text(RunFormat.pace(split.paceSeconds)).metric(17, .semibold)
+                    Text(RunFormat.time(split.cumulativeSeconds)).font(.subheadline).monospacedDigit().foregroundStyle(Palette.textSecondary)
+                        .frame(minWidth: 58, alignment: .trailing)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 }
 

@@ -240,9 +240,9 @@ struct MissingNightCard: View {
 
     private var sourcesButton: some View {
         NavigationLink(value: DetailRoute.sources) {
-            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity).foregroundStyle(Palette.onColor)
+            Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.glassProminent)
+        .buttonStyle(.primary).controlSize(.large)
     }
 
     /// Aún es pronto para darla por perdida, o acabas de abrir Google Health para que llegue.
@@ -265,16 +265,17 @@ struct ConnectGoogleCard: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: Metrics.gap) {
             StateCard(symbol: "link", title: "Conecta tu Fitbit Air",
                       message: "Vincula Google Health para ver tu sueño, recuperación y carga. También puedes probar la app con datos de demostración.")
             NavigationLink(value: DetailRoute.sources) {
-                Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity).foregroundStyle(Palette.onColor)
+                Label("Fuentes de datos", systemImage: "antenna.radiowaves.left.and.right").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            Button("Probar con datos de demostración") { Task { await model.setDemoMode(true) } }
-                .buttonStyle(.glass)
+            .buttonStyle(.primary)
+            Button { Task { await model.setDemoMode(true) } } label: { Text("Probar con datos de demostración").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered)
         }
+        .controlSize(.large)
     }
 }
 

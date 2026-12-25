@@ -24,7 +24,7 @@ struct JournalView: View {
             }
             let grouped = Dictionary(grouping: questions, by: \.category)
             ForEach(grouped.keys.sorted(), id: \.self) { category in
-                Section(category.capitalized) {
+                Section(Format.sentenceStart(category)) {
                     ForEach(grouped[category] ?? []) { q in
                         QuestionRow(question: q, answer: binding(for: q))
                     }

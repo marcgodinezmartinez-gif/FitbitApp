@@ -33,7 +33,11 @@ import Testing
         let all = PlanAdapter.proposals(plan: plan, runs: [], today: thursday, recovery: 28, zone: .low, vdot: 45)
         let a = try #require(all.first { $0.kind == .easierToday })
         #expect(a.reason.contains("rojo (28 %)") && a.title.hasPrefix("Hoy, trote de") && a.title.hasSuffix("min muy suave"))
-        #expect(a.reason.hasSuffix("pasa al viernes y el trote de hoy sustituye al rodaje del sábado."))
+        // Lo que cambia cada día: el trote de hoy por la sesión, que pasa al viernes, y el rodaje del sábado se queda en descanso.
+        let changes = a.changes(in: plan, from: thursday)
+        #expect(changes.map(\.date) == [thursday, thursday.adding(days: 1), thursday.adding(days: 2)])
+        #expect(changes.map(\.before?.kind) == [quality.workout.kind, nil, .easy])
+        #expect(changes.map(\.after?.kind) == [.recovery, quality.workout.kind, nil])
         let after = PlanAdapter.apply(a, to: plan)
         #expect(after.sessions(on: thursday).map(\.workout.kind) == [.recovery])
         let friday = thursday.adding(days: 1), saturday = thursday.adding(days: 2)

@@ -53,6 +53,26 @@ public struct PlanAdjustment: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Un día que cambia con una propuesta: qué tocaba y qué tocaría. Sin entreno, descanso.
+public struct PlanDayChange: Sendable, Hashable, Identifiable {
+    public var date: LocalDate
+    public var before: StructuredWorkout?
+    public var after: StructuredWorkout?
+    public var id: LocalDate { date }
+}
+
+extension PlanAdjustment {
+    /// Los días que cambian de hoy en adelante, tal como quedarían. Al poner los ritmos al día no sale ninguno: cambian todos.
+    public func changes(in plan: TrainingPlan, from today: LocalDate) -> [PlanDayChange] {
+        guard kind != .repace else { return [] }
+        let new = PlanAdapter.apply(self, to: plan)
+        return Set(edits.flatMap { [$0.date, $0.replacement?.date].compactMap { $0 } }).filter { $0 >= today }.sorted().compactMap { day in
+            let before = plan.mainSession(on: day)?.workout, after = new.mainSession(on: day)?.workout
+            return before == after ? nil : PlanDayChange(date: day, before: before, after: after)
+        }
+    }
+}
+
 /// El plan que se adapta a ti: a tu recuperación de hoy, a lo que te saltas y a lo que mejoras.
 public enum PlanAdapter {
     /// Diferencia de VDOT a partir de la cual se proponen ritmos nuevos.
@@ -67,15 +87,14 @@ public enum PlanAdapter {
         guard raceDay(plan) != today else { return [] }
         let p = paces(plan)
         return [
-            zone.flatMap { todayProposal(plan: plan, p, runs: runs, today: today, recovery: recovery, zone: $0, weekdayName: weekdayName) },
+            zone.flatMap { todayProposal(plan: plan, p, runs: runs, today: today, recovery: recovery, zone: $0) },
             missedProposal(plan: plan, p, runs: runs, today: today, zone: zone, weekdayName: weekdayName),
             vdot.flatMap { repaceProposal(plan: plan, p, runs: runs, today: today, vdot: $0) },
         ].compactMap { $0 }
     }
 
     /// Hoy, según la recuperación. Como mucho un cambio al día para cada sesión: una vez aceptado, no se vuelve a recortar.
-    static func todayProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone,
-                              weekdayName: (LocalDate) -> String) -> PlanAdjustment? {
+    static func todayProposal(plan: TrainingPlan, _ p: PaceSet, runs: [RunDay], today: LocalDate, recovery: Int?, zone: RecoveryZone) -> PlanAdjustment? {
         guard let session = plan.mainSession(on: today), session.workout.kind != .race, session.adaptedOn != today,
               PlanBuilder.status(of: session, runs: runs, today: today) == .today else { return nil }
         let w = session.workout
@@ -85,7 +104,7 @@ public enum PlanAdapter {
         }
         switch zone {
         case .low where w.kind.isQuality || w.kind == .long:
-            return postponed(session, plan: plan, p, today: today, score: score, weekdayName: weekdayName)
+            return postponed(session, plan: plan, p, today: today, score: score)
         case .low where w.kind == .easy || w.kind == .strides:
             let jog = redDayJog(insteadOf: [w], p)
             return PlanAdjustment(kind: .easierToday, title: "Hoy, \(jog.title.lowercased()) muy suave",
@@ -111,8 +130,7 @@ public enum PlanAdapter {
     /// En rojo, la sesión dura de hoy pasa a otro día de la semana si cabe (la tirada larga no: quedaría pegada a las demás), sin
     /// sumar días ni km: el trote de hoy sustituye al rodaje que quedaba y, si no queda ninguno o la sesión ya venía de otro día,
     /// descanso.
-    private static func postponed(_ session: PlannedSession, plan: TrainingPlan, _ p: PaceSet, today: LocalDate, score: String,
-                                  weekdayName: (LocalDate) -> String) -> PlanAdjustment {
+    private static func postponed(_ session: PlannedSession, plan: TrainingPlan, _ p: PaceSet, today: LocalDate, score: String) -> PlanAdjustment {
         let w = session.workout
         let slot = w.kind == .long ? nil : freeSlot(in: plan, after: today, raceDay: raceDay(plan), freeing: today)
         // El rodaje que el trote de hoy va a sustituir.
@@ -131,12 +149,7 @@ public enum PlanAdapter {
                               replacement: jog.map { PlannedSession(date: today, workout: $0, adaptedOn: today) })]
         var reason = "Tu recuperación está en rojo\(score): hoy, entrenar fuerte suma más fatiga que forma."
         if let slot {
-            reason += " «\(w.title)» pasa al \(weekdayName(slot))"
-            if jog != nil, let later {
-                edits.append(PlanEdit(date: later.date, workoutID: later.workout.id, replacement: nil))
-                reason += " y el trote de hoy sustituye al rodaje del \(weekdayName(later.date))"
-            }
-            reason += "."
+            if jog != nil, let later { edits.append(PlanEdit(date: later.date, workoutID: later.workout.id, replacement: nil)) }
             edits.append(PlanEdit(date: slot, workoutID: nil, replacement: PlannedSession(date: slot, workout: w, adaptedOn: today)))
         } else {
             reason += w.kind == .long ? " La tirada larga se queda fuera esta semana."

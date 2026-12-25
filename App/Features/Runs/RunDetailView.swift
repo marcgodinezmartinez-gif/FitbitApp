@@ -553,10 +553,10 @@ struct RunEfficiencyCard: View {
         if r.efficiencyFactor != nil || r.decouplingPct != nil || r.intensityFactor != nil {
             Card {
                 SectionHeader(title: "Eficiencia aeróbica")
-                if let ef = r.efficiencyFactor { RunRow(name: "Eficiencia", value: Format.decimal(ef, digits: 2), detail: "m/min por latido") }
-                if let d = r.decouplingPct { RunRow(name: "Desacoplamiento (Pa:FC)", value: "\(Format.decimal(d)) %") }
-                if let dr = r.hrDriftPct { RunRow(name: "Deriva de FC", value: "\(Format.signed(dr, digits: 1)) %") }
-                if let i = r.intensityFactor { RunRow(name: "Intensidad frente a tu umbral", value: "\(Int((i * 100).rounded())) %") }
+                if let ef = r.efficiencyFactor { DataRow(name: "Eficiencia", value: Format.decimal(ef, digits: 2), note: "m/min por latido") }
+                if let d = r.decouplingPct { DataRow(name: "Desacoplamiento (Pa:FC)", value: "\(Format.decimal(d)) %") }
+                if let dr = r.hrDriftPct { DataRow(name: "Deriva de FC", value: "\(Format.signed(dr, digits: 1)) %") }
+                if let i = r.intensityFactor { DataRow(name: "Intensidad frente a tu umbral", value: "\(Int((i * 100).rounded())) %") }
                 if let text = decouplingText { Text(text).font(.caption).foregroundStyle(Palette.textSecondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
@@ -737,8 +737,8 @@ struct RunSourcesCard: View {
     var body: some View {
         Card {
             SectionHeader(title: "Datos")
-            RunRow(name: "Distancia", value: analysis.distanceSource.label)
-            RunRow(name: "Frecuencia cardiaca", value: analysis.hrSource.map { $0.label } ?? "Sin datos")
+            DataRow(name: "Distancia", value: analysis.distanceSource.label)
+            DataRow(name: "Frecuencia cardiaca", value: analysis.hrSource.map { $0.label } ?? "Sin datos")
             ForEach(run.members, id: \.id) { m in
                 HStack {
                     Image(systemName: m.source.symbol)

@@ -160,41 +160,30 @@ La pestaña **Correr** reúne todas tus carreras y abre cada una con **todo lo q
 
 ## 5. Pestaña Correr
 
-**Entrenamiento:**
+Arriba, **la semana en una esfera**: los km corridos sobre los que tocan (los del plan o, sin él, lo que sueles hacer), con un tramo del bisel por sesión, encendido si está hecha. A los lados, los días que faltan para tu carrera y lo que harías hoy; sin carrera, cuántas llevas esta semana y las semanas seguidas corriendo. Debajo, tres apartados:
 
-- Tu plan: semana y fase, sesiones de la semana con su estado (hecha, a medias, saltada, hoy, pendiente) y porcentaje de sesiones hechas (§8).
-- Carrera objetivo con su predicción ajustada (§7) y entrenos sueltos para el Watch.
+**Entreno — lo que toca:**
 
-**Volumen:**
-
-- Esta semana y el año, con la racha de semanas corriendo, y lo de siempre si tienes historial de más de un año.
-- Volumen de las últimas 12 semanas o meses, o de todos los años.
-
-**Forma:**
-
-- Forma, fatiga y frescura, con consejo y aviso si la forma sube demasiado deprisa (> 6 en una semana).
+- Las propuestas del plan (§8), con lo que tocaba y lo que se propone dibujados a la misma escala.
+- Tu plan: el próximo entreno con su forma, la semana con cada sesión y su estado (hecha, a medias, sin hacer, hoy, pendiente) y cuánto del plan llevas hecho (§8). «El plan completo» enseña los km de cada semana, por fases.
+- Tu carrera objetivo: lo que harías hoy frente a tu objetivo y lo que le añaden el desnivel y el calor (§7). Desde ahí, la estrategia y la tira de ritmos.
 - Riesgo de lesión (§6).
-
-**Rendimiento:**
-
-- VDOT, predicciones de 5 km a maratón y ritmos de entrenamiento con su propósito.
-- VO₂ máx. de 6 meses, un año o todo: el del Watch, el de la Fitbit (el diario o, si no llega, el de cada carrera) y el estimado por la app. Los valores de cada carrera se ven como puntos, con una línea que es su media móvil de cinco carreras, y arriba el último valor de cada fuente.
-
-**Marcas y tendencias:**
-
-- Récords (1 km, milla, 3, 5 y 10 km, media y maratón), tirada más larga y carrera con más desnivel; cada fila abre su carrera.
-- Segmentos: tus tramos con tu mejor tiempo y cuántas pasadas llevas (§9).
-- Tendencias de 6 meses, un año o todo: ritmo, eficiencia, VO₂ máx., FC, cadencia, zancada, contacto, oscilación, potencia y desacoplamiento, con la mejora o el empeoramiento. Cada carrera es un punto y la línea es la media móvil de cinco.
-
-**Configuración:**
-
-- Tus zonas de FC, ritmo y potencia. Las de FC se mueven con tu pulso en reposo, y la pantalla dice de dónde sale la FC máxima que usan (tu edad, tus entrenos o la que has puesto); se cambia en Perfil › Tus datos.
+- «Tus zonas y ritmos» (pantalla propia): ritmos de entrenamiento con su propósito y zonas de FC, ritmo y potencia. Las de FC se mueven con tu pulso en reposo, y la pantalla dice de dónde sale la FC máxima que usan (tu edad, tus entrenos o la que has puesto); se cambia en Perfil › Tus datos.
 - Zapatillas: km por par con barra hasta el límite. Se gestionan en su propia pantalla (añadir, predeterminadas, retirar y borrar).
 
-**Lista de carreras:**
+**Progreso — cómo vas:**
 
-- Las de los últimos tres meses, con su marca de récord y el nombre de las series («6 × 800 m»).
-- «Todas tus carreras»: por meses y con filtro por año; se carga al desplazarte, aunque sean años de historial.
+- Volumen de las últimas 12 semanas o meses, o de todos los años, con la racha de semanas corriendo.
+- Forma, fatiga y frescura, con consejo y aviso si la forma sube demasiado deprisa (> 6 en una semana).
+- Lo que puedes correr hoy, de 5 km a maratón, y tu VDOT.
+- VO₂ máx. de 6 meses, un año o todo: el del Watch, el de la Fitbit (el diario o, si no llega, el de cada carrera) y el estimado por la app. Los valores de cada carrera se ven como puntos, con una línea que es su media móvil de cinco carreras, y arriba el último valor de cada fuente.
+- Tendencias de 6 meses, un año o todo: ritmo, eficiencia, VO₂ máx., FC, cadencia, zancada, contacto, oscilación, potencia y desacoplamiento, con la mejora o el empeoramiento. Cada carrera es un punto y la línea es la media móvil de cinco.
+
+**Carreras — lo que has corrido:**
+
+- Las últimas seis y «Todas tus carreras»: por meses, con filtro por año y por distancia; se carga al desplazarte, aunque sean años de historial.
+- Récords (1 km, milla, 3, 5 y 10 km, media y maratón), tirada más larga y carrera con más desnivel; cada fila abre su carrera.
+- Segmentos: tus tramos con tu mejor tiempo y cuántas pasadas llevas (§9).
 
 ## 6. Riesgo de lesión (`InjuryRisk`)
 

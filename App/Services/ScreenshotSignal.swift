@@ -137,7 +137,7 @@ struct ScreenshotRoot: View {
     @Environment(AppModel.self) private var model
 
     static let screens: Set<String> = ["journal", "journal-questions", "sources", "settings", "coach-settings", "privacy", "calculate", "shoes",
-                                       "start-workout", "finish-workout", "runs-plan", "runs-library", "runs-all", "goal-editor", "panel-editor",
+                                       "start-workout", "finish-workout", "runs-plan", "runs-library", "runs-all", "runs-zones", "goal-editor", "panel-editor",
                                        "metric", "plan-editor", "chat"]
 
     var body: some View {
@@ -165,6 +165,7 @@ struct ScreenshotRoot: View {
         case "runs-plan": PlanView().task { await model.runs.refresh(model: model) }
         case "runs-library": WorkoutLibraryView().task { await model.runs.refresh(model: model) }
         case "runs-all": AllRunsView().task { await model.runs.refresh(model: model) }
+        case "runs-zones": RunZonesView(runs: model.runs).task { await model.runs.refresh(model: model) }
         default: MetricTrendView(metric: .hrv)
         }
     }

@@ -71,9 +71,7 @@ struct RootView: View {
     var body: some View {
         switch model.phase {
         case .loading:
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .screenBackground()
+            LaunchView()
         case .failed(let message):
             ContentUnavailableView("No se pudo abrir la app", systemImage: "exclamationmark.triangle", description: Text(message))
                 .screenBackground()
@@ -90,6 +88,21 @@ struct RootView: View {
                 MainTabs()
             }
         }
+    }
+}
+
+/// Abrir la app dura un suspiro: la rueda solo sale si tarda más.
+private struct LaunchView: View {
+    @State private var isSlow = false
+
+    var body: some View {
+        ZStack { if isSlow { ProgressView() } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .screenBackground()
+            .task {
+                try? await Task.sleep(for: .milliseconds(800))
+                withAnimation { isSlow = true }
+            }
     }
 }
 

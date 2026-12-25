@@ -12,8 +12,17 @@ struct DayDial: View {
     private var isLarge: Bool { typeSize > .xLarge }
 
     var body: some View {
+        // Si aún no hay noche ni carga, todo serían rayas.
+        if cycle.missingNight == .all, cycle.isWaitingForNight(now: AppModel.now), cycle.shownStrain == nil {
+            WaitingDial(isSearching: model.isLookingForNight || model.isSyncing)
+        } else {
+            dial
+        }
+    }
+
+    private var dial: some View {
         let zone = cycle.recovery.zone
-        VStack(spacing: Metrics.gap) {
+        return VStack(spacing: Metrics.gap) {
             DialStage(color: Palette.recovery(zone), bottomLeading: bedtime, bottomTrailing: target) {
                 GeometryReader { geo in
                     let u = Swift.min(geo.size.width, geo.size.height) / 330
@@ -108,7 +117,29 @@ struct DayDial: View {
     }
 }
 
-/// El sueño y la carga en dos tarjetas, para la letra muy grande.
+/// Por la mañana, hasta que llega la noche: una esfera más pequeña con una luz que da vueltas mientras se pregunta por ella.
+private struct WaitingDial: View {
+    let isSearching: Bool
+
+    var body: some View {
+        Dial(progress: nil, color: Palette.sleep, ticks: 120, major: 10) { u in
+            VStack(spacing: 10 * u) {
+                Image(systemName: "moon.zzz.fill").font(.system(size: 44 * u, weight: .semibold)).foregroundStyle(Palette.sleep)
+                Text("Esperando tu noche").font(.system(size: Swift.max(14, 20 * u), weight: .semibold)).foregroundStyle(Palette.textPrimary)
+            }
+        }
+        .overlay { if isSearching { DialSweep(color: Palette.sleep, ticks: 120) } }
+        .frame(maxWidth: 236)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .glow(Palette.sleep, strength: 0.6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Recuperación")
+        .accessibilityValue("esperando tu noche")
+    }
+}
+
+/// El sueño y la carga en dos tarjetas, para la letra grande.
 private struct DaySummaryCards: View {
     let cycle: CycleMetrics
 

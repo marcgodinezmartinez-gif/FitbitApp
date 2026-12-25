@@ -150,6 +150,38 @@ struct DialScale: View, Animatable {
     }
 }
 
+/// Una luz que da vueltas por las marcas mientras se busca algo. Con «Reducir movimiento», no sale.
+struct DialSweep: View {
+    var color: Color
+    var ticks = 100
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let tail = 0.24
+
+    var body: some View {
+        if !reduceMotion {
+            TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+                let head = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.6) / 2.6
+                Canvas { context, size in
+                    let radius = Swift.min(size.width, size.height) / 2, top = radius * 0.945
+                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                    let width = Swift.min(2.4, 2 * CGFloat.pi * top / CGFloat(ticks) * 0.46)
+                    for i in 0..<ticks {
+                        let behind = (head - Double(i) / Double(ticks) + 1).truncatingRemainder(dividingBy: 1)
+                        guard behind < Self.tail else { continue }
+                        let angle = Double(i) / Double(ticks) * 2 * Double.pi, x = CGFloat(sin(angle)), y = CGFloat(-cos(angle))
+                        var tick = Path()
+                        tick.move(to: CGPoint(x: center.x + x * (top - radius * 0.097), y: center.y + y * (top - radius * 0.097)))
+                        tick.addLine(to: CGPoint(x: center.x + x * top, y: center.y + y * top))
+                        context.stroke(tick, with: .color(color.opacity(1 - behind / Self.tail)), lineWidth: width)
+                    }
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Un tramo del bisel, partido por su marca.
 private struct BezelArc: View {
     let arc: DialArc

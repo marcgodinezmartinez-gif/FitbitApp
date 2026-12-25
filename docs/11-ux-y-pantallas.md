@@ -4,27 +4,28 @@ La estética es un **objetivo principal**: la app debe verse y sentirse claramen
 
 ## 1. Principios
 
-1. **Diez segundos**: al abrir la app, la pantalla «Hoy» explica el día sin tocar nada: tres anillos y una recomendación.
-2. **Calma y foco**: pocas cosas por pantalla, mucho aire, jerarquía tipográfica clara. Sin muros de texto generados por IA (una de las críticas a la app oficial).
-3. **Cada número se explica**: «¿Qué es?» y «¿Por qué hoy es así?» a ≤ 2 toques (RNF-ACC-07).
+1. **Diez segundos**: al abrir la app, la pantalla «Hoy» explica el día sin tocar nada: una esfera, un consejo y su porqué.
+2. **Una cosa manda en cada pantalla**: arriba, una pieza grande (la esfera, una cifra, un mapa) y debajo lo demás, de más a menos importante. Pocas palabras: lo que se puede dibujar no se escribe.
+3. **Cada número lleva su contexto**: su rango habitual, su meta o el anterior, dibujado al lado. «¿Qué es?» y «¿Por qué hoy es así?», a ≤ 2 toques (RNF-ACC-07).
 4. **Honestidad**: calibración, confianza y datos pendientes siempre visibles; nunca una cifra inventada (RNF-CAL-02).
-5. **Color + texto + forma**: las zonas usan color, etiqueta e icono a la vez (RNF-ACC-02).
+5. **El color informa y nunca va solo**: verde, amarillo y rojo son de la recuperación y de lo que va bien o mal; el morado, del sueño; el azul, de la carga y de correr, y el naranja, del estrés. Siempre con su etiqueta o su forma (● ◆ ▲, RNF-ACC-02). Los botones, los enlaces y lo elegido van en un tono neutro, que no significa nada.
 6. **Sin culpa y sin diagnósticos**: «Hoy toca recuperar», nunca «Has fallado»; vocabulario del doc. 12 (RL-02).
 7. **Oscuro primero**: tema oscuro por defecto (uso al despertar y al acostarse), tema claro igual de cuidado.
-8. **Identidad propia**: la idea funcional de WHOOP (anillos, zonas), no su imagen (RL-61).
+8. **Identidad propia**: un buen reloj de instrumentos. Es el mismo lenguaje que las esferas del Apple Watch, no la imagen de WHOOP (RL-61).
 
 ## 2. Dirección de arte
 
 | Elemento | Especificación |
 |---|---|
-| Ambiente | Oscuro profundo y sobrio, con color solo donde hay información (las tres métricas). Sensación *premium* y tranquila |
-| Anillos | Tres anillos gruesos con degradado angular del color de la métrica, extremo redondeado y brillo sutil; se llenan con animación de muelle al abrir (≈ 0,8 s), con retardo escalonado entre ellos |
-| Cifras | SF Pro Rounded, grandes y con cifras tabulares; transiciones numéricas animadas (`contentTransition(.numericText())`) |
-| Materiales | Liquid Glass de iOS 26 en la barra de pestañas, barras de navegación, hojas y botones flotantes; tarjetas sobre fondo sólido para no perder legibilidad |
-| Iconografía | SF Symbols (con animaciones de símbolo en estados: sincronizando, listo, error) |
-| Gráficos | Swift Charts: áreas con degradado, barras redondeadas, banda gris para «tu rango habitual», selección con arrastre y háptica suave |
-| Movimiento | Transiciones con *matched geometry* de «Hoy» al detalle (el anillo «vuela» a su pantalla); respeta «Reducir movimiento» |
-| Háptica | Del iPhone: suave al completar la sincronización, marcada al alcanzar la carga objetivo o al tener la recuperación lista |
+| Ambiente | Casi negro, con una luz del color de la métrica detrás de la cabecera que dice cómo estás antes de leer nada. El resto, sobrio: color solo donde hay información |
+| Esferas | La pieza de las pantallas principales: una placa de metal cepillado con una escala de marcas finas que se encienden hasta el valor, una aguja en la lectura, un bisel por tramos (las tres zonas, las sesiones de la semana) y la cifra en el centro. Dentro caben subesferas (el sueño y la carga, en Hoy) y, en las esquinas, datos cortos como las complicaciones de un reloj |
+| Cifras | SF Pro Rounded, grandes y tabulares, con la unidad más pequeña y en gris. Al cambiar, cuentan hasta su valor |
+| Tarjetas | Sobre fondo sólido, sin sombras: esquinas de 24 pt y un filo de luz. La que pide una decisión lleva un tinte |
+| Materiales | Liquid Glass solo en lo que flota: la barra de pestañas, las de navegación, las hojas y sus botones. Nunca debajo del texto del contenido |
+| Iconografía | SF Symbols |
+| Gráficos | Swift Charts, con la forma que pide el dato: barras desde cero para cantidades; línea con la banda de lo habitual para lo que varía poco; una escala con su punto para una medida suelta. Marcas finas, rejilla apenas visible, un solo eje y, al pasar el dedo, el valor de ese punto |
+| Movimiento | Las marcas se encienden y las cifras cuentan a la vez al abrir (≈ 0,9 s); al tocar una tarjeta, crece hasta ser su pantalla. Con «Reducir movimiento», todo aparece ya puesto |
+| Háptica | Suave al completar la sincronización y al cambiar de día o de punto en una gráfica; marcada al acabar algo |
 | Icono de app | Tres arcos concéntricos con los colores de las métricas sobre fondo oscuro (variantes oscura, clara y tintada de iOS) |
 
 Referencias de inspiración (solo para calidad, no para copiar): WHOOP, Apple Fitness y Salud, Oura, Bevel, Gentler Streak.
@@ -68,44 +69,46 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 
 ```
 ┌──────────────────────────────────────────┐
-│ Lunes 28 sep        ◉ Fitbit Air · 6:52  │
-│                     ⌚ Apple Watch · 18:40│
-│                                          │
-│      ╭───╮        ╭─────╮        ╭───╮   │
-│      │92%│        │ 72% │        │8,4│   │
-│      ╰───╯        ╰─────╯        ╰───╯   │
-│      SUEÑO    RECUPERACIÓN ●ALTA   CARGA  │
-│   7 h 41 de 8 h 20  +6 vs media  obj 12–15│
+│ (◯)              Hoy ⌄               (+) │
+│             jueves 24 dic                │
+│             ·  ' ▲ ' '  ·                │
+│         ● '   RECUPERACIÓN  ' │          │
+│        '          33 %        │          │
+│        '     ▲ Baja · ayer 22 │          │
+│        ' (SUEÑO)    (CARGA)  '           │
+│         '  85 %       3,6   '            │
+│          ' 7 h 15 ›  de 21 ›'            │
+│  21:45      ' · . ◆ . · '      8,6–11,6  │
+│  a la cama                carga objetivo │
 │                                          │
 │ ┌──────────────────────────────────────┐ │
-│ │ ✦ Buen día para apretar. Objetivo    │ │
-│ │ de carga 12–15. Acuéstate a las 23:10│ │
+│ │ Hoy toca recuperar                   │ │
+│ │ Respiras más rápido de lo habitual y │ │
+│ │ te han faltado 1 h 52 min de sueño.  │ │
+│ │ ✦ Analizar mi día                  › │ │
 │ └──────────────────────────────────────┘ │
-│                                          │
-│ Vitales de la noche           vs. normal │
-│ VFC 58 ms ▲  FCR 51 ▼  FR 14,2 =         │
-│ SpO₂ 96 % =  Temp. +0,1 °C =             │
-│                                          │
-│ Estrés  ▁▂▂▃▅▂▁▁   medio 1,1 (bajo)      │
-│ Actividades  🏃 Carrera 8,2 km · 5:12/km │
-│              45 min · carga 11,2  ⌚+◉    │
-│ Esta noche: acuéstate a las 23:10    ›   │
-│ ┌──────────────────────────────────────┐ │
-│ │        ✦ Analizar mi día             │ │
+│ ┌ Tu plan de hoy ──────────────────────┐ │
+│ │ Tocaba  ▁█▁█▁█▁   Propuesta  ▂▂▂▂    │ │
+│ │ Viernes 25   Descanso → Fartlek      │ │
+│ │ (Cambiar) (Ahora no)                 │ │
 │ └──────────────────────────────────────┘ │
-│ Mi panel  (VFC · Pasos · Zonas · Sueño…) │
+│   Tu semana · Tu día · Constantes ·      │
+│   Plan semanal · Mi panel · Fuentes      │
 └──────────────────────────────────────────┘
-   Hoy     Tendencias     Coach     Perfil   (+)
+   Hoy    Salud    Tendencias    Correr    Coach
 ```
 
-- El anillo central (Recuperación) es algo mayor que los laterales.
-- Deslizar lateralmente para días anteriores; «Hoy» vuelve al ciclo actual.
-- Anillo de Carga con el **objetivo** marcado por un arco fino por fuera, que se sigue viendo cuando la carga llega hasta ahí. Un anillo sin dato queda vacío, sin el punto del extremo.
-- Recomendación del día: plantillas deterministas y gratuitas (F1–F2); redactada por el Coach si está activado (F3, RF-COA-05).
-- **Cabecera con el estado de cada fuente** (Fitbit Air y Apple Watch). Al abrir la app o volver a ella se sincronizan las dos sin tocar nada (RF-SYN-09): lo de Apple Health aparece al instante y lo de Google, en cuanto llega, con una animación suave de los anillos y las cifras.
+- **La esfera** responde «¿cómo estoy?»: las marcas llegan hasta tu recuperación, el bisel enseña las tres zonas y cuál es la de hoy, y dentro van el sueño (con lo que dormiste) y la carga (con un arco en el objetivo, que se sigue viendo aunque lo pases). Las esquinas adelantan «¿qué hago?»: la hora de acostarse y la carga objetivo. Todo se abre al tocarlo.
+- **El consejo**, con el motivo en una frase: plantillas deterministas y gratuitas, o redactado por el Coach si está activado (RF-COA-05). Desde las siete de la tarde dice también a qué hora acostarte y cuánto dormirás.
+- **La propuesta del plan** (doc. 18 §8) enseña lo que tocaba y lo que se propone con la forma de cada entreno a la misma escala de tiempo, y los demás días que cambian, en una línea.
+- **Tu semana**: la recuperación de siete días, con su altura, su color y su forma; al tocar uno se abre ese día. También se cambia de día deslizando o desde el título.
+- **Tu día**: una línea de tiempo con el sueño, el estrés en reposo, los entrenos y la hora de acostarse. Lo que aún no ha pasado no se dibuja.
+- **Constantes de la noche**: cada una en su escala, con la banda de lo habitual en ti; la que se sale lo dice con texto y con color.
+- **«Mi panel»**: tarjetas de métricas elegibles y reordenables con los últimos siete días; cada una abre su tendencia.
+- **Las fuentes**, en una línea al final. Al abrir la app o volver a ella se sincronizan las dos sin tocar nada (RF-SYN-09).
 - Las actividades muestran su fuente: ⌚ Apple Watch, ◉ Fitbit Air o las dos si se han fusionado (RF-FUS-01/03).
-- Botón **«Analizar mi día»** (RF-ANA-01): abre el análisis en una hoja; con el Coach activado, con «Seguir preguntando».
-- «Mi panel»: tarjetas de métricas elegibles y reordenables, cada una abre su tendencia.
+- **Sin la noche**, la esfera se queda apagada con «esperando tu noche» y no hay consejo, constantes ni hora de acostarse; sin algún dato, «—».
+- **Con letra grande**, el sueño y la carga salen de la esfera a sus tarjetas y los datos de las esquinas pasan debajo.
 
 ## 5. Pantallas de detalle
 
@@ -131,7 +134,7 @@ El botón flotante **«+»** agrupa las acciones de registro. El Coach también 
 
 ## 6. Onboarding (≤ 3 min, RNF-ACC-08)
 
-1. Bienvenida (2–3 pantallas animadas con los anillos).
+1. Bienvenida: la esfera de Hoy encendiéndose y lo que hace la app en tres líneas.
 2. Aviso breve: bienestar, no medicina; tus datos se quedan en tu iPhone.
 3. Perfil: fecha de nacimiento, sexo (o «prefiero no decirlo»), altura, peso, deportes, hora habitual de despertar.
 4. **Conectar Google Health**: divulgación → consentimiento de Google en el navegador del sistema → vuelta a la app (RF-CON-01). Si falta el perfil de Google Health, guía para configurarlo (RF-CON-08).
@@ -179,38 +182,60 @@ Reglas: máximo 3 no críticas al día, horas de silencio (22:30–07:00 salvo N
 
 ## 9. Sistema de diseño
 
-### 9.1 Tokens de color (propuesta inicial)
+### 9.1 Tokens de color
 
 | Token | Uso | Oscuro | Claro |
 |---|---|---|---|
-| `recovery.high` | Recuperación alta (67–100) | `#3DDC84` | `#157F3B` |
-| `recovery.medium` | Recuperación media (34–66) | `#FFD23F` | `#8A6A00` |
-| `recovery.low` | Recuperación baja (0–33) | `#FF5C5C` | `#B3261E` |
-| `strain` | Carga | `#4DA3FF` | `#1D5FB8` |
-| `sleep` | Sueño | `#B38CFF` | `#6B3FC8` |
-| `stress` | Estrés | `#FF9F43` | `#A65A00` |
-| `bg` / `surface` / `surfaceElevated` | Fondos | `#07080A` / `#121418` / `#1B1E24` | `#FFFFFF` / `#F4F5F7` / `#FFFFFF` |
-| `selected` | El elemento elegido de una fila (el día de la semana) | `#1B1E24` | `#E6E9EE` |
-| `textPrimary` / `textSecondary` | Texto | `#F5F6F8` / `#9AA0AA` | `#0B0D10` / `#5B616B` |
+| `recoveryHigh` | Recuperación alta (67–100) y lo que va bien | `#3DDC84` | `#157F3B` |
+| `recoveryMedium` | Recuperación media (34–66) y lo que hay que vigilar | `#FFD23F` | `#8A6A00` |
+| `recoveryLow` | Recuperación baja (0–33) y lo que va mal | `#FF5C5C` | `#B3261E` |
+| `strain` | Carga y todo lo de correr | `#4BB6F2` | `#005DA0` |
+| `sleep` | Sueño | `#A57AFE` | `#7435D9` |
+| `stress` | Estrés y calor | `#FF9F43` | `#A65A00` |
+| `accent` | Botones, enlaces y lo elegido: neutro, no significa nada | `#F5F6F8` | `#0B0D10` |
+| `bg` / `surface` / `nested` | Fondo, tarjeta y lo que va dentro de ella | `#050608` / `#14161B` / `#1F2229` | `#F2F3F6` / `#FFFFFF` / `#F2F3F6` |
+| `track` / `band` | Carril vacío de un medidor y banda de lo habitual | blanco al 11 % / 24 % | negro al 9 % / 18 % |
+| `textPrimary` / `textSecondary` | Texto | `#F5F6F8` / `#9BA1AC` | `#0B0D10` / `#5B616B` |
 | `onColor` | Texto encima de un color de la paleta | `#07080A` | `#FFFFFF` |
+| Fases del sueño | Profundo, ligero y REM, del más intenso al más claro; despierto, en otro tono | `#6B45E6` · `#A57AFE` · `#DCCBFF` · `#FFAA80` | `#37137E` · `#7038D2` · `#A183E3` · `#C2571B` |
 
-Todos los pares se validan con RNF-ACC-03 antes de congelar la paleta; las zonas llevan siempre etiqueta e icono (●, ◆, ▲). En el tema oscuro los colores son claros: encima no va texto blanco (sobre el verde se quedaría en 1,8:1), sino `onColor` (de 6,6:1 en el rojo a 13,9:1 en el amarillo). Los botones principales lo llevan de serie con los estilos `.primary` y `.primaryGlass`.
+Los pares de texto cumplen RNF-ACC-03 (4,5:1 o más) en los dos temas. El morado y el azul, y las fases del sueño entre sí, se distinguen también con daltonismo (diferencia ≥ 8 en OKLab, comprobada con un validador). En el tema oscuro los colores son claros: encima no va texto blanco (sobre el verde se quedaría en 1,8:1), sino `onColor`.
 
 ### 9.2 Tipografía y espaciado
 
-- Cifras protagonistas: SF Pro Rounded (Bold, 44–64 pt); títulos: SF Pro Display; texto: SF Pro Text; todo con tipo dinámico.
-- Retícula de 4/8 pt; márgenes laterales de 16–20 pt; radios de 20–28 pt en tarjetas.
+- Cifras protagonistas: SF Pro Rounded (92 pt en la esfera de Hoy, 44–68 en las demás cabeceras, 22–28 en las tarjetas); el resto, los estilos del sistema con tipo dinámico. Nada por debajo de 12 pt salvo los rótulos dibujados dentro de una gráfica.
+- Los títulos de bloque van fuera de las tarjetas (`title2`) y los de tarjeta, dentro (`headline`); siempre en minúscula de frase.
+- Retícula de 4/8 pt; margen lateral de 16; 12 entre tarjetas y 32 entre bloques; radio de 24 en las tarjetas y 16 en lo que va dentro.
 
 ### 9.3 Componentes
 
-`RingDial` (anillo con objetivo opcional), `MetricCard`, `VitalRow` (valor + flecha vs. base), `RangeBandChart`, `Hypnogram`, `ZoneBar`, `InsightCard`, `EmptyState`, `ConfidenceBadge`. Como no hay Mac (sin vistas previas de Xcode), cada componente tiene **tests de instantánea** en claro/oscuro y varios tamaños de letra cuyas capturas se revisan en el PR (RNF-EST-05), y se valida en el iPhone vía TestFlight.
+Todos en `App/DesignSystem`. Para cada tipo de dato, su pieza:
+
+| Si el dato es… | Pieza |
+|---|---|
+| Lo principal de la pantalla, en una escala que se entiende (0–100 %, 0–21, los km de la semana) | `Dial`, con `DialStage` (esquinas), `SubDial` y `DialArc` (tramos del bisel) |
+| Una medida suelta frente a lo habitual en ti | `RangeMeter`, `VitalMeterRow` |
+| Cuánto llevas de una meta | `ProgressMeter`; en marcas, `TickMeter` |
+| De qué se compone algo | `ShareBar` con su `ShareLegendItem` |
+| Más o menos que un punto medio | `DivergingBar` |
+| Minutos en cada zona de FC | `ZoneBar`, `ZoneRows` |
+| Cómo ha ido con los días | `TrendChart` (línea con su banda) o `DayBars` (cantidades); en pequeño, `Sparkline` y `BandSparkline` |
+| La noche | `SleepDial` y `Hypnogram` |
+| El día | `DayTimeline` |
+| Un entreno | `WorkoutShape`: cada paso, una barra tan ancha como lo que dura y tan alta como su intensidad |
+
+Y para armar la pantalla: `Card` (con `tint` si pide una decisión), `SectionTitle`, `SectionHeader`, `Measure` en `MeasureGrid`, `DataRow`, `Pill`, `Callout` (avisos y propuestas), `StateCard` (estados especiales), `Skeleton` (mientras carga, en vez de una rueda), `ChipRow`, `AppForm` (editores) y los estilos `.primary` y `.pressable`.
+
+Como no hay Mac (sin vistas previas de Xcode), cada pantalla se revisa en las capturas que saca el simulador en CI, en oscuro, en claro y con letra grande, y en el iPhone vía TestFlight.
 
 Para revisar una pantalla de arriba abajo, el *workflow* **iOS** se lanza con *páginas* (8, por ejemplo): la app recorre cada pantalla con los datos de ejemplo, en español de España, y [`scripts/join_screenshots.py`](../scripts/join_screenshots.py) une las páginas en una sola imagen. Al nombre de una pantalla se le puede añadir `-claro` (tema claro) o `-grande` (letra muy grande).
 
 ### 9.4 Checklist de revisión de diseño (antes de dar por terminada una pantalla)
 
-- [ ] Solo tokens del sistema de diseño (RNF-EST-01).
-- [ ] Se entiende en 10 s; una sola acción principal.
+- [ ] Solo tokens y piezas del sistema de diseño (RNF-EST-01).
+- [ ] Se entiende en 10 s: una cosa manda y hay una sola acción principal.
+- [ ] Cada cifra lleva su contexto, y toda marca que se enciende mide algo que se entiende.
+- [ ] No se repite un dato que ya está a la vista ni hay párrafos de letra pequeña.
 - [ ] Estados vacío, cargando, error y calibrando diseñados.
 - [ ] Animaciones sin tirones (RNF-EST-02) y con «Reducir movimiento».
 - [ ] Contraste y VoiceOver verificados.
